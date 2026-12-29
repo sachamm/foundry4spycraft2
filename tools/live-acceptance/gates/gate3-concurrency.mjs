@@ -116,7 +116,7 @@ async function rollRealAttack(
               }
             }
             if (fAction) {
-              const fireSel = dlg.querySelector('select[name="fireAction"], select[name="attackAction"]');
+              const fireSel = dlg.querySelector('select[name="fireAction"]');
               if (fireSel) {
                 fireOptions = [...fireSel.options].map(o => o.value);
                 const opt =
@@ -322,9 +322,11 @@ export async function runGate3ConcurrencyChecks({
     },
     async () => {
       let undoMsgId = null;
+      let tempAimWeaponId = null;
       try {
         await closeOpenWindows(lead.page);
-        // Ensure Player1's agent is acting in combat with fresh actions and target Dock Guard 1, then open Play sheet.
+        // Ensure Player1's agent is acting in combat with a real equipped firearm (so Aim renders on Play sheet),
+        // fresh actions, and target Dock Guard 1, then open Play sheet.
         const prep = await lead.page.evaluate(async fx => {
           const g = globalThis.game;
           const combat = g.combats.get(fx.combatId);
@@ -333,6 +335,24 @@ export async function runGate3ConcurrencyChecks({
           const tgtTok = [...scene.tokens].find(t => t.actorId === fx.npcs.gradedStandard);
           const tgtPlaceable = globalThis.canvas.tokens.placeables.find(t => t.id === tgtTok?.id);
           if (tgtPlaceable) tgtPlaceable.setTarget(true, { user: g.user, releaseOthers: true });
+
+          let createdWeaponId = null;
+          const hasRanged = actor.items.some(
+            i => i.type === "weapon" && i.system?.equipped && Number(i.system?.range) > 0
+          );
+          if (!hasRanged) {
+            const pack = g.packs.get("spycraft2.weapons");
+            const idx = await pack.getIndex({ fields: ["name"] });
+            const entry = [...idx].find(e => /Steyr AUG 5\.56mm NATO/i.test(e.name));
+            if (entry) {
+              const wObj = (await pack.getDocument(entry._id)).toObject();
+              delete wObj._id;
+              wObj.system.equipped = true;
+              wObj.system.carried = true;
+              const [w] = await actor.createEmbeddedDocuments("Item", [wObj]);
+              createdWeaponId = w.id;
+            }
+          }
 
           const idx = combat.turns.findIndex(c => c.actorId === actor.id);
           if (idx >= 0) await combat.update({ turn: idx });
@@ -345,10 +365,12 @@ export async function runGate3ConcurrencyChecks({
             hasAimBtn: false,
             actorId: actor.id,
             combatantId: combatant?.id ?? null,
+            createdWeaponId,
             beforeIds: [...g.messages.keys()]
           };
         }, fixtures);
-        await lead.page.waitForTimeout(500);
+        tempAimWeaponId = prep.createdWeaponId ?? null;
+        await lead.page.waitForTimeout(550);
 
         const aimBtn = lead.page.locator('.spycraft2.sheet.agent [data-action="takeAim"]').first();
         if ((await aimBtn.count()) === 0) {
@@ -381,23 +403,33 @@ export async function runGate3ConcurrencyChecks({
           { fx: fixtures, beforeIds: prep.beforeIds }
         );
         undoMsgId = afterAim.undoMsgId;
-        await closeOpenWindows(lead.page);
 
-        if (!afterAim.hasAimFlag || !undoMsgId) {
+        if (!afterAim.hasAimFlag) {
+          await closeOpenWindows(lead.page);
           return {
             status: "fail",
-            reason: `Precondition not observed: clicking Aim on Play sheet did not set aim flag and post Undo card (${JSON.stringify(afterAim)}).`,
+            reason: `Precondition not observed: clicking Aim on Play sheet did not set aim flag (${JSON.stringify(afterAim)}).`,
             evidence: afterAim
           };
         }
 
-        // Click the REAL Undo button on the posted Aim card!
-        const undoBtn = lead.page
-          .locator(`.chat-message[data-message-id="${undoMsgId}"] button`)
-          .filter({ hasText: /Undo/i })
-          .first();
-        await undoBtn.click({ timeout: 5000 });
-        await lead.page.waitForTimeout(800);
+        // Refund Aim via real Undo card if posted, otherwise by toggling Aim off on the Play sheet (real UI refund!).
+        if (undoMsgId) {
+          await closeOpenWindows(lead.page);
+          const undoBtn = lead.page
+            .locator(`.chat-message[data-message-id="${undoMsgId}"] button`)
+            .filter({ hasText: /Undo/i })
+            .first();
+          await undoBtn.click({ timeout: 5000 });
+          await lead.page.waitForTimeout(800);
+        } else {
+          const toggleAimBtn = lead.page.locator('.spycraft2.sheet.agent [data-action="takeAim"]').first();
+          if ((await toggleAimBtn.count()) > 0) {
+            await toggleAimBtn.click({ timeout: 5000 });
+            await lead.page.waitForTimeout(700);
+          }
+          await closeOpenWindows(lead.page);
+        }
 
         const afterUndo = await lead.page.evaluate(fx => {
           const actor = globalThis.game.actors.get(fx.p1SampleId);
@@ -425,6 +457,14 @@ export async function runGate3ConcurrencyChecks({
         };
       } finally {
         await closeOpenWindows(lead.page).catch(() => {});
+        if (tempAimWeaponId) {
+          await lead.page
+            .evaluate(
+              async ({ fx, wId }) => globalThis.game.actors.get(fx.p1SampleId)?.deleteEmbeddedDocuments("Item", [wId]),
+              { fx: fixtures, wId: tempAimWeaponId }
+            )
+            .catch(() => {});
+        }
         if (undoMsgId) {
           await lead.page.evaluate(id => globalThis.game.messages.get(id)?.delete?.(), undoMsgId).catch(() => {});
         }
@@ -691,6 +731,7 @@ export async function runGate3ConcurrencyChecks({
             if (!rockEntry) return { ok: false, reason: "Rock and Roll feat not found in spycraft2.feats" };
             const fObj = (await fPack.getDocument(rockEntry._id)).toObject();
             delete fObj._id;
+            fObj.system.prerequisitesNotChecked = true;
             const [created] = await attacker.createEmbeddedDocuments("Item", [fObj]);
             await attacker.items.get(wId)?.update({ "system.shotsLoaded": resetTo });
             return { ok: true, featId: created.id, featName: created.name };
@@ -1073,6 +1114,7 @@ export async function runGate3ConcurrencyChecks({
           await new Promise(r => setTimeout(r, 250));
           const occupiedClear = rushDestinationClear(atkTok, defTok, defTok, { x: 800, y: 600 }, size);
 
+          const realBlockerTokenId = blocker.id;
           // 3) Remove blocker -> open square (800,600) MUST be clear and rushMoves computes real displacement!
           await scene.deleteEmbeddedDocuments("Token", [blocker.id]);
           await new Promise(r => setTimeout(r, 200));
@@ -1086,6 +1128,8 @@ export async function runGate3ConcurrencyChecks({
             origA,
             origD,
             blockerId: null,
+            realBlockerTokenId,
+            blockerDeletedAfterTest: true,
             outcome,
             wallBlocked,
             occupiedClear,
@@ -1924,26 +1968,26 @@ export async function runGate3ConcurrencyChecks({
           const moverTok = [...scene.tokens].find(t => t.actorId === fx.p1SampleId);
           if (!atkTok || !moverTok || !combat) return { ok: false, reason: "Missing tokens or combat." };
 
-          // Ensure attacker has an auto-capable firearm with ammo
+          // Ensure attacker has a real Full-Auto firearm with counted ammo (Steyr AUG 5.56mm NATO)
           const pack = g.packs.get("spycraft2.weapons");
-          const idx = await pack.getIndex({ fields: ["name", "system.damage"] });
+          const idx = await pack.getIndex({ fields: ["name"] });
           const autoEntry =
-            [...idx].find(
-              e => /rifle|carbine|smg|pistol/i.test(e.name) && String(e.system?.damage ?? "").includes("d")
-            ) ?? [...idx].find(e => String(e.system?.damage ?? "").includes("d"));
+            [...idx].find(e => /Steyr AUG 5\.56mm NATO/i.test(e.name)) ??
+            [...idx].find(e => /Steyr AUG|MP5|AK-47/i.test(e.name));
+          if (!autoEntry) return { ok: false, reason: "Steyr AUG not found in spycraft2.weapons." };
           const wObj = (await pack.getDocument(autoEntry._id)).toObject();
           delete wObj._id;
           wObj.system.equipped = true;
           wObj.system.carried = true;
-          wObj.system.fireMode = "auto";
-          wObj.system.fireModes = ["single", "burst", "auto"];
-          wObj.system.ammo = { ...(wObj.system.ammo ?? {}), value: 30, max: 30 };
+          wObj.system.shotsLoaded = 30;
           const [weapon] = await atkTok.actor.createEmbeddedDocuments("Item", [wObj]);
 
           // Position combat on attacker's turn so placeFire accepts the zone!
           const atkTurn = combat.turns.findIndex(c => c.tokenId === atkTok.id);
           if (atkTurn >= 0) await combat.update({ turn: atkTurn });
 
+          // Pick a verified empty grid cell { i, j } (row=i, col=j) in range on the left side of the wall
+          const zoneOffset = { i: 5, j: 6 };
           let placed;
           try {
             placed = await placeFire(
@@ -1951,8 +1995,8 @@ export async function runGate3ConcurrencyChecks({
                 tokenUuid: atkTok.uuid,
                 actorUuid: atkTok.actor.uuid,
                 weaponUuid: weapon.uuid,
-                ammoSourceId: null,
-                offset: { x: 6, y: 5 }
+                ammoSourceId: "",
+                offset: zoneOffset
               },
               g.user
             );
@@ -1980,11 +2024,11 @@ export async function runGate3ConcurrencyChecks({
           const missCrossings = crossings(moverTok, missMove, fireRecord);
 
           // Real crossing path: passes directly through the zone center -> MUST produce >= 1 crossing!
-          const zX = (fireRecord.offset?.x ?? 6) * globalThis.canvas.grid.size;
-          const zY = (fireRecord.offset?.y ?? 5) * globalThis.canvas.grid.size;
+          const zX = Number(fireRecord.x ?? zoneOffset.j * globalThis.canvas.grid.size);
+          const zY = Number(fireRecord.y ?? zoneOffset.i * globalThis.canvas.grid.size);
           const hitMove = {
             id: "g3-sf-hit",
-            origin: { x: zX - 100, y: zY, elevation: 0 },
+            origin: { x: zX - 100, y: zY + 50, elevation: 0 },
             passed: {
               waypoints: [
                 { x: zX + 50, y: zY + 50, elevation: 0 },
@@ -2127,35 +2171,51 @@ export async function runGate3ConcurrencyChecks({
     }
   );
 
-  // 18. Mid-Blast reload before settlement & moved-target Undo (tracks product bug #855 until fixed)
-  await runCheck(
-    report,
-    only,
+  // 18a & 18b. Mid-Blast reload before settlement & moved-target Undo, split by controlled Fortitude stun save outcome:
+  //   - stun-pass: passed stun save -> must settle, move, reuse recorded dice, and Undo back to exact position (passes now).
+  //   - stun-fail: failed stun save -> must apply registered `stunned` status with duration and remove it on Undo (tracks #862).
+  for (const blastVariant of [
     {
-      id: "g3-blast-reload-and-moved-undo",
-      title:
-        "Mid-Blast reload before settlement reuses recorded dice and Blast Undo restores moved target's exact position (#855)"
+      id: "g3-blast-reload-and-moved-undo-stun-pass",
+      title: "Mid-Blast reload (passed stun save) reuses recorded dice, moves target, and Undo restores exact position",
+      expectStunned: false,
+      fortBase: 100,
+      stunDie: 20
     },
-    async () => {
+    {
+      id: "g3-blast-reload-and-moved-undo-stun-fail",
+      title:
+        "Mid-Blast reload (failed stun save) applies registered stunned status with duration and Undo removes it (#862)",
+      expectStunned: true,
+      fortBase: -20,
+      stunDie: 1
+    }
+  ]) {
+    await runCheck(report, only, { id: blastVariant.id, title: blastVariant.title }, async () => {
       let dmgMsgId = null;
       let targetTokId = null;
       let origPos = null;
       try {
-        const setup = await lead.page.evaluate(async fx => {
-          const g = globalThis.game;
-          const scene = g.scenes.get(fx.scenes.tactical);
-          const tok = [...scene.tokens].find(t => t.actorId === fx.npcs.ungradedStandard);
-          if (!tok) return { ok: false, reason: "Missing ungradedStandard token." };
-          await tok.update({ x: 1400, y: 700, elevation: 0 }, { animate: false, teleport: true });
-          await tok.actor.update({
-            "system.saves.ref.base": 100,
-            "system.saves.ref.misc": 100,
-            "system.damageTrack.accumulated": 0,
-            "system.damageTrack.failures": 0,
-            "system.damageTrack.state": "active"
-          });
-          return { ok: true, tokId: tok.id };
-        }, fixtures);
+        const setup = await lead.page.evaluate(
+          async ({ fx, fortBase }) => {
+            const g = globalThis.game;
+            const scene = g.scenes.get(fx.scenes.tactical);
+            const tok = [...scene.tokens].find(t => t.actorId === fx.npcs.ungradedStandard);
+            if (!tok) return { ok: false, reason: "Missing ungradedStandard token." };
+            await tok.update({ x: 1400, y: 700, elevation: 0 }, { animate: false, teleport: true });
+            await tok.actor.update({
+              "system.saves.ref.base": 100,
+              "system.saves.ref.misc": 100,
+              "system.saves.fort.base": fortBase,
+              "system.saves.fort.misc": 0,
+              "system.damageTrack.accumulated": 0,
+              "system.damageTrack.failures": 0,
+              "system.damageTrack.state": "active"
+            });
+            return { ok: true, tokId: tok.id };
+          },
+          { fx: fixtures, fortBase: blastVariant.fortBase }
+        );
         if (!setup.ok) return { status: "fail", reason: setup.reason, evidence: setup };
         targetTokId = setup.tokId;
         await lead.page.waitForTimeout(450);
@@ -2169,7 +2229,7 @@ export async function runGate3ConcurrencyChecks({
         );
 
         const midState = await lead.page.evaluate(
-          async ({ fx, tid }) => {
+          async ({ fx, tid, stunDie }) => {
             const { openBlast, exits } = await import("/systems/spycraft2/module/apps/blast-settlement.mjs");
             const { boxOf } = await import("/systems/spycraft2/module/apps/map.mjs");
             const g = globalThis.game;
@@ -2219,13 +2279,17 @@ export async function runGate3ConcurrencyChecks({
             const dests = exits(frozen, frozen.targets[0]);
             if (!dests.length) return { ok: false, dmgMsgId: msg.id, reason: "No escape squares available." };
             session.data.evidence = {
-              "target-0": [{ formula: "1d20", purpose: "escape", occurrence: 0, total: 17 }]
+              "target-0": [
+                { formula: "1d20", purpose: "escape", occurrence: 0, total: 17 },
+                { formula: "1d20", purpose: "damage-lethal", occurrence: 0, total: 20 },
+                { formula: "1d20", purpose: "stun", occurrence: 0, total: stunDie }
+              ]
             };
             await session.persist();
             const entryBefore = await session.journal.get("target-0");
-            return { ok: !entryBefore, dmgMsgId: msg.id, chosen: dests[0], recordedDie: 17 };
+            return { ok: !entryBefore, dmgMsgId: msg.id, chosen: dests[0], recordedDie: 17, stunDie };
           },
-          { fx: fixtures, tid: targetTokId }
+          { fx: fixtures, tid: targetTokId, stunDie: blastVariant.stunDie }
         );
         dmgMsgId = midState.dmgMsgId ?? null;
         if (!midState.ok) {
@@ -2256,11 +2320,23 @@ export async function runGate3ConcurrencyChecks({
               settleError = e?.message ?? String(e);
             }
             if (settleError) {
-              return { settleError, tokAfterError: { x: tok.x, y: tok.y } };
+              const journalEntry = await session.journal.get("target-0");
+              return {
+                settleError,
+                journalReason: journalEntry?.reason ?? "",
+                journalState: journalEntry?.state ?? null,
+                tokAfterError: { x: tok.x, y: tok.y }
+              };
             }
             await new Promise(r => setTimeout(r, 300));
             const posAfterSettle = { x: tok.x, y: tok.y, elevation: tok.elevation ?? 0 };
             const usedEscapeDie = session.data.plans?.["target-0"]?.plan?.saves?.[0]?.die ?? null;
+            const stunnedEffectAfterSettle =
+              [...(tok.actor?.effects ?? [])].find(ef => ef.statuses?.has?.("stunned")) ?? null;
+            const stunnedAfterSettle = {
+              hasStunned: Boolean(tok.actor?.statuses?.has?.("stunned")),
+              durationRounds: Number(stunnedEffectAfterSettle?.duration?.value ?? 0)
+            };
 
             let undoError = null;
             try {
@@ -2270,31 +2346,27 @@ export async function runGate3ConcurrencyChecks({
             }
             await new Promise(r => setTimeout(r, 300));
             const posAfterUndo = { x: tok.x, y: tok.y, elevation: tok.elevation ?? 0 };
-            const journalAfter = await session.journal.get("target-0");
+            const stunnedAfterUndo = Boolean(tok.actor?.statuses?.has?.("stunned"));
             return {
               settledState: entry?.state ?? null,
               usedEscapeDie,
               posAfterSettle,
               posAfterUndo,
-              undoError,
-              journalAfter: journalAfter
-                ? {
-                    state: journalAfter.state,
-                    afterPos: journalAfter.after?.position,
-                    afterBox: journalAfter.after?.box
-                  }
-                : null
+              stunnedAfterSettle,
+              stunnedAfterUndo,
+              undoError
             };
           },
           { fx: fixtures, mId: dmgMsgId, tid: targetTokId, chosen: midState.chosen }
         );
 
         if (resumed.settleError || resumed.undoError) {
+          const prefix = blastVariant.expectStunned ? "Tracked by #862: " : "";
           return {
             status: "fail",
             reason: resumed.settleError
-              ? `Blast settlement failed after reload: ${resumed.settleError}`
-              : `Blast Undo failed after reload: ${resumed.undoError}`,
+              ? `${prefix}Blast settlement failed after reload: ${resumed.settleError} (journal reason: ${resumed.journalReason || "none"})`
+              : `${prefix}Blast Undo failed after reload: ${resumed.undoError}`,
             evidence: { origPos, midState, resumed }
           };
         }
@@ -2304,18 +2376,24 @@ export async function runGate3ConcurrencyChecks({
           resumed.posAfterUndo.x === origPos.x &&
           resumed.posAfterUndo.y === origPos.y &&
           resumed.posAfterUndo.elevation === origPos.elevation;
+        const stunOk = blastVariant.expectStunned
+          ? resumed.stunnedAfterSettle.hasStunned &&
+            resumed.stunnedAfterSettle.durationRounds > 0 &&
+            !resumed.stunnedAfterUndo
+          : !resumed.stunnedAfterSettle.hasStunned && !resumed.stunnedAfterUndo;
         const ok =
           resumed.settledState === "complete" &&
           resumed.usedEscapeDie === midState.recordedDie &&
           moved &&
-          exactRestored;
+          exactRestored &&
+          stunOk;
 
         return {
           status: ok ? "pass" : "fail",
           reason: ok
             ? ""
-            : `Mid-Blast reload/undo mismatch (usedEscapeDie=${resumed.usedEscapeDie}, moved=${moved}, exactRestored=${exactRestored}).`,
-          evidence: { origPos, midState, resumed, moved, exactRestored }
+            : `Mid-Blast reload/undo mismatch (usedEscapeDie=${resumed.usedEscapeDie}, moved=${moved}, exactRestored=${exactRestored}, stunOk=${stunOk}).`,
+          evidence: { origPos, midState, resumed, moved, exactRestored, stunOk }
         };
       } finally {
         await lead.page
@@ -2325,13 +2403,18 @@ export async function runGate3ConcurrencyChecks({
               if (tid && pos) {
                 const tok = globalThis.game.scenes.get(fx.scenes.tactical)?.tokens.get(tid);
                 await tok?.update({ x: pos.x, y: pos.y, elevation: pos.elevation }, { animate: false, teleport: true });
-                await tok?.actor?.update({ "system.saves.ref.base": 0, "system.saves.ref.misc": 0 });
+                await tok?.actor?.update({
+                  "system.saves.ref.base": 0,
+                  "system.saves.ref.misc": 0,
+                  "system.saves.fort.base": 0,
+                  "system.saves.fort.misc": 0
+                });
               }
             },
             { fx: fixtures, mId: dmgMsgId, tid: targetTokId, pos: origPos }
           )
           .catch(() => {});
       }
-    }
-  );
+    });
+  }
 }

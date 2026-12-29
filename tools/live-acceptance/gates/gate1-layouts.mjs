@@ -1429,6 +1429,173 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
     }
   );
 
+  // 6b & 6c. Deterministic Threat and Error chat card height checks (<= 230px at 292px sidebar width).
+  //          Both are expected to fail until #860 (confirmControl compact row) merges.
+  for (const variant of [
+    {
+      id: "g1-chat-card-300px-threat",
+      title: "Real Threat attack card <= 230px on real 300px sidebar (tracks #860)",
+      mode: "threat",
+      errorThreat: "1/2-20",
+      expectedBadge: ".spycraft2-threat",
+      shotName: "g1-chat-card-300px-threat.png"
+    },
+    {
+      id: "g1-chat-card-300px-error",
+      title: "Real Error attack card <= 230px on real 300px sidebar (tracks #860)",
+      mode: "error",
+      errorThreat: "1-19/20",
+      expectedBadge: ".spycraft2-error",
+      shotName: "g1-chat-card-300px-error.png"
+    }
+  ]) {
+    await runCheck(report, only, { id: variant.id, title: variant.title }, async () => {
+      await expandSidebar(gcPage, "chat");
+      let cleanup = null;
+      try {
+        cleanup = await gcPage.evaluate(
+          async ({ fx, errThreat, mode }) => {
+            const g = globalThis.game;
+            const attacker = g.actors.get(fx.layoutStressAgentId);
+            const origName = attacker.name;
+            const origCodename = attacker.system?.codename ?? "";
+            await attacker.update({
+              name: "Dr. Konstantin Alexandrovich Volkov — Senior Field Operations Director (Close protection)",
+              "system.codename": ""
+            });
+            const scene = g.scenes.get(fx.scenes.tactical);
+            const targetDoc = [...scene.tokens].find(t => t.actorId === fx.npcs.gradedStandard);
+            const targetPlaceable = globalThis.canvas?.tokens?.placeables?.find(t => t.id === targetDoc?.id);
+            if (targetPlaceable) targetPlaceable.setTarget(true, { user: g.user, releaseOthers: true });
+
+            const baseWeapon =
+              attacker.items.find(i => i.type === "weapon" && i.system?.equipped) ??
+              attacker.items.find(i => i.type === "weapon");
+            const wObj = baseWeapon.toObject();
+            delete wObj._id;
+            wObj.name = `${baseWeapon.name} (${mode})`;
+            wObj.system.errorThreat = errThreat;
+            wObj.system.equipped = true;
+            const [tempWeapon] = await attacker.createEmbeddedDocuments("Item", [wObj]);
+
+            const attempts = [];
+            const createdIds = [];
+            let matchedMsgId = null;
+            for (let tryNum = 1; tryNum <= 5; tryNum++) {
+              const beforeIds = new Set([...g.messages.keys()]);
+              void attacker.rollAttack(tempWeapon, {
+                target: targetDoc?.uuid ?? null,
+                targetActorUuid: targetDoc?.actor?.uuid ?? null
+              });
+              let newMsg = null;
+              let submitted = false;
+              for (let i = 0; i < 30; i++) {
+                await new Promise(r => setTimeout(r, 120));
+                if (!submitted) {
+                  const dlg = [...document.querySelectorAll("dialog[open], .application.dialog")].at(-1);
+                  const dlgSubmit = dlg?.querySelector(
+                    'footer button[type="submit"], footer button.sc2-primary-action'
+                  );
+                  if (dlgSubmit) {
+                    dlgSubmit.click();
+                    submitted = true;
+                  }
+                }
+                newMsg = [...g.messages.values()]
+                  .reverse()
+                  .find(m => !beforeIds.has(m.id) && m.flags?.spycraft2?.checkKind === "attack");
+                if (newMsg) break;
+              }
+              if (!newMsg) {
+                attempts.push({ tryNum, posted: false });
+                continue;
+              }
+              createdIds.push(newMsg.id);
+              const die = newMsg.rolls?.[0]?.dice?.[0]?.total ?? null;
+              const isMatch = mode === "threat" ? die >= 2 : die <= 19;
+              attempts.push({ tryNum, msgId: newMsg.id, die, isMatch });
+              if (isMatch) {
+                matchedMsgId = newMsg.id;
+                break;
+              }
+            }
+            return {
+              origName,
+              origCodename,
+              tempWeaponId: tempWeapon.id,
+              matchedMsgId,
+              createdIds,
+              attempts
+            };
+          },
+          { fx: fixtures, errThreat: variant.errorThreat, mode: variant.mode }
+        );
+
+        await gcPage.waitForTimeout(550);
+        const measured = await gcPage.evaluate(
+          ({ id, badgeSel }) => {
+            const card = id ? document.querySelector(`.chat-log .chat-message[data-message-id="${id}"]`) : null;
+            if (!card) return { found: false };
+            card.scrollIntoView({ block: "end" });
+            const r = card.getBoundingClientRect();
+            const buttons = [...card.querySelectorAll(".roll-controls button")].map(b => b.textContent.trim());
+            return {
+              found: true,
+              width: Math.round(r.width * 10) / 10,
+              height: Math.round(r.height * 10) / 10,
+              hasExpectedBadge: Boolean(card.querySelector(badgeSel)),
+              hasConfirmControl: Boolean(card.querySelector('button[data-roll-control="confirmControl"]')),
+              hasCompactRow: Boolean(card.querySelector(".sc2-spend-close-row")),
+              buttons
+            };
+          },
+          { id: cleanup.matchedMsgId, badgeSel: variant.expectedBadge }
+        );
+        const shot = await captureScreenshot(gcPage, outDir, variant.shotName);
+
+        const failures = [];
+        if (!cleanup.matchedMsgId || !measured.found) {
+          failures.push(`Could not obtain a real ${variant.mode} attack card in 5 tries`);
+        } else {
+          if (!measured.hasExpectedBadge) failures.push(`Expected ${variant.mode} badge missing on card`);
+          if (measured.height > 230) failures.push(`GC1 ${variant.mode} card height ${measured.height}px > 230px`);
+        }
+        return {
+          status: failures.length === 0 ? "pass" : "fail",
+          reason: failures.join("; "),
+          evidence: { attempts: cleanup.attempts, measured },
+          screenshot: shot
+        };
+      } finally {
+        await closeOpenWindows(gcPage).catch(() => {});
+        if (cleanup) {
+          await gcPage
+            .evaluate(
+              async ({ fx, st }) => {
+                const g = globalThis.game;
+                const attacker = g.actors.get(fx.layoutStressAgentId);
+                if (attacker) {
+                  await attacker.update({ name: st.origName, "system.codename": st.origCodename });
+                  if (st.tempWeaponId)
+                    await attacker.deleteEmbeddedDocuments("Item", [st.tempWeaponId]).catch(() => {});
+                }
+                for (const id of st.createdIds ?? [])
+                  await g.messages
+                    .get(id)
+                    ?.delete?.()
+                    .catch(() => {});
+                for (const t of globalThis.canvas?.tokens?.placeables ?? []) {
+                  t.setTarget(false, { user: g.user });
+                }
+              },
+              { fx: fixtures, st: cleanup }
+            )
+            .catch(() => {});
+        }
+      }
+    });
+  }
+
   // 7. Zero Spycraft-originated page errors and console TypeErrors across Gate 1
   await runCheck(
     report,

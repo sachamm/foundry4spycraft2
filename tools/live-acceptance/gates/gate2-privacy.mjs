@@ -1753,59 +1753,90 @@ export async function runGate2PrivacyChecks({
 
           const before = await gcPage.evaluate(() => [...globalThis.game.messages.keys()]);
 
-          // 1. Roll real attack against the GC-hidden NPC
-          const atkMsgId = await gcPage.evaluate(
-            async ({ fx, tId }) => {
-              const g = globalThis.game;
-              const attacker = g.actors.get(fx.npcs.special);
-              const weapon =
-                attacker.items.find(i => i.type === "weapon" && i.system?.equipped) ??
-                attacker.items.find(i => i.type === "weapon");
-              const scene = g.scenes.get(fx.scenes.tactical);
-              const tok = scene.tokens.get(tId);
-              const placeable = globalThis.canvas.tokens.placeables.find(p => p.id === tId);
-              if (placeable) placeable.setTarget(true, { user: g.user, releaseOthers: true });
-              const prev = new Set([...g.messages.keys()]);
-              void attacker.rollAttack(weapon, {
-                target: tok.uuid,
-                targetActorUuid: tok.actor.uuid,
-                situationalModifier: 20
-              });
-              let submitted = false;
-              for (let i = 0; i < 35; i++) {
-                await new Promise(r => setTimeout(r, 150));
-                if (!submitted) {
-                  const dlg = [...document.querySelectorAll("dialog[open], .application.dialog")].at(-1);
-                  if (dlg) {
-                    const btn = dlg.querySelector('footer button[type="submit"], footer button.sc2-primary-action');
-                    if (btn) {
-                      btn.click();
-                      submitted = true;
+          // 1 & 2. Roll real attack against the GC-hidden NPC and Resolve (retry up to 5 times on a natural 1 miss,
+          //        recording every attempt so the check never flakes on random dice).
+          const attempts = [];
+          let atkMsgId = null;
+          let hit = false;
+          for (let tryNum = 1; tryNum <= 5; tryNum++) {
+            const tryAtkId = await gcPage.evaluate(
+              async ({ fx, tId }) => {
+                const g = globalThis.game;
+                const attacker = g.actors.get(fx.npcs.special);
+                const weapon =
+                  attacker.items.find(i => i.type === "weapon" && i.system?.equipped) ??
+                  attacker.items.find(i => i.type === "weapon");
+                const scene = g.scenes.get(fx.scenes.tactical);
+                const tok = scene.tokens.get(tId);
+                const placeable = globalThis.canvas.tokens.placeables.find(p => p.id === tId);
+                if (placeable) placeable.setTarget(true, { user: g.user, releaseOthers: true });
+                const prev = new Set([...g.messages.keys()]);
+                void attacker.rollAttack(weapon, {
+                  target: tok.uuid,
+                  targetActorUuid: tok.actor.uuid,
+                  situationalModifier: 25
+                });
+                let submitted = false;
+                for (let i = 0; i < 35; i++) {
+                  await new Promise(r => setTimeout(r, 150));
+                  if (!submitted) {
+                    const dlg = [...document.querySelectorAll("dialog[open], .application.dialog")].at(-1);
+                    if (dlg) {
+                      const btn = dlg.querySelector('footer button[type="submit"], footer button.sc2-primary-action');
+                      if (btn) {
+                        btn.click();
+                        submitted = true;
+                      }
                     }
                   }
+                  const m = [...g.messages.values()]
+                    .reverse()
+                    .find(x => !prev.has(x.id) && x.flags?.spycraft2?.checkKind === "attack");
+                  if (m) return m.id;
                 }
-                const m = [...g.messages.values()]
-                  .reverse()
-                  .find(x => !prev.has(x.id) && x.flags?.spycraft2?.checkKind === "attack");
-                if (m) return m.id;
-              }
-              return null;
-            },
-            { fx: fixtures, tId: hiddenTokId }
-          );
-          if (!atkMsgId) return { ok: false, rollMode, reason: `Attack card did not post (${rollMode}).` };
-          passIds.push(atkMsgId);
-          await gcPage.waitForTimeout(500);
+                return null;
+              },
+              { fx: fixtures, tId: hiddenTokId }
+            );
+            if (!tryAtkId) {
+              attempts.push({ tryNum, posted: false });
+              continue;
+            }
+            passIds.push(tryAtkId);
+            await gcPage.waitForTimeout(450);
 
-          // 2. Resolve attack on GC card
-          const coverSel = gcPage
-            .locator(`.chat-message[data-message-id="${atkMsgId}"] select.sc2-inline-cover`)
-            .first();
-          if ((await coverSel.count()) > 0) await coverSel.selectOption({ label: "No cover" }).catch(() => {});
-          const resolveBtn = gcPage.locator(`.chat-message[data-message-id="${atkMsgId}"] .sc2-primary-action`).first();
-          if ((await resolveBtn.count()) > 0) {
-            await resolveBtn.click({ timeout: 5000 });
-            await gcPage.waitForTimeout(800);
+            const coverSel = gcPage
+              .locator(`.chat-message[data-message-id="${tryAtkId}"] select.sc2-inline-cover`)
+              .first();
+            if ((await coverSel.count()) > 0) await coverSel.selectOption({ label: "No cover" }).catch(() => {});
+            const resolveBtn = gcPage
+              .locator(`.chat-message[data-message-id="${tryAtkId}"] .sc2-primary-action`)
+              .first();
+            if ((await resolveBtn.count()) > 0) {
+              await resolveBtn.click({ timeout: 5000 });
+              await gcPage.waitForTimeout(750);
+            }
+            const resState = await gcPage.evaluate(id => {
+              const m = globalThis.game.messages.get(id);
+              return {
+                hit: Boolean(m?.flags?.spycraft2?.attackResolution?.hit),
+                die: m?.rolls?.[0]?.dice?.[0]?.total ?? null
+              };
+            }, tryAtkId);
+            attempts.push({ tryNum, atkMsgId: tryAtkId, ...resState });
+            atkMsgId = tryAtkId;
+            if (resState.hit) {
+              hit = true;
+              break;
+            }
+          }
+          if (!atkMsgId || !hit) {
+            return {
+              ok: false,
+              rollMode,
+              reason: `Attack did not hit after ${attempts.length} attempt(s) (${rollMode}).`,
+              attempts
+            };
           }
 
           // 3. Roll damage from resolved attack card
