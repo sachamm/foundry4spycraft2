@@ -41,6 +41,20 @@ export const SYSTEM_STATUSES = [
   ["reeling", () => loc`Reeling`, "icons/svg/daze.svg"]
 ];
 
+/** Legacy status IDs accepted alongside canonical system status IDs. */
+export const CONDITION_STATUS_ALIASES = Object.freeze({
+  stunned: Object.freeze(["stun"]),
+  paralyzed: Object.freeze(["paralysis"])
+});
+
+const LEGACY_CONDITION_STATUS_IDS = Object.freeze({
+  stun: "stunned",
+  paralysis: "paralyzed"
+});
+
+/** Map a legacy status ID (such as `stun` or `paralysis`) to its canonical registered ID. */
+export const normalizeConditionStatusId = id => LEGACY_CONDITION_STATUS_IDS[id] ?? id;
+
 /** Foundry core special statuses preserved alongside the system's own conditions. */
 export const CORE_SPECIAL_STATUS_DEFAULTS = Object.freeze([
   { id: "dead", name: "EFFECT.StatusDead", img: "icons/svg/skull.svg" },

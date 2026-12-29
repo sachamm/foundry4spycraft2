@@ -40,6 +40,7 @@ import {
 } from "../rules/damage-types.mjs";
 import { hazardState } from "../rules/hazards.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
+import { CONDITION_STATUS_ALIASES, normalizeConditionStatusId } from "../rules/system-statuses.mjs";
 import {
   hazardSaveResolvers,
   post,
@@ -120,17 +121,11 @@ const ARMORS = () => [
 ];
 const options = rows => rows.map(([value, label]) => `<option value="${esc(value)}">${esc(label)}</option>`).join("");
 
-const CONDITION_ALIASES = Object.freeze({
-  stunned: ["stun"],
-  paralyzed: ["paralysis"]
-});
-const normalizeConditionId = id => (id === "stun" ? "stunned" : id === "paralysis" ? "paralyzed" : id);
-
 /** Turn on a condition for a number of rounds; the GC ends it when the time is up. */
 async function condition(actor, id, rounds, label) {
   try {
-    const statusId = normalizeConditionId(id);
-    await setConditionStatus(actor, statusId, true, { label, aliases: CONDITION_ALIASES[statusId] ?? [] });
+    const statusId = normalizeConditionStatusId(id);
+    await setConditionStatus(actor, statusId, true, { label, aliases: CONDITION_STATUS_ALIASES[statusId] ?? [] });
     return rounds
       ? loc`${label} for ${rounds} ${countNoun(rounds, loc`round`, loc`rounds`)}; end it when the time is up.`
       : loc`${label}.`;

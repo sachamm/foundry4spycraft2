@@ -8,6 +8,7 @@ import { boxOf, wallCheck } from "./map.mjs";
 import { escapeSquares } from "../rules/staged-blast.mjs";
 import { actorUnableToAct } from "../rules/condition-context.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
+import { CONDITION_STATUS_ALIASES, normalizeConditionStatusId } from "../rules/system-statuses.mjs";
 import { sameValues } from "../rules/equal.mjs";
 import { Refusal } from "../error-notices.mjs";
 import { loc } from "../i18n.mjs";
@@ -262,16 +263,12 @@ function fluidChange(before) {
   return added.added ? { ...state, modifiers: added.list } : null;
 }
 
-const CONDITION_ALIASES = Object.freeze({
-  stunned: ["stun"]
-});
-const normalizeBlastCondition = status => (status === "stun" ? "stunned" : status);
 function plannedConditions(conditions = {}) {
   const normalized = new Map();
   for (const [rawStatus, rounds] of Object.entries(conditions)) {
-    const status = normalizeBlastCondition(rawStatus);
+    const status = normalizeConditionStatusId(rawStatus);
     const prev = normalized.get(status);
-    normalized.set(status, prev === undefined ? rounds : Math.max(prev, rounds));
+    normalized.set(status, prev === undefined ? rounds : !prev || !rounds ? 0 : Math.max(prev, rounds));
   }
   return [...normalized.entries()];
 }
@@ -416,7 +413,7 @@ export async function settleTarget(session, index, destination, confirmTrapped =
               }
               for (const [status, rounds] of plannedConditions(plan.conditions)) {
                 await setConditionStatus(actor, status, true, {
-                  aliases: CONDITION_ALIASES[status] ?? [],
+                  aliases: CONDITION_STATUS_ALIASES[status] ?? [],
                   duration: rounds ? { value: rounds, units: "rounds" } : null,
                   quiet: true,
                   independentTimed: rounds > 0,
@@ -436,11 +433,13 @@ export async function settleTarget(session, index, destination, confirmTrapped =
               delete data.plans[id];
               await persist();
               if (restored) {
-                const detail = String(error?.message ?? "").trim();
+                const detail = error instanceof Refusal ? String(error.message ?? "").trim() : "";
+                if (!detail)
+                  console.warn("Field Agent's Handbook | Blast changes rolled back after write error:", error);
                 throw new Refusal(
                   detail
                     ? loc`The blast changes were rolled back (${detail}). Reopen the card to retry with the original rolls.`
-                    : loc`The blast changes were rolled back. Reopen the card to retry with the original rolls.`
+                    : loc`The blast changes could not be saved and were rolled back. Reopen the card to retry with the original rolls.`
                 );
               }
               throw error;

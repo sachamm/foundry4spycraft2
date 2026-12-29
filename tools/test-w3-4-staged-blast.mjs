@@ -1263,7 +1263,11 @@ test("escape move completes once, rolls back on later failure, restores on Undo 
     };
     const session = await start(message, targets);
     const dest = exits(g, targets[0])[0];
-    await assert.rejects(settleTarget(session, 0, dest), /damage write failed/);
+    await assert.rejects(settleTarget(session, 0, dest), err => {
+      assert.match(err.message, /could not be saved and were rolled back/);
+      assert.doesNotMatch(err.message, /escape path/);
+      return true;
+    });
     assert.equal(moveCalls, 2);
     assert.deepEqual({ x: tokens[0].document.x, y: tokens[0].document.y }, startPos);
     assert.equal(tokens[0].actor.system.vitality.value, 30);
@@ -1367,7 +1371,11 @@ test("explosive, flash, and bang settle, reload, retry, and Undo with real syste
       }
       return originalUpdate.call(this, patch);
     };
-    await assert.rejects(settleTarget(session, 0, dest), /transient storage error/);
+    await assert.rejects(settleTarget(session, 0, dest), err => {
+      assert.match(err.message, /could not be saved and were rolled back/);
+      assert.doesNotMatch(err.message, /escape path/);
+      return true;
+    });
     assert.equal(actor.statuses.size, 0);
     assert.deepEqual({ x: tokens[0].document.x, y: tokens[0].document.y }, startPos);
 
