@@ -253,11 +253,23 @@ export function rangedAttackContext(
   { distanceFeet = null, rangeIncrement = weapon.range, ...sensoryOptions } = {}
 ) {
   const category = FIREARM_CATEGORIES[weapon.weaponCategory],
-    rangePenaltyPerIncrement = ["mortar", "rocketLauncher"].includes(weapon.weaponCategory) ? 3 : 2;
+    rangePenaltyPerIncrement = ["mortar", "rocketLauncher"].includes(weapon.weaponCategory) ? 3 : 2,
+    increment = Number(rangeIncrement),
+    base = Number(weapon.maxRangeIncrements) || category?.maxIncrements,
+    hurled = ["hurled", "exoticHurled"].includes(weapon.proficiency),
+    maximum = base ? (hurled ? Math.min(10, base + Math.max(0, system.abilities?.str?.mod ?? 0)) : base) : 0;
   if (distanceFeet === null || distanceFeet === undefined || distanceFeet === "")
-    return { rangeKnown: false, rangePenalty: 0, rangePenaltyPerIncrement, rangeBlocked: false };
-  const distance = Number(distanceFeet),
-    increment = Number(rangeIncrement);
+    return {
+      rangeKnown: false,
+      rangePenalty: 0,
+      rangePenaltyPerIncrement,
+      rangeBlocked: false,
+      ...(Number.isFinite(increment) && increment > 0 ? { rangeIncrement: increment } : {}),
+      ...(Number.isFinite(increment) && increment > 0 && maximum
+        ? { maxIncrements: maximum, maximumRange: increment * maximum }
+        : {})
+    };
+  const distance = Number(distanceFeet);
   if (!Number.isFinite(distance) || distance < 0 || !Number.isFinite(increment) || increment <= 0)
     return {
       rangeKnown: true,
@@ -265,7 +277,6 @@ export function rangedAttackContext(
       rangeBlocked: true,
       rangeReason: loc`Enter a nonnegative distance for a weapon with a positive range increment.`
     };
-  const base = Number(weapon.maxRangeIncrements) || category?.maxIncrements;
   if (!base)
     return {
       rangeKnown: true,
@@ -273,8 +284,6 @@ export function rangedAttackContext(
       rangeBlocked: true,
       rangeReason: loc`Set this weapon’s source category or base maximum range increments before measuring its attack.`
     };
-  const hurled = ["hurled", "exoticHurled"].includes(weapon.proficiency),
-    maximum = hurled ? Math.min(10, base + Math.max(0, system.abilities?.str?.mod ?? 0)) : base;
   const used = Math.max(1, Math.ceil(distance / increment)),
     blocked = distance > increment * maximum;
   return {

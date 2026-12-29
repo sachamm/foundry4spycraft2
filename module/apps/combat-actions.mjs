@@ -269,7 +269,9 @@ export function coverFireTargetIssue(actor, item, target, input = {}, { requireF
       measured?.distanceFeet ??
       (input.distanceFeet === "" || input.distanceFeet == null ? null : Number(input.distanceFeet)),
     maximum = actor.weaponAttack(item, input).maximumRange;
-  if (maximum && Number.isFinite(distance) && distance > Math.floor(maximum / 2))
+  if (!Number.isFinite(maximum) || maximum <= 0)
+    return loc`Set this weapon’s range increment and category before laying Cover Fire.`;
+  if (Number.isFinite(distance) && distance > Math.floor(maximum / 2))
     return loc`Cover Fire reaches half the weapon's maximum range: ${Math.floor(maximum / 2)} ft.`;
   if (requireFacts && !measured) {
     if (!Number.isFinite(distance) || distance < 0)
