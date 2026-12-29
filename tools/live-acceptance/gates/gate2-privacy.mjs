@@ -1850,7 +1850,14 @@ export async function runGate2PrivacyChecks({
           if ((await resolveBtn.count()) > 0) {
             await resolveBtn.scrollIntoViewIfNeeded().catch(() => {});
             await resolveBtn.click({ timeout: 5000 });
-            await gcPage.waitForTimeout(750);
+            await gcPage
+              .waitForFunction(
+                id => Boolean(globalThis.game.messages.get(id)?.flags?.spycraft2?.attackResolution),
+                atkMsgId,
+                { timeout: 6000 }
+              )
+              .catch(() => {});
+            await gcPage.waitForTimeout(250);
           }
           const resState = await gcPage.evaluate(id => {
             const m = globalThis.game.messages.get(id);
@@ -1874,14 +1881,27 @@ export async function runGate2PrivacyChecks({
           if ((await dmgBtn.count()) > 0) {
             await dmgBtn.scrollIntoViewIfNeeded().catch(() => {});
             await dmgBtn.click({ timeout: 5000 });
-            await gcPage.waitForTimeout(600);
+            await gcPage.waitForTimeout(450);
             const dlgBtn = gcPage
-              .locator('dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action')
-              .last();
+              .locator(
+                'dialog[open]:last-of-type footer button[data-action="ok"], dialog[open]:last-of-type footer button[data-action="roll"], dialog[open]:last-of-type footer button.sc2-primary-action, dialog[open]:last-of-type footer button[type="submit"]:not([data-action="cancel"])'
+              )
+              .first();
             if ((await dlgBtn.count()) > 0) {
               await dlgBtn.click({ timeout: 5000 });
-              await gcPage.waitForTimeout(700);
             }
+            await gcPage
+              .waitForFunction(
+                prev => {
+                  const s = new Set(prev);
+                  return [...globalThis.game.messages.values()].some(
+                    m => !s.has(m.id) && m.flags?.spycraft2?.checkKind === "damage"
+                  );
+                },
+                beforeDmg,
+                { timeout: 6000 }
+              )
+              .catch(() => {});
             dmgMsgId = await gcPage.evaluate(prev => {
               const s = new Set(prev);
               return (
@@ -1895,21 +1915,33 @@ export async function runGate2PrivacyChecks({
             passIds.push(dmgMsgId);
             // 4. Apply damage (triggers Damage Save flow for Standard NPC)
             const applyBtn = gcPage
-              .locator(`.chat-message[data-message-id="${dmgMsgId}"] button`)
+              .locator(`#chat .chat-log .chat-message[data-message-id="${dmgMsgId}"] button`)
               .filter({ hasText: /Apply|Damage save/i })
               .first();
             if ((await applyBtn.count()) > 0) {
+              await applyBtn.scrollIntoViewIfNeeded().catch(() => {});
               await applyBtn.click({ timeout: 5000 });
-              await gcPage.waitForTimeout(900);
+              await gcPage
+                .waitForFunction(
+                  prev => {
+                    const s = new Set(prev);
+                    return [...globalThis.game.messages.values()].some(m => !s.has(m.id) && m.flags?.spycraft2?.undo);
+                  },
+                  before,
+                  { timeout: 6000 }
+                )
+                .catch(() => {});
+              await gcPage.waitForTimeout(300);
             }
             // If a Damage Save card or button appeared, roll/settle it
             const saveBtn = gcPage
-              .locator(".chat-message button")
+              .locator("#chat .chat-log .chat-message button")
               .filter({ hasText: /Roll Damage save|Damage save/i })
               .last();
             if ((await saveBtn.count()) > 0) {
+              await saveBtn.scrollIntoViewIfNeeded().catch(() => {});
               await saveBtn.click({ timeout: 5000 }).catch(() => {});
-              await gcPage.waitForTimeout(800);
+              await gcPage.waitForTimeout(500);
             }
           }
 
@@ -1924,13 +1956,14 @@ export async function runGate2PrivacyChecks({
           let undoClicked = false;
           if (undoMsgId) {
             const undoBtn = gcPage
-              .locator(`.chat-message[data-message-id="${undoMsgId}"] button`)
+              .locator(`#chat .chat-log .chat-message[data-message-id="${undoMsgId}"] button`)
               .filter({ hasText: /Undo/i })
               .first();
             if ((await undoBtn.count()) > 0) {
+              await undoBtn.scrollIntoViewIfNeeded().catch(() => {});
               await undoBtn.click({ timeout: 5000 });
               undoClicked = true;
-              await gcPage.waitForTimeout(800);
+              await gcPage.waitForTimeout(600);
             }
           }
 

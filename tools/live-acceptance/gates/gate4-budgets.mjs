@@ -587,6 +587,8 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
     async () => {
       let msgId = null;
       try {
+        // Force a mid-range d20 (10) so the skill check is never a natural 1/20 that hides the ordinary boost button.
+        await setForcedD20(player1Page, 10);
         // Ensure Player1's agent has >= 2 action dice available before rolling so boost button is enabled.
         await gcPage.evaluate(async fx => {
           const actor = globalThis.game.actors.get(fx.p1SampleId);
@@ -684,6 +686,7 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           evidence: { msgId, diceBefore, diceAfter, spent, ...evalRes }
         };
       } finally {
+        await clearForcedD20(player1Page).catch(() => {});
         await closeOpenWindows(player1Page).catch(() => {});
         if (msgId) {
           await gcPage.evaluate(id => globalThis.game.messages.get(id)?.delete?.(), msgId).catch(() => {});
@@ -1020,11 +1023,14 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           if (combat?.active) await combat.update({ active: false });
           const { openGCConsole } = await import("/systems/spycraft2/module/apps/gc/console.mjs");
           const app = await openGCConsole({ window: true });
+          // Restore normal GC Console popout dimensions (480x752) so earlier Gate 1 resize tests don't affect layout.
+          if (typeof app?.setPosition === "function") {
+            app.setPosition({ width: 480, height: 752, left: 40, top: 40 });
+          }
           await app?.showView?.("play");
         }, fixtures);
         reactivateCombat = true;
         await gcPage.waitForTimeout(550);
-        // Ensure GC Console is scrolled to top before measuring mandatory scroll on shellClockStep
         await gcPage.evaluate(() => {
           for (const d of document.querySelectorAll(".gc-console details")) {
             if (d.querySelector('[data-action="clockStep"], [data-action="advanceConflict"]')) d.open = true;
@@ -2234,109 +2240,201 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
     }
   );
 
-  // 17. GC: ordinary story-scene transition (<= 1 activation) from GC Console
+  // 17. GC: ordinary (<= 1, 0 dialogs) & alternative (<= 2, review dialog) story-scene transitions from GC Console
   await runCheck(
     report,
     only,
     {
       id: "g4-gc-story-scene-transition",
-      title: "GC ordinary story-scene transition from GC Console fits <= 1 activation"
+      title: "GC ordinary (<= 1, linked map) and alternative (<= 2, unlinked) story-scene transitions fit budgets"
     },
     async () => {
-      let origMission = null;
+      let origState = null;
       let switchedScene = false;
       try {
         await closeOpenWindows(gcPage);
-        origMission = await gcPage.evaluate(async fx => {
-          // View the gridless scene (no combat attached) so GC Console Play view is between fights (inFight === false)!
-          await globalThis.game.scenes.get(fx.scenes.gridless)?.view?.();
-          const cur = structuredClone(globalThis.game.settings.get("spycraft2", "mission") ?? {});
-          const next = structuredClone(cur);
+        origState = await gcPage.evaluate(async fx => {
+          const g = globalThis.game;
+          // Temporarily end/remove active combat so planWorld().fight === false (story-scene transition is between fights),
+          // preserving the exact Combat document to restore in finally!
+          const combat = g.combats.get(fx.combatId);
+          const savedCombat = combat ? combat.toObject() : null;
+          if (savedCombat) delete savedCombat._id;
+          if (combat) await combat.delete();
+
+          const { setSceneState, getSceneState } = await import("/systems/spycraft2/module/apps/gc/state.mjs");
+          const origMission = structuredClone(g.settings.get("spycraft2", "mission") ?? {});
+          const origSceneState = structuredClone(getSceneState());
+          const origActiveId = [...g.scenes].find(s => s.active)?.id ?? fx.scenes.tactical;
+
+          const next = structuredClone(origMission);
           next.storyScenes = {
-            ...(cur.storyScenes ?? {}),
-            scene2: { id: "scene2", kind: "scene", number: 2, title: "Dockside Warehouse", played: false }
+            ...(origMission.storyScenes ?? {}),
+            scene1: {
+              id: "scene1",
+              kind: "scene",
+              number: 1,
+              title: "Courtyard Approach",
+              maps: [fx.scenes.tactical],
+              played: { order: 1, counted: true }
+            },
+            // Ordinary transition target: links exactly 1 existing disposable map -> sceneHandoff().clear === true!
+            scene2: {
+              id: "scene2",
+              kind: "scene",
+              number: 2,
+              title: "Dockside Warehouse",
+              maps: [fx.scenes.gridless],
+              played: null
+            },
+            // Alternative transition target: opened via Choose… review dialog (budget <= 2).
+            scene3: {
+              id: "scene3",
+              kind: "scene",
+              number: 3,
+              title: "Extraction Point",
+              maps: [fx.scenes.tactical],
+              played: null
+            }
           };
-          await globalThis.game.settings.set("spycraft2", "mission", next);
+          await g.settings.set("spycraft2", "mission", next);
+          await setSceneState({ storySceneId: "scene1" });
           const { openGCConsole } = await import("/systems/spycraft2/module/apps/gc/console.mjs");
           const app = await openGCConsole({ window: true });
+          if (typeof app?.setPosition === "function") app.setPosition({ width: 480, height: 752, left: 40, top: 40 });
           await app?.showView?.("play");
-          return cur;
+          return { origMission, origSceneState, origActiveId, savedCombat };
         }, fixtures);
         switchedScene = true;
-        await gcPage.waitForTimeout(650);
+        await gcPage.waitForTimeout(600);
 
-        const sceneBtn = gcPage
-          .locator('.gc-console button[data-action="nextStoryScene"]:visible, .gc-console button:visible')
-          .filter({ hasText: /Next scene|Dockside Warehouse|Start scene|Next story/i })
-          .first();
-        if ((await sceneBtn.count()) === 0) {
-          const playButtons = await gcPage.evaluate(() =>
-            [...document.querySelectorAll(".gc-console button")]
-              .filter(b => b.offsetParent !== null)
-              .map(b => ({
-                action: b.dataset?.action ?? "",
-                text: b.textContent?.trim()?.slice(0, 40) ?? ""
-              }))
-          );
+        const nextBtn = gcPage.locator('.gc-console button[data-action="nextStoryScene"]:visible').first();
+        if ((await nextBtn.count()) === 0) {
           return {
             status: "fail",
-            reason: "No visible [data-action='nextStoryScene'] button rendered in GC Console Play view.",
-            evidence: { playButtons }
+            reason: "No visible [data-action='nextStoryScene'] button rendered in GC Console Play view."
           };
         }
-        const counter = createInteractionCounter("GC1-scene");
-        await startDomAccounting(gcPage);
-        await clickTracked(gcPage, sceneBtn, counter, "transition-story-scene");
-        await gcPage.waitForTimeout(550);
-        // If nextStoryScene opens a confirmation dialog, submit it and record the real activation count (do not loosen budget!)
-        const sceneDlgBtn = gcPage
-          .locator(
-            'dialog[open]:last-of-type footer button[data-action="ok"], dialog[open]:last-of-type footer button.sc2-primary-action, dialog[open]:last-of-type footer button[type="submit"]:not([data-action="cancel"])'
-          )
-          .first();
-        let sceneDlgTitle = null;
-        if ((await sceneDlgBtn.count()) > 0) {
-          sceneDlgTitle = await gcPage.evaluate(
-            () =>
-              [...document.querySelectorAll("dialog[open]")]
-                .at(-1)
-                ?.querySelector?.(".window-title")
-                ?.textContent?.trim() ?? null
-          );
-          await clickTracked(gcPage, sceneDlgBtn, counter, "confirm-story-scene");
-          await gcPage.waitForTimeout(650);
-        }
-        const dom = await readDomAccounting(gcPage);
-        const snap = mergeDomIntoCounter(counter, dom);
-        const evalRes = evaluateInteractionBudget(snap, { maxActivations: 1, requireNoMandatoryScroll: true });
+        const btnDiag = await nextBtn.evaluate(b => ({
+          text: b.textContent?.trim(),
+          disabled: b.disabled,
+          dataset: { ...b.dataset }
+        }));
 
-        const currentSceneId = await gcPage.evaluate(
-          () => globalThis.game.settings.get("spycraft2", "mission")?.currentSceneId ?? null
-        );
-        const ok = currentSceneId === "scene2" && evalRes.pass;
+        // Part A — Ordinary transition (scene1 -> scene2, 1 linked map): <= 1 activation, 0 dialogs, map becomes active!
+        const ordCounter = createInteractionCounter("GC1-scene-ordinary");
+        await startDomAccounting(gcPage);
+        await clickTracked(gcPage, nextBtn, ordCounter, "ordinary-next-story-scene");
+        await gcPage
+          .waitForFunction(
+            gridlessId => {
+              const st = globalThis.game.settings.get("spycraft2", "sceneState");
+              return (
+                st?.storySceneId === "scene2" &&
+                Boolean(globalThis.game.scenes.get(gridlessId)?.active) &&
+                Boolean(globalThis.canvas?.ready)
+              );
+            },
+            fixtures.scenes.gridless,
+            { timeout: 12000 }
+          )
+          .catch(() => {});
+        await gcPage.waitForTimeout(450);
+        const ordDom = await readDomAccounting(gcPage);
+        const ordSnap = mergeDomIntoCounter(ordCounter, ordDom);
+        const ordEval = evaluateInteractionBudget(ordSnap, { maxActivations: 1, requireNoMandatoryScroll: true });
+
+        const ordState = await gcPage.evaluate(async fx => {
+          const { storySceneInPlay } = await import("/systems/spycraft2/module/apps/gc/missions/plans/closing.mjs");
+          const { getSceneState } = await import("/systems/spycraft2/module/apps/gc/state.mjs");
+          const rec = globalThis.game.settings.get("spycraft2", "mission");
+          return {
+            inPlay: storySceneInPlay(rec, getSceneState()),
+            mapActive: Boolean(globalThis.game.scenes.get(fx.scenes.gridless)?.active),
+            openDialogs: document.querySelectorAll("dialog[open]").length,
+            notifs: [...document.querySelectorAll("#notifications .notification")]
+              .map(n => n.textContent?.trim())
+              .slice(-5)
+          };
+        }, fixtures);
+
+        // Part B — Alternative transition (scene2 -> scene3 via Choose… dialog): opens review dialog, <= 2 activations!
+        const altBtn = gcPage.locator('.gc-console button[data-action="chooseNextStoryScene"]:visible').first();
+        const altCounter = createInteractionCounter("GC1-scene-alternative");
+        await startDomAccounting(gcPage);
+        if ((await altBtn.count()) > 0) {
+          await clickTracked(gcPage, altBtn, altCounter, "alternative-choose-story-scene");
+          await gcPage
+            .locator("dialog[open]")
+            .first()
+            .waitFor({ state: "visible", timeout: 5000 })
+            .catch(() => {});
+          await gcPage.waitForTimeout(250);
+          const confirmBtn = gcPage.locator('dialog[open] button[data-action="ok"]').last();
+          if ((await confirmBtn.count()) > 0) {
+            await clickTracked(gcPage, confirmBtn, altCounter, "alternative-confirm-story-scene");
+          }
+          await gcPage
+            .waitForFunction(
+              () => globalThis.game.settings.get("spycraft2", "sceneState")?.storySceneId === "scene3",
+              null,
+              { timeout: 8000 }
+            )
+            .catch(() => {});
+          await gcPage.waitForTimeout(300);
+        }
+        const altDom = await readDomAccounting(gcPage);
+        const altSnap = mergeDomIntoCounter(altCounter, altDom);
+        const altEval = evaluateInteractionBudget(altSnap, { maxActivations: 2, requireNoMandatoryScroll: true });
+
+        const altState = await gcPage.evaluate(async () => {
+          const { storySceneInPlay } = await import("/systems/spycraft2/module/apps/gc/missions/plans/closing.mjs");
+          const { getSceneState } = await import("/systems/spycraft2/module/apps/gc/state.mjs");
+          const rec = globalThis.game.settings.get("spycraft2", "mission");
+          return { inPlay: storySceneInPlay(rec, getSceneState()) };
+        });
+
+        const ordOk =
+          ordState.inPlay === "scene2" &&
+          ordState.mapActive === true &&
+          ordSnap.dialogTransitions === 0 &&
+          ordEval.pass;
+        const altOk = altState.inPlay === "scene3" && altSnap.dialogTransitions >= 1 && altEval.pass;
+        const ok = ordOk && altOk;
         return {
           status: ok ? "pass" : "fail",
-          reason:
-            currentSceneId !== "scene2"
-              ? `Story scene did not transition to scene2 (got ${currentSceneId}, dlg=${sceneDlgTitle}).`
-              : evalRes.violations.join("; "),
-          evidence: { currentSceneId, sceneDlgTitle, ...evalRes }
+          reason: ok
+            ? ""
+            : `Story-scene transition failed (ordOk=${ordOk} [${JSON.stringify(ordState)}, ${ordEval.violations.join("; ")}], altOk=${altOk} [${JSON.stringify(altState)}, ${altEval.violations.join("; ")}]).`,
+          evidence: { btnDiag, ordState, ordEval, altState, altEval }
         };
       } finally {
-        if (switchedScene) {
-          await gcPage
-            .evaluate(async fx => {
-              await globalThis.game.scenes.get(fx.scenes.tactical)?.view?.();
-            }, fixtures)
-            .catch(() => {});
+        if (switchedScene && origState) {
+          const restoredCombatId = await gcPage
+            .evaluate(
+              async ({ fx, st }) => {
+                const g = globalThis.game;
+                await g.settings.set("spycraft2", "mission", st.origMission);
+                await g.settings.set("spycraft2", "sceneState", st.origSceneState);
+                await g.scenes.get(st.origActiveId)?.activate?.();
+                await g.scenes.get(fx.scenes.tactical)?.view?.();
+                if (st.savedCombat) {
+                  const clean = structuredClone(st.savedCombat);
+                  clean.round = 0;
+                  clean.turn = null;
+                  const recreated = await globalThis.Combat.create(clean);
+                  if (recreated) await recreated.startCombat();
+                  return recreated?.id ?? null;
+                }
+                return null;
+              },
+              { fx: fixtures, st: origState }
+            )
+            .catch(() => null);
+          if (restoredCombatId) fixtures.combatId = restoredCombatId;
         }
         await readDomAccounting(gcPage).catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});
-        if (origMission) {
-          await gcPage
-            .evaluate(m => globalThis.game.settings.set("spycraft2", "mission", m), origMission)
-            .catch(() => {});
-        }
       }
     }
   );
@@ -2678,7 +2776,30 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           const [w] = await atkTok.actor.createEmbeddedDocuments("Item", [wObj]);
           const turnIdx = combat.turns.findIndex(c => c.tokenId === atkTok.id);
           if (turnIdx >= 0) await combat.update({ turn: turnIdx });
-          return { ok: true, weaponId: w.id, targetWorld: { x: 650, y: 550 } };
+          // Pick a verified empty clear-LOF square at least 2 squares away from atkTok (avoiding token HUD overlap #881)
+          const { squareFacts, overlaps } = await import("/systems/spycraft2/module/apps/fire-squares.mjs");
+          const preview = atkTok.actor.weaponAttack(w);
+          const atkOrigin = globalThis.canvas.grid.getOffset(atkTok.object.center);
+          const size = globalThis.canvas.grid.size;
+          let targetWorld = { x: 650, y: 550 };
+          for (const cand of [
+            { i: atkOrigin.i + 2, j: atkOrigin.j },
+            { i: atkOrigin.i - 2, j: atkOrigin.j },
+            { i: atkOrigin.i, j: atkOrigin.j - 2 },
+            { i: atkOrigin.i + 2, j: atkOrigin.j - 2 }
+          ]) {
+            try {
+              const { corner, center } = squareFacts(atkTok.object, cand, preview.maximumRange);
+              const occupied = [...scene.tokens].some(doc => overlaps(doc, { x: corner.x, y: corner.y }, size));
+              if (!occupied) {
+                targetWorld = { x: center.x, y: center.y };
+                break;
+              }
+            } catch {
+              /* try next */
+            }
+          }
+          return { ok: true, weaponId: w.id, targetWorld };
         }, fixtures);
         tempWeaponId = setup.weaponId ?? null;
         if (!setup.ok) return { status: "fail", reason: setup.reason };
@@ -2728,10 +2849,20 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         }
         if (pt) {
           await gcPage.mouse.move(pt.x, pt.y);
-          await gcPage.mouse.down({ button: "left" });
-          await gcPage.mouse.up({ button: "left" });
+          await gcPage.mouse.down();
+          await gcPage.mouse.up();
           counter.recordClick("canvas-pick-suppressive-square");
-          await gcPage.waitForTimeout(700);
+          await gcPage
+            .waitForFunction(
+              fx => {
+                const scene = globalThis.game.scenes.get(fx.scenes.tactical);
+                return [...(scene?.regions ?? [])].some(r => Boolean(r.flags?.spycraft2?.suppression));
+              },
+              fixtures,
+              { timeout: 6000 }
+            )
+            .catch(() => {});
+          await gcPage.waitForTimeout(300);
         }
         const dom = await readDomAccounting(gcPage);
         const snap = mergeDomIntoCounter(counter, dom);

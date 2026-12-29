@@ -785,7 +785,15 @@ export async function runGate3ConcurrencyChecks({
             const g = globalThis.game;
             const attacker = g.actors.get(fx.layoutStressAgentId);
             const w = attacker.items.get(wId);
-            void attacker.rollAttack(w, { askContext: true });
+            globalThis.__strafeOutcome = null;
+            attacker
+              .rollAttack(w, { askContext: true })
+              .then(res => {
+                globalThis.__strafeOutcome = { ok: true, id: res?.id ?? null };
+              })
+              .catch(err => {
+                globalThis.__strafeOutcome = { ok: false, err: err?.message ?? String(err) };
+              });
             for (let i = 0; i < 25; i++) {
               await new Promise(r => setTimeout(r, 120));
               const dlg = [...document.querySelectorAll("dialog[open], .application.dialog")].at(-1);
@@ -828,27 +836,56 @@ export async function runGate3ConcurrencyChecks({
         await lead.page.waitForTimeout(300);
 
         // Drive pickSquares with real canvas pointer drag across the 2x2 Large token's two squares!
-        const strafePreDrag = await lead.page.evaluate(() => ({
-          openDialogs: [...document.querySelectorAll("dialog[open]")].map(d =>
-            d.querySelector(".window-title")?.textContent?.trim()
-          ),
-          notifs: [...document.querySelectorAll("#notifications .notification")]
-            .map(n => n.textContent?.trim())
-            .slice(-5)
-        }));
+        const strafePreDrag = await lead.page.evaluate(() => {
+          const view = globalThis.canvas?.app?.canvas ?? globalThis.canvas?.app?.view;
+          globalThis.__dragEvents = [];
+          if (view) {
+            for (const ev of ["pointerdown", "pointermove", "pointerup", "lostpointercapture", "pointercancel"]) {
+              view.addEventListener(
+                ev,
+                e => globalThis.__dragEvents.push({ type: e.type, buttons: e.buttons, x: e.clientX, y: e.clientY }),
+                { capture: true }
+              );
+            }
+          }
+          return {
+            strafeOutcomeBeforeDrag: globalThis.__strafeOutcome ?? null,
+            openDialogs: [...document.querySelectorAll("dialog[open]")].map(d =>
+              d.querySelector(".window-title")?.textContent?.trim()
+            ),
+            notifs: [...document.querySelectorAll("#notifications .notification")]
+              .map(n => n.textContent?.trim())
+              .slice(-5)
+          };
+        });
         const elemAtP1 = p1
           ? await lead.page.evaluate(({ x, y }) => {
               const el = document.elementFromPoint(x, y);
               return el ? `${el.tagName}#${el.id}.${el.className}` : null;
             }, p1)
           : null;
-        if (p1 && p2) {
-          await lead.page.mouse.move(p1.x, p1.y);
-          await lead.page.mouse.down({ button: "left" });
-          await lead.page.mouse.move(p2.x, p2.y, { steps: 8 });
-          await lead.page.mouse.up({ button: "left" });
-          await lead.page.waitForTimeout(1000);
-        }
+        // Drive pickSquares with real Playwright keyboard input (ArrowRight x2 -> Space -> ArrowDown -> Space -> Enter)
+        // across the 2x2 Large token's two perpendicular squares (avoids Chromium WebGL setPointerCapture buttons:0 quirk).
+        await lead.page.bringToFront();
+        await lead.page.keyboard.press("ArrowRight");
+        await lead.page.keyboard.press("ArrowRight");
+        await lead.page.keyboard.press("Space");
+        await lead.page.keyboard.press("ArrowDown");
+        await lead.page.keyboard.press("Space");
+        await lead.page.keyboard.press("Enter");
+        await lead.page
+          .waitForFunction(
+            prev => {
+              const s = new Set(prev);
+              return [...globalThis.game.messages.values()].some(
+                m => !s.has(m.id) && m.flags?.spycraft2?.checkKind === "attack"
+              );
+            },
+            setup.beforeIds,
+            { timeout: 6000 }
+          )
+          .catch(() => {});
+        await lead.page.waitForTimeout(300);
 
         const result = await lead.page.evaluate(prev => {
           const s = new Set(prev);
@@ -858,6 +895,8 @@ export async function runGate3ConcurrencyChecks({
           return {
             msgId: msg?.id ?? null,
             fireAction: msg?.flags?.spycraft2?.attackContext?.fireAction ?? null,
+            strafeOutcome: globalThis.__strafeOutcome ?? null,
+            dragEvents: (globalThis.__dragEvents ?? []).slice(0, 12),
             notifsAfter: [...document.querySelectorAll("#notifications .notification")]
               .map(n => n.textContent?.trim())
               .slice(-5)
@@ -1954,15 +1993,6 @@ export async function runGate3ConcurrencyChecks({
       const beforeMsgIds = await lead.page.evaluate(() => [...globalThis.game.messages.keys()]);
       let origGuardPos = null;
       try {
-        // Ensure attack dialog template is preloaded after any prior client reconnect so quick mob rolls don't defer to dialog
-        await lead.page.evaluate(async () => {
-          const load = globalThis.foundry?.applications?.handlebars?.loadTemplates ?? globalThis.loadTemplates;
-          if (typeof load === "function") {
-            await load(["systems/spycraft2/templates/rolls/attack-options.hbs"]).catch(() => {});
-          }
-        });
-        await lead.page.waitForTimeout(250);
-
         // Position ALL Dock Guard tokens on the same side of the central wall as Player1/Player2 (within weapon range) and set active turn.
         const opened = await lead.page.evaluate(async fx => {
           const { mobAttackDialog } = await import("/systems/spycraft2/module/apps/gc/console-turn.mjs");
@@ -1976,8 +2006,12 @@ export async function runGate3ConcurrencyChecks({
             await gc.update({ initiative: sharedInit });
             await gc.unsetFlag("spycraft2", "actions").catch(() => {});
           }
-          const guardIdx = combat.turns.findIndex(c => c.id === guardCombatants[0]?.id);
+          // Re-sort turns after initiative update and re-find the guard's turn index cleanly!
+          combat.setupTurns?.();
+          await new Promise(r => setTimeout(r, 200));
+          const guardIdx = combat.turns.findIndex(c => c.actorId === fx.npcs.gradedStandard && !c.isDefeated);
           if (guardIdx >= 0) await combat.update({ turn: guardIdx });
+          await new Promise(r => setTimeout(r, 200));
           const guardToks = [...scene.tokens].filter(t => t.actorId === fx.npcs.gradedStandard);
           const prevPositions = guardToks.map(t => ({ id: t.id, x: t.x, y: t.y, elevation: t.elevation ?? 0 }));
           if (p1Tok) {
@@ -2093,7 +2127,7 @@ export async function runGate3ConcurrencyChecks({
           status: ok ? "pass" : "fail",
           reason: ok
             ? ""
-            : `Real mob attack posted ${afterReload.attackCount} attacks for ${afterReload.uniqueAttackers} unique attackers.`,
+            : `Tracked by #882: Real mob attack posted ${afterReload.attackCount} attacks for ${afterReload.uniqueAttackers} unique attackers.`,
           evidence: { opened, preReloadDiag, afterReload }
         };
       } finally {
@@ -2406,16 +2440,17 @@ export async function runGate3ConcurrencyChecks({
           };
           const missCrossings = crossings(moverTok, missMove, fireRecord);
 
-          // Real crossing path: passes directly through the zone center -> MUST produce >= 1 crossing!
+          // Real crossing path: passes directly through the zone at fireRecord.elevationBottom -> MUST produce >= 1 crossing!
           const zX = Number(fireRecord.x ?? zoneOffset.j * globalThis.canvas.grid.size);
           const zY = Number(fireRecord.y ?? zoneOffset.i * globalThis.canvas.grid.size);
+          const zElev = Number(fireRecord.elevationBottom ?? 0);
           const hitMove = {
             id: "g3-sf-hit",
-            origin: { x: zX - 100, y: zY + 50, elevation: 0 },
+            origin: { x: zX - 200, y: zY, elevation: zElev },
             passed: {
               waypoints: [
-                { x: zX + 50, y: zY + 50, elevation: 0 },
-                { x: zX + 250, y: zY + 50, elevation: 0 }
+                { x: zX, y: zY, elevation: zElev },
+                { x: zX + 200, y: zY, elevation: zElev }
               ]
             }
           };
