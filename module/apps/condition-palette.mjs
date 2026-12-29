@@ -518,7 +518,10 @@ export function mountPalette(
         ) ?? (anchor.isConnected ? anchor : null)
       );
     };
+    let closed = false;
     const close = ({ restoreFocus = false } = {}) => {
+      if (closed) return;
+      closed = true;
       if (activeCompactDrawers.get(doc) === session) activeCompactDrawers.delete(doc);
       allCompactSessions.delete(session);
       const liveAnchor = findAnchor();
