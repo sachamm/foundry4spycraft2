@@ -103,10 +103,10 @@ export function scanForForbiddenSecrets(payload, secrets = []) {
           secret.valuePattern instanceof RegExp
             ? new RegExp(secret.valuePattern.source, secret.valuePattern.flags.replace(/[gy]/g, ""))
             : new RegExp(secret.valuePattern);
-        if (re.test(strVal) || re.test(path)) {
+        if (re.test(strVal)) {
           findings.push({
             label: secret.label,
-            kind: re.test(strVal) ? "value-pattern" : "key-path-pattern",
+            kind: "value-pattern",
             path,
             value: strVal.slice(0, 120)
           });

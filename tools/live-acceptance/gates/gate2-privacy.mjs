@@ -210,9 +210,14 @@ function scanClientForLeaks({ frames, excludedCoreKeys = [], surface, consoleEnt
   };
 }
 
-async function runCheck(report, only, { id, title }, fn) {
+async function runCheckWithSweep(report, only, { id, title }, fn, getSweepPage) {
   if (!matchesOnlyFilter(id, only)) return;
   const t0 = Date.now();
+  const sweepPageBefore = getSweepPage?.();
+  const beforeMsgIds =
+    sweepPageBefore && !sweepPageBefore.isClosed?.()
+      ? await sweepPageBefore.evaluate(() => [...(globalThis.game?.messages?.keys?.() ?? [])]).catch(() => null)
+      : null;
   try {
     const res = await fn();
     addCheck(report, {
@@ -237,6 +242,17 @@ async function runCheck(report, only, { id, title }, fn) {
       durationMs: Date.now() - t0
     });
     console.log(`  [Gate 2] ${id}: fail (${err?.message ?? err})`);
+  } finally {
+    const sweepPageAfter = getSweepPage?.();
+    if (Array.isArray(beforeMsgIds) && sweepPageAfter && !sweepPageAfter.isClosed?.()) {
+      await sweepPageAfter
+        .evaluate(async prevIds => {
+          const prevSet = new Set(prevIds);
+          const toDelete = [...(globalThis.game?.messages ?? [])].filter(m => !prevSet.has(m.id)).map(m => m.id);
+          if (toDelete.length) await globalThis.ChatMessage.deleteDocuments(toDelete);
+        }, beforeMsgIds)
+        .catch(() => {});
+    }
   }
 }
 
@@ -254,6 +270,7 @@ export async function runGate2PrivacyChecks({
 }) {
   const player1Page = player1Client.page;
   const player2Page = player2Client.page;
+  const runCheck = (rep, onlyFilter, meta, fn) => runCheckWithSweep(rep, onlyFilter, meta, fn, () => gcPage);
 
   // Ensure Welcome Tour / setup modals are dismissed, sidebar chat is expanded, and game is unpaused even when running --gate=2 standalone.
   await unpauseGame(gcPage);
@@ -1556,7 +1573,7 @@ export async function runGate2PrivacyChecks({
             { fx: fixtures, tId: hiddenTokId, wId: blastWeaponId, fId: flashWeaponId, mIds: createdMsgIds }
           )
           .catch(() => {});
-        await resetFixtureHealth(gcPage, fixtures).catch(() => {});
+        await resetFixtureHealth(gcPage, fixtures);
       }
     }
   );
@@ -1965,7 +1982,7 @@ export async function runGate2PrivacyChecks({
             { fx: fixtures, orig: origState, mId: attackMsgId, wId: createdMeleeId }
           )
           .catch(() => {});
-        await resetFixtureHealth(gcPage, fixtures).catch(() => {});
+        await resetFixtureHealth(gcPage, fixtures);
       }
     }
   );

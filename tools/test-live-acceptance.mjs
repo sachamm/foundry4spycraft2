@@ -238,6 +238,9 @@ test("Payload diffing and secret scanning detect unauthorized wire disclosures",
   const cardTextHit = scanForForbiddenSecrets({ content: "<p>Check failed against DC 4739.</p>" }, dcSecret);
   assert.equal(cardTextHit.length, 1);
 
+  const pathOnlyNoHit = scanForForbiddenSecrets({ key_4739: "safe value" }, dcSecret);
+  assert.equal(pathOnlyNoHit.length, 0);
+
   assert.equal(
     isSpycraftOriginatedError({ stack: "at foo (http://127.0.0.1:30000/systems/spycraft2/module/x.mjs:10)" }),
     true

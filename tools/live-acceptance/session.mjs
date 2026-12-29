@@ -478,10 +478,11 @@ export async function resetFixtureHealth(page, fixtures, { extraPages = [] } = {
         ].filter(Boolean);
         for (const actor of allActors) {
           for (const item of actor.items ?? []) {
-            if (item.type === "weapon") rememberedMod.forgetChoices(rememberedMod.choiceKey("attack", actor, item.id));
+            if (item.type === "weapon")
+              await rememberedMod.forgetChoices(rememberedMod.choiceKey("attack", actor, item.id));
           }
           for (const skillKey of Object.keys(actor.system?.skills ?? {})) {
-            rememberedMod.forgetChoices(rememberedMod.choiceKey("skill", actor, skillKey));
+            await rememberedMod.forgetChoices(rememberedMod.choiceKey("skill", actor, skillKey));
           }
         }
       }
@@ -506,10 +507,11 @@ export async function resetFixtureHealth(page, fixtures, { extraPages = [] } = {
         ].filter(Boolean);
         for (const actor of allActors) {
           for (const item of actor.items ?? []) {
-            if (item.type === "weapon") rememberedMod.forgetChoices(rememberedMod.choiceKey("attack", actor, item.id));
+            if (item.type === "weapon")
+              await rememberedMod.forgetChoices(rememberedMod.choiceKey("attack", actor, item.id));
           }
           for (const skillKey of Object.keys(actor.system?.skills ?? {})) {
-            rememberedMod.forgetChoices(rememberedMod.choiceKey("skill", actor, skillKey));
+            await rememberedMod.forgetChoices(rememberedMod.choiceKey("skill", actor, skillKey));
           }
         }
       }, fixtures)

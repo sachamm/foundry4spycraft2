@@ -48,9 +48,14 @@ export const GATE3_EXPECTED_CHECK_IDS = Object.freeze([
   "g3-blast-reload-and-moved-undo-stun-fail"
 ]);
 
-async function runCheck(report, only, meta, fn) {
+async function runCheckWithSweep(report, only, meta, fn, getSweepPage) {
   if (!matchesOnlyFilter(meta.id, only)) return null;
   const started = Date.now();
+  const sweepPageBefore = getSweepPage?.();
+  const beforeMsgIds =
+    sweepPageBefore && !sweepPageBefore.isClosed?.()
+      ? await sweepPageBefore.evaluate(() => [...(globalThis.game?.messages?.keys?.() ?? [])]).catch(() => null)
+      : null;
   try {
     const result = await fn();
     const entry = addCheck(report, {
@@ -77,6 +82,17 @@ async function runCheck(report, only, meta, fn) {
     });
     console.log(`  [Gate 3] ${meta.id}: fail (${err?.message ?? err})`);
     return entry;
+  } finally {
+    const sweepPageAfter = getSweepPage?.();
+    if (Array.isArray(beforeMsgIds) && sweepPageAfter && !sweepPageAfter.isClosed?.()) {
+      await sweepPageAfter
+        .evaluate(async prevIds => {
+          const prevSet = new Set(prevIds);
+          const toDelete = [...(globalThis.game?.messages ?? [])].filter(m => !prevSet.has(m.id)).map(m => m.id);
+          if (toDelete.length) await globalThis.ChatMessage.deleteDocuments(toDelete);
+        }, beforeMsgIds)
+        .catch(() => {});
+    }
   }
 }
 
@@ -229,6 +245,8 @@ export async function runGate3ConcurrencyChecks({
   await expandSidebar(gc2.page, "chat");
 
   let { lead, standby, leadMeta } = await detectLeadPair(gc1, gc2);
+  const getLiveGcPage = () => (!lead?.page?.isClosed?.() ? lead.page : !gc1?.page?.isClosed?.() ? gc1.page : gc2?.page);
+  const runCheck = (rep, onlyFilter, meta, fn) => runCheckWithSweep(rep, onlyFilter, meta, fn, getLiveGcPage);
 
   // 1. Stationary-pointer visibility & Region invalidation
   await runCheck(
@@ -764,7 +782,7 @@ export async function runGate3ConcurrencyChecks({
             { fx: fixtures, wId: tempWeaponId, eId: tempEffectId, mIds: createdMsgIds }
           )
           .catch(() => {});
-        await resetFixtureHealth(lead.page, fixtures).catch(() => {});
+        await resetFixtureHealth(lead.page, fixtures);
       }
     }
   );
