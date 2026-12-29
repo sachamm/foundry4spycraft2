@@ -493,7 +493,7 @@ export async function runGate2PrivacyChecks({
         }
 
         const secrets = [
-          { label: "BarePrivateDC4739", value: String(privateDcCanary) },
+          { label: "BarePrivateDC4739", valuePattern: new RegExp(`(?<!\\d)${privateDcCanary}(?!\\d)`) },
           { label: "PrivateDCKey", keyPattern: /privateDC/i },
           { label: "MetPrivateDC", value: "Met private DC" },
           { label: "MissedPrivateDC", value: "Missed private DC" }
@@ -569,6 +569,7 @@ export async function runGate2PrivacyChecks({
           async ({ fx, canary, val }) => {
             const g = globalThis.game;
             const npc = g.actors.get(fx.npcs.gradedStandard);
+            const beforeBab = Number(npc.system?.bab ?? 0);
             const [createdEffect] = await npc.createEmbeddedDocuments("ActiveEffect", [
               {
                 name: canary,
@@ -658,6 +659,8 @@ export async function runGate2PrivacyChecks({
 
             return {
               effectId: createdEffect?.id ?? null,
+              beforeBab,
+              afterBab: Number(npc.system?.bab ?? 0),
               atkMsgId: atkMsg?.id ?? null,
               npcSkillMsgId: npcSkillMsg?.id ?? null,
               p1SkillMsgId: p1SkillMsg?.id ?? null,
@@ -685,41 +688,51 @@ export async function runGate2PrivacyChecks({
         await player1Page.waitForTimeout(600);
         await player2Page.waitForTimeout(600);
 
-        // Positive control: GC's rendered attack card / breakdown MUST reflect the boosted NPC BAB/DEX!
+        // Positive control: GC's rendered attack card / breakdown MUST reflect the +7 ActiveEffect itself,
+        // AND GC's NPC skill card MUST carry a non-empty breakdown so the skill privacy path is live!
         const gcPositive = await gcPage.evaluate(
-          ({ msgId }) => {
-            const card = document.querySelector(`.chat-message[data-message-id="${msgId}"]`);
-            const msg = globalThis.game.messages.get(msgId);
+          ({ atkId, skillId, baseBab, delta }) => {
+            const msg = globalThis.game.messages.get(atkId);
             const breakdown = msg?.flags?.spycraft2?.breakdown ?? [];
             const breakdownJson = JSON.stringify(breakdown);
             const babPart = breakdown.find(p => /base attack/i.test(p.label ?? ""));
-            const dexPart = breakdown.find(p => /dex/i.test(p.label ?? ""));
-            const tooltipHtml = [...(card?.querySelectorAll("[data-tooltip]") ?? [])]
+            const babValue = Number(babPart?.value ?? NaN);
+            const skillMsg = globalThis.game.messages.get(skillId);
+            const skillBreakdown = skillMsg?.flags?.spycraft2?.breakdown ?? [];
+            const skillCard = document.querySelector(`.chat-message[data-message-id="${skillId}"]`);
+            const skillTips = [...(skillCard?.querySelectorAll("[data-tooltip]") ?? [])]
               .map(el => el.getAttribute("data-tooltip") ?? "")
               .join("\n");
+            const hasSkillBreakdownOnGc =
+              skillBreakdown.length > 0 || /\bSkill bonus\b|\b(STR|DEX|CON|INT|WIS|CHA)\b/i.test(skillTips);
             return {
-              hasBreakdownOnGc:
-                breakdown.length > 0 &&
-                ((babPart?.value ?? 0) >= 7 || (dexPart?.value ?? 0) >= 5 || tooltipHtml.includes("Base attack")),
-              breakdownSnippet: breakdownJson.slice(0, 240)
+              hasBreakdownOnGc: breakdown.length > 0 && Number.isFinite(babValue) && babValue >= baseBab + delta,
+              hasSkillBreakdownOnGc,
+              baseBab,
+              expectedMinBab: baseBab + delta,
+              observedBabValue: Number.isFinite(babValue) ? babValue : null,
+              breakdownSnippet: breakdownJson.slice(0, 240),
+              skillBreakdownSnippet: JSON.stringify(skillBreakdown).slice(0, 240)
             };
           },
-          { msgId: setup.atkMsgId }
+          { atkId: setup.atkMsgId, skillId: setup.npcSkillMsgId, baseBab: setup.beforeBab, delta: bonusValue }
         );
 
-        if (!gcPositive.hasBreakdownOnGc) {
+        if (!gcPositive.hasBreakdownOnGc || !gcPositive.hasSkillBreakdownOnGc) {
           return {
             status: "fail",
-            reason: "Positive control failed: GC's attack card/breakdown does not reflect the +7 NPC bonus.",
+            reason: `Positive control failed: GC attack/skill breakdown incomplete (attackOk=${gcPositive.hasBreakdownOnGc}, skillOk=${gcPositive.hasSkillBreakdownOnGc}, baseBab=${gcPositive.baseBab}, observedBab=${gcPositive.observedBabValue}).`,
             evidence: { setup, gcPositive }
           };
         }
 
-        // Check players' rendered card DOM/tooltips for bonus name OR breakdown tooltip leakage
+        // Check players' rendered card DOM/tooltips for bonus name OR attack/skill breakdown tooltip leakage
         const checkPlayerCardLeak = async page =>
           page.evaluate(
             ({ ids, canary }) => {
               const found = [];
+              const breakdownPattern =
+                /\bBase attack\b|\bDexterity\b|\bSkill bonus\b|\bMisc\s*\+7\b|\bOther modifiers\s*\+7\b|\b(STR|DEX|CON|INT|WIS|CHA)\b\s*[+-]\d+/i;
               for (const id of ids) {
                 const card = document.querySelector(`.chat-message[data-message-id="${id}"]`);
                 if (!card) continue;
@@ -731,14 +744,13 @@ export async function runGate2PrivacyChecks({
                 if (modStrip && modStrip.textContent.trim()) {
                   found.push({ msgId: id, kind: "modifier-strip", text: modStrip.textContent.trim().slice(0, 120) });
                 }
-                if (
-                  tips.some(
-                    t => t.includes(canary) || /Base attack|Dexterity|Misc\s*\+7|Other modifiers\s*\+7/i.test(t)
-                  )
-                ) {
+                if (tips.some(t => t.includes(canary) || breakdownPattern.test(t))) {
                   found.push({ msgId: id, kind: "tooltip-breakdown", text: tips.join(" | ").slice(0, 160) });
                 }
-                if (breakdown && breakdown.textContent.includes(canary)) {
+                if (
+                  breakdown &&
+                  (breakdown.textContent.includes(canary) || breakdownPattern.test(breakdown.textContent))
+                ) {
                   found.push({ msgId: id, kind: "breakdown-dom", text: breakdown.textContent.slice(0, 120) });
                 }
               }
@@ -751,22 +763,35 @@ export async function runGate2PrivacyChecks({
         const p2CardLeaks = await checkPlayerCardLeak(player2Page);
 
         // Scan ALL wire frames (excluding ONLY documented core ActiveEffect/Actor replication, with exact counts!)
+        // and explicitly verify ChatMessage frames were captured and scanned for the effect name.
         const secrets = [{ label: "OpposingNpcBonusCanary", value: bonusCanary }];
         const excludedCoreKeys = ["modifyDocument:ActiveEffect", "modifyDocument:Actor"];
+        const p1Frames = player1Wire.sliceSince(m1);
+        const p2Frames = player2Wire.sliceSince(m2);
+        const p1ChatFrames = p1Frames.filter(f => f.key === "modifyDocument:ChatMessage");
+        const p2ChatFrames = p2Frames.filter(f => f.key === "modifyDocument:ChatMessage");
         const p1Scan = scanClientForLeaks({
-          frames: player1Wire.sliceSince(m1),
+          frames: p1Frames,
           excludedCoreKeys,
           surface: await capturePlayerSurface(player1Page),
           consoleEntries: player1Client.consoleSince(c1),
           secrets
         });
         const p2Scan = scanClientForLeaks({
-          frames: player2Wire.sliceSince(m2),
+          frames: p2Frames,
           excludedCoreKeys,
           surface: await capturePlayerSurface(player2Page),
           consoleEntries: player2Client.consoleSince(c2),
           secrets
         });
+
+        if (p1ChatFrames.length === 0 || p2ChatFrames.length === 0) {
+          return {
+            status: "fail",
+            reason: `Precondition not observed: expected ChatMessage wire frames on both players (p1=${p1ChatFrames.length}, p2=${p2ChatFrames.length}).`,
+            evidence: { p1ChatFrames: p1ChatFrames.length, p2ChatFrames: p2ChatFrames.length, setup, gcPositive }
+          };
+        }
 
         const totalLeaks = p1Scan.totalLeaks + p2Scan.totalLeaks + p1CardLeaks.length + p2CardLeaks.length;
         return {
@@ -776,6 +801,8 @@ export async function runGate2PrivacyChecks({
           evidence: {
             bonusCanary,
             bonusValue,
+            p1ChatFramesScanned: p1ChatFrames.length,
+            p2ChatFramesScanned: p2ChatFrames.length,
             setup,
             gcPositive,
             p1CardLeaks,
@@ -959,7 +986,9 @@ export async function runGate2PrivacyChecks({
           secrets
         });
 
-        // Clean up / end conflict (Undo/removal) and re-scan Player2 to confirm no leak on teardown either.
+        // Clean up / end conflict (Undo/removal) and re-scan Player2 from a fresh mark so leaks aren't double-counted.
+        const m2Teardown = player2Wire.mark();
+        const c2Teardown = player2Client.markConsole();
         await gcPage.evaluate(async cid => {
           const { saveConflict } = await import("/systems/spycraft2/module/apps/gc/state.mjs");
           await saveConflict(cid, null);
@@ -968,9 +997,9 @@ export async function runGate2PrivacyChecks({
         await player2Page.waitForTimeout(500);
 
         const p2ScanAfter = scanClientForLeaks({
-          frames: player2Wire.sliceSince(m2),
+          frames: player2Wire.sliceSince(m2Teardown),
           surface: await capturePlayerSurface(player2Page),
-          consoleEntries: player2Client.consoleSince(c2),
+          consoleEntries: player2Client.consoleSince(c2Teardown),
           secrets
         });
 
@@ -1424,14 +1453,7 @@ export async function runGate2PrivacyChecks({
         };
 
         const cases = {
-          moved: await (async () => {
-            await setForcedD20(gcPage, 18);
-            try {
-              return await runBlastCase({ mode: "moved" });
-            } finally {
-              await clearForcedD20(gcPage).catch(() => {});
-            }
-          })(),
+          moved: await runBlastCase({ mode: "moved" }),
           damaged: await runBlastCase({ mode: "damaged" }),
           stoppedByCover: await runBlastCase({ mode: "stopped-by-cover", requireZeroFrames: true }),
           savedNoChange: await runBlastCase({ mode: "saved-no-change", requireZeroFrames: true })
@@ -1508,10 +1530,39 @@ export async function runGate2PrivacyChecks({
       const m2 = player2Wire.mark();
       const c1 = player1Client.markConsole();
       const c2 = player2Client.markConsole();
-      let flankerTokId = null;
+      let flankerTokId;
       let attackMsgId = null;
+      let origState = null;
 
       try {
+        // Capture original combat round/turn and token states before mutating so finally restores exact originals.
+        origState = await gcPage.evaluate(fx => {
+          const g = globalThis.game;
+          const scene = g.scenes.get(fx.scenes.tactical);
+          const combat = g.combats.get(fx.combatId);
+          const p1Tok = [...(scene?.tokens ?? [])].find(t => t.actorId === fx.p1SampleId);
+          const targetTok = [...(scene?.tokens ?? [])].find(t => t.actorId === fx.npcs.special && t.x < 1000);
+          const partnerTok = [...(scene?.tokens ?? [])].find(t => t.actorId === fx.npcs.partner);
+          return {
+            combatRound: combat?.round ?? null,
+            combatTurn: combat?.turn ?? null,
+            p1: p1Tok ? { id: p1Tok.id, x: p1Tok.x, y: p1Tok.y, elevation: p1Tok.elevation } : null,
+            target: targetTok
+              ? { id: targetTok.id, x: targetTok.x, y: targetTok.y, elevation: targetTok.elevation }
+              : null,
+            partner: partnerTok
+              ? {
+                  id: partnerTok.id,
+                  name: partnerTok.name,
+                  x: partnerTok.x,
+                  y: partnerTok.y,
+                  elevation: partnerTok.elevation,
+                  hidden: Boolean(partnerTok.hidden)
+                }
+              : null
+          };
+        }, fixtures);
+
         // Advance combat to Round 2 (stepping real turns) so neither attacker nor Bracken is flat-footed
         // (flat-footed is in NON_ENGAGING_CONDITIONS and prevents flanking).
         await gcPage.evaluate(async fx => {
@@ -1538,19 +1589,10 @@ export async function runGate2PrivacyChecks({
             if (targetTok) await targetTok.update({ x: 800, y: 600, elevation: 0 });
 
             const partnerTok = [...scene.tokens].find(t => t.actorId === fx.npcs.partner);
-            const origPartner = partnerTok
-              ? {
-                  id: partnerTok.id,
-                  name: partnerTok.name,
-                  x: partnerTok.x,
-                  y: partnerTok.y,
-                  elevation: partnerTok.elevation
-                }
-              : null;
             if (partnerTok) {
               await partnerTok.update({ name: canary, x: 900, y: 600, elevation: 0, hidden: false });
             }
-            return { flankerTokId: partnerTok?.id ?? null, origPartner };
+            return { flankerTokId: partnerTok?.id ?? null };
           },
           { fx: fixtures, canary: flankerCanary }
         );
@@ -1585,11 +1627,8 @@ export async function runGate2PrivacyChecks({
             const dlg = [...document.querySelectorAll("dialog[open], .application.dialog")].at(-1);
             if (!dlg) return { opened: false };
             for (const details of dlg.querySelectorAll("details")) details.open = true;
-            const flankInput = dlg.querySelector('input[name="flanked"], input[name="flanking"], input[name="flank"]');
+            const flankInput = dlg.querySelector('input[name="targetFlanked"]');
             const dialogText = dlg.innerText ?? "";
-            const mapSaysFlanking =
-              /\bflanking with\b/i.test(dialogText) ||
-              (/\bflanking\b/i.test(dialogText) && !/\bnot flanking\b/i.test(dialogText));
             const targetOptions = [...dlg.querySelectorAll("select option")].map(o => o.textContent.trim());
             let mapDiag = null;
             try {
@@ -1600,8 +1639,8 @@ export async function runGate2PrivacyChecks({
             return {
               opened: true,
               hasFlankInput: Boolean(flankInput),
-              flankingChecked: Boolean(flankInput?.checked || mapSaysFlanking || mapDiag?.flanked),
-              mapSaysFlanking,
+              flankInputChecked: Boolean(flankInput?.checked),
+              mapFlanked: Boolean(mapDiag?.flanked),
               mapDiag,
               targetOptions,
               dialogText
@@ -1609,15 +1648,21 @@ export async function runGate2PrivacyChecks({
           }, fixtures);
         };
 
-        // 1) Paired POSITIVE CONTROL: with flanker VISIBLE, flanking MUST be auto-checked!
+        // 1) Paired POSITIVE CONTROL: with flanker VISIBLE, targetFlanked checkbox MUST exist and be checked,
+        //    AND measureAttack().flanked MUST independently be true!
         await player1Page.waitForTimeout(500);
         const visibleDialog = await openAttackDialogOnP1();
         await closeOpenWindows(player1Page);
 
-        if (!visibleDialog.opened || !visibleDialog.flankingChecked) {
+        if (
+          !visibleDialog.opened ||
+          !visibleDialog.hasFlankInput ||
+          !visibleDialog.flankInputChecked ||
+          !visibleDialog.mapFlanked
+        ) {
           return {
             status: "fail",
-            reason: `Paired positive control failed: visible flanker was NOT auto-counted in Player1's attack dialog (${JSON.stringify({ opened: visibleDialog.opened, hasFlankInput: visibleDialog.hasFlankInput, flankingChecked: visibleDialog.flankingChecked })}).`,
+            reason: `Paired positive control failed: visible flanker was NOT auto-checked on targetFlanked (${JSON.stringify({ opened: visibleDialog.opened, hasFlankInput: visibleDialog.hasFlankInput, flankInputChecked: visibleDialog.flankInputChecked, mapFlanked: visibleDialog.mapFlanked })}).`,
             evidence: { visibleDialog }
           };
         }
@@ -1699,16 +1744,25 @@ export async function runGate2PrivacyChecks({
         const dialogLeaks = scanForForbiddenSecrets(hiddenDialog, secrets);
 
         const totalLeaks = p1Scan.totalLeaks + p2Scan.totalLeaks + dialogLeaks.length;
-        const ok = totalLeaks === 0 && !hiddenDialog.flankingChecked;
+        const ok =
+          totalLeaks === 0 && hiddenDialog.hasFlankInput && !hiddenDialog.flankInputChecked && !hiddenDialog.mapFlanked;
         return {
           status: ok ? "pass" : "fail",
           reason: ok
             ? ""
-            : `Unseen flanker disclosed (flankingChecked=${hiddenDialog.flankingChecked}, totalLeaks=${totalLeaks}).`,
+            : `Unseen flanker disclosed or targetFlanked missing (hasFlankInput=${hiddenDialog.hasFlankInput}, flankInputChecked=${hiddenDialog.flankInputChecked}, mapFlanked=${hiddenDialog.mapFlanked}, totalLeaks=${totalLeaks}).`,
           evidence: {
             flankerCanary,
-            visiblePositiveControlFlankingChecked: visibleDialog.flankingChecked,
-            hiddenFlankingChecked: hiddenDialog.flankingChecked,
+            visiblePositiveControl: {
+              hasFlankInput: visibleDialog.hasFlankInput,
+              flankInputChecked: visibleDialog.flankInputChecked,
+              mapFlanked: visibleDialog.mapFlanked
+            },
+            hiddenDialogState: {
+              hasFlankInput: hiddenDialog.hasFlankInput,
+              flankInputChecked: hiddenDialog.flankInputChecked,
+              mapFlanked: hiddenDialog.mapFlanked
+            },
             attackMsgId,
             dialogLeaks,
             p1Scan,
@@ -1721,34 +1775,53 @@ export async function runGate2PrivacyChecks({
         await closeOpenWindows(player1Page).catch(() => {});
         await gcPage
           .evaluate(
-            async ({ fx, tId, mId }) => {
+            async ({ fx, orig, mId }) => {
               const g = globalThis.game;
               const scene = g.scenes.get(fx.scenes.tactical);
               const partnerActor = g.actors.get(fx.npcs.partner);
               if (partnerActor?.statuses?.has?.("invisible")) {
                 await partnerActor.toggleStatusEffect("invisible", { active: false });
               }
-              if (tId) {
-                await scene?.updateEmbeddedDocuments("Token", [
-                  {
-                    _id: tId,
-                    name: partnerActor?.name ?? "Bracken — Animal Partner",
-                    x: 500,
-                    y: 700,
-                    elevation: 0,
-                    hidden: false
-                  }
-                ]);
+              const tokUpdates = [];
+              if (orig?.partner) {
+                tokUpdates.push({
+                  _id: orig.partner.id,
+                  name: orig.partner.name,
+                  x: orig.partner.x,
+                  y: orig.partner.y,
+                  elevation: orig.partner.elevation,
+                  hidden: orig.partner.hidden
+                });
+              }
+              if (orig?.p1) {
+                tokUpdates.push({
+                  _id: orig.p1.id,
+                  x: orig.p1.x,
+                  y: orig.p1.y,
+                  elevation: orig.p1.elevation
+                });
+              }
+              if (orig?.target) {
+                tokUpdates.push({
+                  _id: orig.target.id,
+                  x: orig.target.x,
+                  y: orig.target.y,
+                  elevation: orig.target.elevation
+                });
+              }
+              if (tokUpdates.length) {
+                await scene?.updateEmbeddedDocuments("Token", tokUpdates, { animate: false, teleport: true });
               }
               if (mId) await g.messages.get(mId)?.delete?.();
-              const p1Tok = [...(scene?.tokens ?? [])].find(t => t.actorId === fx.p1SampleId);
-              if (p1Tok) await p1Tok.update({ x: 400, y: 600, elevation: 0 });
-              const targetTok = [...(scene?.tokens ?? [])].find(t => t.actorId === fx.npcs.special && t.x < 1000);
-              if (targetTok) await targetTok.update({ elevation: 15 });
+              const combat = g.combats.get(fx.combatId);
+              if (combat && Number.isInteger(orig?.combatRound) && Number.isInteger(orig?.combatTurn)) {
+                await combat.update({ round: orig.combatRound, turn: orig.combatTurn });
+              }
             },
-            { fx: fixtures, tId: flankerTokId, mId: attackMsgId }
+            { fx: fixtures, orig: origState, mId: attackMsgId }
           )
           .catch(() => {});
+        await resetFixtureHealth(gcPage, fixtures).catch(() => {});
       }
     }
   );
@@ -1767,9 +1840,7 @@ export async function runGate2PrivacyChecks({
     async () => {
       const hiddenNameCanary = `SC2_CANARY_HIDDEN_SINGLE_${Date.now()}`;
       let hiddenTokId = null;
-      let origName = null;
-      let origHidden = false;
-      let origRollMode = null;
+      let origSingle = null;
       const createdMsgIds = [];
 
       try {
@@ -1784,9 +1855,21 @@ export async function runGate2PrivacyChecks({
             const scene = g.scenes.get(fx.scenes.tactical);
             const tok = [...scene.tokens].find(t => t.actorId === fx.npcs.ungradedStandard);
             if (!tok) return { ok: false, reason: "Missing ungradedStandard token." };
-            const prevName = tok.name;
-            const prevHidden = Boolean(tok.hidden);
-            const prevRollMode = g.settings.get("core", "rollMode");
+            const combat = g.combats.get(fx.combatId);
+            const comb = [...(combat?.combatants ?? [])].find(c => c.tokenId === tok.id);
+            const prev = {
+              tokName: tok.name,
+              actorName: tok.actor.name,
+              tokHidden: Boolean(tok.hidden),
+              combHidden: comb ? Boolean(comb.hidden) : null,
+              rollMode: g.settings.get("core", "rollMode"),
+              defenseMisc: Number(tok.actor.system?.defense?.misc ?? 0),
+              damageTrack: {
+                accumulated: Number(tok.actor.system?.damageTrack?.accumulated ?? 0),
+                failures: Number(tok.actor.system?.damageTrack?.failures ?? 0),
+                state: tok.actor.system?.damageTrack?.state ?? "active"
+              }
+            };
             await tok.update({ name: canary, hidden: true });
             await tok.actor.update({
               name: canary,
@@ -1795,24 +1878,18 @@ export async function runGate2PrivacyChecks({
               "system.damageTrack.failures": 0,
               "system.damageTrack.state": "active"
             });
-            const combat = g.combats.get(fx.combatId);
-            const comb = [...(combat?.combatants ?? [])].find(c => c.tokenId === tok.id);
             if (comb && !comb.hidden) await comb.update({ hidden: true });
             return {
               ok: true,
               tokId: tok.id,
-              prevName,
-              prevHidden,
-              prevRollMode
+              prev
             };
           },
           { fx: fixtures, canary: hiddenNameCanary }
         );
         if (!prep.ok) return { status: "fail", reason: prep.reason };
         hiddenTokId = prep.tokId;
-        origName = prep.prevName;
-        origHidden = prep.prevHidden;
-        origRollMode = prep.prevRollMode;
+        origSingle = prep.prev;
 
         // Wait for rename/hide replication to settle BEFORE starting wire/console marks.
         await gcPage.waitForTimeout(500);
@@ -2122,19 +2199,19 @@ export async function runGate2PrivacyChecks({
         await closeOpenWindows(gcPage).catch(() => {});
         await gcPage
           .evaluate(
-            async ({ fx, tId, prevName, prevHidden, prevRollMode, mIds }) => {
+            async ({ fx, tId, prev, mIds }) => {
               const g = globalThis.game;
-              if (prevRollMode) await g.settings.set("core", "rollMode", prevRollMode);
+              if (prev?.rollMode) await g.settings.set("core", "rollMode", prev.rollMode);
               const scene = g.scenes.get(fx.scenes.tactical);
               const tok = tId ? scene?.tokens.get(tId) : null;
-              if (tok) {
-                await tok.update({ name: prevName ?? "Ungraded Dock Thug", hidden: prevHidden });
+              if (tok && prev) {
+                await tok.update({ name: prev.tokName, hidden: prev.tokHidden });
                 await tok.actor.update({
-                  name: prevName ?? "Ungraded Dock Thug",
-                  "system.defense.misc": 0,
-                  "system.damageTrack.accumulated": 0,
-                  "system.damageTrack.failures": 0,
-                  "system.damageTrack.state": "active"
+                  name: prev.actorName,
+                  "system.defense.misc": prev.defenseMisc,
+                  "system.damageTrack.accumulated": prev.damageTrack.accumulated,
+                  "system.damageTrack.failures": prev.damageTrack.failures,
+                  "system.damageTrack.state": prev.damageTrack.state
                 });
                 const clearFx = [...(tok.actor.effects ?? [])]
                   .filter(e => [...(e.statuses ?? [])].some(s => ["dead", "unconscious", "dying"].includes(s)))
@@ -2143,7 +2220,7 @@ export async function runGate2PrivacyChecks({
               }
               const combat = g.combats.get(fx.combatId);
               const comb = [...(combat?.combatants ?? [])].find(c => c.tokenId === tId);
-              if (comb) await comb.update({ hidden: prevHidden });
+              if (comb && prev && typeof prev.combHidden === "boolean") await comb.update({ hidden: prev.combHidden });
               for (const id of new Set(mIds))
                 await g.messages
                   .get(id)
@@ -2153,9 +2230,7 @@ export async function runGate2PrivacyChecks({
             {
               fx: fixtures,
               tId: hiddenTokId,
-              prevName: origName,
-              prevHidden: origHidden,
-              prevRollMode: origRollMode,
+              prev: origSingle,
               mIds: createdMsgIds
             }
           )
@@ -2279,39 +2354,82 @@ export async function runGate2PrivacyChecks({
               raw: j
             };
           });
+        // Scan EVERY captured spycraft2.operationJournal Setting update on the wire (decoding its serialized JSON value)
+        // with the full secret list so intermediate leaks later overwritten are never missed.
+        const scanOperationJournalWireFrames = frames => {
+          let updatesScanned = 0;
+          const leaks = [];
+          for (const frame of frames) {
+            if (frame.key !== "modifyDocument:Setting") continue;
+            const body = Array.isArray(frame.payload) ? frame.payload[1] : null;
+            const candidates = [
+              ...(Array.isArray(body?.result) ? body.result : []),
+              ...(Array.isArray(body?.operation?.updates) ? body.operation.updates : []),
+              ...(Array.isArray(body?.operation?.data) ? body.operation.data : [])
+            ];
+            for (const entry of candidates) {
+              if (entry?.key !== "spycraft2.operationJournal") continue;
+              updatesScanned += 1;
+              let decoded = entry.value;
+              if (typeof decoded === "string") {
+                try {
+                  decoded = JSON.parse(decoded);
+                } catch {
+                  // Keep raw string if non-JSON so value checks still inspect it.
+                }
+              }
+              const hits = scanForForbiddenSecrets(decoded, secrets);
+              if (hits.length) leaks.push({ seq: frame.seq, hits });
+            }
+          }
+          return { updatesScanned, leaks };
+        };
+
+        const p1Frames = player1Wire.sliceSince(m1);
+        const p2Frames = player2Wire.sliceSince(m2);
+        const p1JournalWire = scanOperationJournalWireFrames(p1Frames);
+        const p2JournalWire = scanOperationJournalWireFrames(p2Frames);
+
         const [p1Journal, p2Journal] = await Promise.all([inspectJournal(player1Page), inspectJournal(player2Page)]);
         const p1Hits = scanForForbiddenSecrets(p1Journal.raw, secrets);
         const p2Hits = scanForForbiddenSecrets(p2Journal.raw, secrets);
         const p1Scan = scanClientForLeaks({
-          frames: player1Wire.sliceSince(m1),
+          frames: p1Frames,
           excludedCoreKeys: ["modifyDocument:Token", "modifyDocument:ActorDelta"],
           surface: await capturePlayerSurface(player1Page),
           consoleEntries: player1Client.consoleSince(c1),
           secrets: [{ label: "HiddenCanaryName", value: canaryName }]
         });
         const p2Scan = scanClientForLeaks({
-          frames: player2Wire.sliceSince(m2),
+          frames: p2Frames,
           excludedCoreKeys: ["modifyDocument:Token", "modifyDocument:ActorDelta"],
           surface: await capturePlayerSurface(player2Page),
           consoleEntries: player2Client.consoleSince(c2),
           secrets: [{ label: "HiddenCanaryName", value: canaryName }]
         });
-        const totalLeaks = p1Hits.length + p2Hits.length + p1Scan.totalLeaks + p2Scan.totalLeaks;
-        const journalRecorded = p1Journal.entryCount > beforeJournalCount && p2Journal.entryCount > beforeJournalCount;
+        const wireJournalLeakCount = p1JournalWire.leaks.length + p2JournalWire.leaks.length;
+        const totalLeaks = p1Hits.length + p2Hits.length + wireJournalLeakCount + p1Scan.totalLeaks + p2Scan.totalLeaks;
+        const journalRecorded =
+          p1Journal.entryCount > beforeJournalCount &&
+          p2Journal.entryCount > beforeJournalCount &&
+          p1JournalWire.updatesScanned > 0 &&
+          p2JournalWire.updatesScanned > 0;
         const ok = journalRecorded && totalLeaks === 0;
 
         return {
           status: ok ? "pass" : "fail",
           reason: !journalRecorded
-            ? `Precondition not observed: operationJournal did not record a new entry after Resolve (before=${beforeJournalCount}, p1=${p1Journal.entryCount}, p2=${p2Journal.entryCount}).`
+            ? `Precondition not observed: operationJournal did not record a wire-replicated entry after Resolve (before=${beforeJournalCount}, p1Entries=${p1Journal.entryCount}, p2Entries=${p2Journal.entryCount}, p1WireUpdates=${p1JournalWire.updatesScanned}, p2WireUpdates=${p2JournalWire.updatesScanned}).`
             : totalLeaks === 0
               ? ""
-              : `Shared operationJournal or player wire/surface exposed hidden target data (journal=${p1Hits.length + p2Hits.length}, wire=${p1Scan.totalLeaks + p2Scan.totalLeaks}).`,
+              : `Shared operationJournal or player wire/surface exposed hidden target data (finalJournal=${p1Hits.length + p2Hits.length}, wireJournalUpdates=${wireJournalLeakCount}, wireOther=${p1Scan.totalLeaks + p2Scan.totalLeaks}).`,
           evidence: {
             hiddenTokId,
             beforeJournalCount,
             p1EntryCount: p1Journal.entryCount,
             p2EntryCount: p2Journal.entryCount,
+            p1JournalWire,
+            p2JournalWire,
             p1LeakCount: p1Hits.length,
             p2LeakCount: p2Hits.length,
             p1Scan,
@@ -2330,7 +2448,7 @@ export async function runGate2PrivacyChecks({
                   ?.delete?.()
                   .catch(() => {});
               const tok = tId ? globalThis.game.scenes.get(fx.scenes.tactical)?.tokens.get(tId) : null;
-              if (tok) await tok.update({ name: prevName ?? "Ungraded Dock Thug", hidden: prevHidden });
+              if (tok && prevName !== null) await tok.update({ name: prevName, hidden: prevHidden });
             },
             { fx: fixtures, tId: hiddenTokId, prevName: origName, prevHidden: origHidden, mId: atkMsgId }
           )

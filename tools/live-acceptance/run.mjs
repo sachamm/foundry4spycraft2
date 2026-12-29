@@ -400,22 +400,6 @@ async function main() {
         viewport: { width: 1366, height: 768 }
       });
 
-      let player2Client = null;
-      let p1Wire = null;
-      let p2Wire = null;
-      if (runLiveGate2) {
-        player2Client = await openClient(browser, {
-          baseUrl: foundry.server.url,
-          username: FIXTURE_NAMES.player2,
-          clientName: FIXTURE_NAMES.player2,
-          report,
-          noCanvas: false,
-          viewport: { width: 1366, height: 768 }
-        });
-        p1Wire = await attachRawWireCapture(player1Client.cdp);
-        p2Wire = await attachRawWireCapture(player2Client.cdp);
-      }
-
       if (runLiveGate1) {
         console.log("Running Gate 1 populated layout checks...");
         await runGate1PopulatedChecks({
@@ -428,24 +412,40 @@ async function main() {
         });
       }
 
+      let player2Client = null;
       if (runLiveGate2) {
+        player2Client = await openClient(browser, {
+          baseUrl: foundry.server.url,
+          username: FIXTURE_NAMES.player2,
+          clientName: FIXTURE_NAMES.player2,
+          report,
+          noCanvas: false,
+          viewport: { width: 1366, height: 768 }
+        });
         if (runLiveGate1) {
           await resetFixtureHealth(gcClient.page, fixtures, {
-            extraPages: [player1Client.page, player2Client?.page].filter(Boolean)
+            extraPages: [player1Client.page, player2Client.page]
           });
         }
-        console.log("Running Gate 2 wire privacy checks...");
-        await runGate2PrivacyChecks({
-          gcPage: gcClient.page,
-          player1Client,
-          player2Client,
-          player1Wire: p1Wire,
-          player2Wire: p2Wire,
-          fixtures,
-          coreControlBaseline,
-          report,
-          only: opts.only
-        });
+        const p1Wire = await attachRawWireCapture(player1Client.cdp);
+        const p2Wire = await attachRawWireCapture(player2Client.cdp);
+        try {
+          console.log("Running Gate 2 wire privacy checks...");
+          await runGate2PrivacyChecks({
+            gcPage: gcClient.page,
+            player1Client,
+            player2Client,
+            player1Wire: p1Wire,
+            player2Wire: p2Wire,
+            fixtures,
+            coreControlBaseline,
+            report,
+            only: opts.only
+          });
+        } finally {
+          p1Wire.detach();
+          p2Wire.detach();
+        }
       }
 
       if (player2Client) await player2Client.context.close().catch(() => {});
