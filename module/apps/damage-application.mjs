@@ -3,6 +3,12 @@ import { deletionEntry, replacementEntry } from "../rules/record-patch.mjs";
 import { checkCandidates } from "../rules/check-candidates.mjs";
 import { attackTargetName } from "../rules/outcomes.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
+import {
+  canRevealHiddenTargetTo,
+  isAttackTargetHidden,
+  isTargetGCHidden,
+  maskTargetNameWithSlot
+} from "../rules/target-visibility.mjs";
 import { opponentsFirst } from "./target-order.mjs";
 import { flankingResolutionAssessment, meleeReach } from "./map.mjs";
 import { baseReachFeet, tokenReachFeet } from "../rules/map.mjs";
@@ -159,7 +165,11 @@ export const tokenInView = actor => {
 const canSee = actor =>
   actor?.isOwner === true || game.user?.isGM === true || actor?.visible === true || tokenInView(actor);
 /** Post a report. `pendingSave` makes it a card with a button that rolls the save it calls for. */
-export const postDamageReport = (actor, lines, { pendingSave = null, rolls = [], hideTargetName = false } = {}) =>
+export const postDamageReport = (
+  actor,
+  lines,
+  { pendingSave = null, rolls = [], hideTargetName = false, reportTemplates = null } = {}
+) =>
   ChatMessage.create({
     speaker: hideTargetName ? { alias: loc`Damage result` } : ChatMessage.getSpeaker({ actor }),
     content: `<div class="spycraft2 chat-note">${lines
@@ -172,12 +182,29 @@ export const postDamageReport = (actor, lines, { pendingSave = null, rolls = [],
         actorUuid: actor.uuid,
         checkKind: "note",
         damageReport: reportText(lines),
+        ...(hideTargetName ? { targetNameHidden: true } : {}),
+        ...(hideTargetName && Array.isArray(reportTemplates) && reportTemplates.length ? { reportTemplates } : {}),
         ...(pendingSave ? { pendingSave } : {})
       }
     }
   });
 
-const post = postDamageReport;
+const post = (actor, lines, options = {}) => {
+  const hideTargetName = options.hideTargetName ?? isTargetGCHidden(actor);
+  if (!hideTargetName) return postDamageReport(actor, lines, { ...options, hideTargetName: false });
+  const maskedLines = [];
+  const lineTemplates = [];
+  for (const line of lines) {
+    const masked = maskTargetNameWithSlot(line, actor, { html: true });
+    maskedLines.push(masked.text);
+    lineTemplates.push(masked.template);
+  }
+  return postDamageReport(actor, maskedLines, {
+    ...options,
+    hideTargetName: true,
+    reportTemplates: reportText(lineTemplates)
+  });
+};
 
 /**
  * Characters and vehicles an attack or its damage can be settled against: targeted tokens first.
@@ -472,6 +499,9 @@ function appliedLabel(entry) {
     actor = null;
   }
   const recorded = entry?.name ?? entry?.targetName ?? "";
+  if (entry?.targetNameHidden) {
+    return actor?.documentName === "Actor" && canRevealHiddenTargetTo(actor) ? targetLabel(actor) : loc`the target`;
+  }
   // A target this viewer may not see keeps the name the record was written with.
   const visible =
     actor?.documentName === "Actor" &&
@@ -1087,10 +1117,14 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
           }
         }
       : {};
+  const targetTokenUuid = target?.token?.uuid || check.attackContext?.target?.tokenUuid || "";
+  const targetHidden = target ? isTargetGCHidden(target, { tokenUuid: targetTokenUuid }) : false;
   const resolution = {
     targetUuid: target?.uuid ?? "",
+    ...(targetTokenUuid ? { targetTokenUuid } : {}),
     // As the map and every list name it: with the token's number when the name is shared.
-    targetName: target ? tokenName(target) : "",
+    // Omitted from stored flags when GC-hidden; seeing clients resolve via targetUuid once revealed or for the GC.
+    ...(targetHidden ? { targetNameHidden: true } : { targetName: target ? tokenName(target) : "" }),
     defense,
     specialistDodge:
       entered && target?.type !== "vehicle" && !target?.system?.defense?.vulnerable && !laser
@@ -1371,6 +1405,12 @@ export async function settleAttackResolution(
     const applyResolutionWrite = async recordReceipt => {
       await message.update({
         "flags.spycraft2.attackResolution": resolution,
+        ...(before?.targetName && !Object.hasOwn(resolution, "targetName")
+          ? Object.fromEntries([deletionEntry("flags.spycraft2.attackResolution.targetName")])
+          : {}),
+        ...(before?.targetNameHidden && !Object.hasOwn(resolution, "targetNameHidden")
+          ? Object.fromEntries([deletionEntry("flags.spycraft2.attackResolution.targetNameHidden")])
+          : {}),
         "flags.spycraft2.operationRevision": nextOperationRevision,
         ...(npcDefenseReviewId ? { "flags.spycraft2.gcPostHitDefense": resolution.gcDefenseBoost } : {}),
         ...(finalizedSnapshot ? { "flags.spycraft2.npcDefenseFinalized": finalizedSnapshot } : {})
@@ -3171,14 +3211,20 @@ export function waitingHitDamage(actor, weapon, messages = globalThis.game?.mess
   if (check.coverAwaiting) {
     const basis = check.coverAwaiting.basis ?? {};
     const protectedTarget = basis.targetUuid ? fromUuidSync(basis.targetUuid) : null;
+    const hidden = isAttackTargetHidden(check);
     return {
       sourceAttack: { uuid: message.uuid, targetUuid: basis.targetUuid, ranged: check.attackContext?.ranged === true },
-      targetName: (protectedTarget && tokenName(protectedTarget)) || resolution.targetName || "",
+      targetName: hidden
+        ? protectedTarget && canRevealHiddenTargetTo(protectedTarget)
+          ? tokenName(protectedTarget)
+          : ""
+        : (protectedTarget && tokenName(protectedTarget)) || resolution.targetName || "",
       cover: true,
       openThreat: threatStillOpen(check, actor, damageHitCount(actor, message) ?? damageCardsFor(message, list))
     };
   }
   const target = resolution.targetUuid ? fromUuidSync(resolution.targetUuid) : null;
+  const hidden = isAttackTargetHidden(check);
   return {
     ...(target && ["agent", "npc"].includes(target.type) ? { targetActorUuid: target.uuid } : {}),
     sourceAttack: {
@@ -3186,7 +3232,11 @@ export function waitingHitDamage(actor, weapon, messages = globalThis.game?.mess
       targetUuid: resolution.targetUuid,
       ranged: check.attackContext?.ranged === true
     },
-    targetName: resolution.targetName || (target && tokenName(target)) || "",
+    targetName: hidden
+      ? target && canRevealHiddenTargetTo(target)
+        ? tokenName(target)
+        : ""
+      : resolution.targetName || (target && tokenName(target)) || "",
     openThreat: threatStillOpen(check, actor, damageHitCount(actor, message) ?? damageCardsFor(message, list))
   };
 }
@@ -3217,7 +3267,7 @@ export function unresolvedAttackFor(actor, weapon, messages = globalThis.game?.m
     } catch {
       threat = false;
     }
-    return { targetName: attackTargetName(check), threat };
+    return { targetName: attackTargetName(check, { forViewer: true }), threat };
   }
   return null;
 }
@@ -3429,7 +3479,12 @@ export async function rollReportedSave(message) {
     actor = check?.actorUuid ? fromUuidSync(check.actorUuid) : null;
   if (!save || save.rolled || !actor?.isOwner) return null;
   const { saveKey, ...hazardSave } = save;
-  const card = await actor.rollSave(saveKey, { askContext: true, hazardSave });
+  const targetHidden = check?.targetNameHidden === true || isTargetGCHidden(actor);
+  const card = await actor.rollSave(saveKey, {
+    askContext: true,
+    hazardSave,
+    ...(targetHidden ? { rollMode: "gmroll", hideSpeakerName: true } : {})
+  });
   // A cancelled dialog or a refused roll leaves the button in place.
   if (card?.flags) await markCard(message, "pendingSave.rolled");
   return card ?? null;
@@ -3459,9 +3514,7 @@ rollPipeline.register({
 /** A hit of 25 or more (p.331): a failed save means a critical injury, and –9 wounds for a hit of 50 or more. */
 hazardSaveResolvers.set("massiveDamage", async (actor, message, save, succeeded) => {
   if (succeeded)
-    return postDamageReport(actor, [
-      loc`${esc(characterName(actor))} makes the save against massive damage: no critical injury.`
-    ]);
+    return post(actor, [loc`${esc(characterName(actor))} makes the save against massive damage: no critical injury.`]);
   const lines = [loc`${esc(characterName(actor))} fails the save against massive damage.`],
     rolls = [];
   const reference = `massive-${message?.id ?? foundry.utils.randomID(8)}`,
@@ -3488,7 +3541,7 @@ hazardSaveResolvers.set("massiveDamage", async (actor, message, save, succeeded)
       ...(await woundConditions(actor, woundState(wounds, actor.system.deathThreshold)))
     );
   }
-  return postDamageReport(actor, lines, { rolls });
+  return post(actor, lines, { rolls });
 });
 
 /** A stress or subdual threshold on a character without a ledger (pp.339–340). */
@@ -3533,7 +3586,7 @@ hazardSaveResolvers.set("thresholdSave", async (actor, message, save, succeeded,
   const time = knockoutDuration(save.knockoutBase, save.dc, Number(check?.effectiveTotal));
   const unconscious = await condition(actor, "unconscious", loc`Unconscious`, conditionDuration(time));
   if (save.typedDamageType === "electrical") await applyElectricalOutcome(actor, message, { undo: false });
-  return postDamageReport(actor, [
+  return post(actor, [
     time
       ? loc`${esc(characterName(actor))} fails the save and is unconscious for ${time.count} ${countNoun(time.count, time.unit, time.unit + "s")}. The game clock ends it.`
       : loc`${esc(characterName(actor))} fails the save and is unconscious; the GC sets how long.`,
@@ -4285,13 +4338,15 @@ export async function applyDamage(message, options = {}) {
       lines.push(
         loc`Foibles supplies 1 class damage reduction against this weapon; natural quality defenses, armor piercing and damage-type rules still apply (p.49).`
       );
-    if (input.hideTargetName) {
-      const names = [...new Set([tokenName(target), target.name].filter(Boolean))].sort((a, b) => b.length - a.length);
-      for (let i = 0; i < lines.length; i++)
-        for (const name of names)
-          lines[i] = String(lines[i] ?? "")
-            .split(esc(name))
-            .join(loc`the target`);
+    const hideForStorage = input.hideTargetName === true || isTargetGCHidden(target);
+    let lineTemplates = null;
+    if (hideForStorage) {
+      lineTemplates = [];
+      for (let i = 0; i < lines.length; i++) {
+        const masked = maskTargetNameWithSlot(lines[i], target, { html: true });
+        lines[i] = masked.text;
+        lineTemplates.push(masked.template);
+      }
     }
     // The card and Undo note name what got through as well as what was rolled, when damage reduction took some of it.
     const through = Number.isFinite(result?.net) ? result.net : landed,
@@ -4320,13 +4375,22 @@ export async function applyDamage(message, options = {}) {
           : loc`${damage} ${kind} damage stopped by DR, and no subdual got through, for ${tokenName(target)}`
         : net === null
           ? loc`${damage} ${kind} damage applied to ${tokenName(target)}`
-          : loc`${net} ${kind} damage applied to ${tokenName(target)} (${damage} before defenses)`;
+          : loc`${net} ${kind} damage applied to ${tokenName(target)} (${damage} before defenses)`,
+      maskedApplied = hideForStorage ? maskTargetNameWithSlot(appliedLabel, target) : null,
+      storedAppliedLabel = maskedApplied ? maskedApplied.text : appliedLabel,
+      appliedLabelTemplate = maskedApplied ? maskedApplied.template : "";
     const report = reportText(lines),
+      reportTemplates = lineTemplates ? reportText(lineTemplates) : null,
       inline =
         !failed && !pendingSave && !rolls.length && report.length > 0 && !message.blind && !message.whisper?.length;
     let reportCard = null;
     if (!inline && lines.filter(Boolean).length)
-      reportCard = await postDamageReport(target, lines, { pendingSave, rolls, hideTargetName: input.hideTargetName });
+      reportCard = await postDamageReport(target, lines, {
+        pendingSave,
+        rolls,
+        hideTargetName: hideForStorage,
+        reportTemplates
+      });
     if (failed) return null;
     const entryId = foundry.utils.randomID();
     const marked = await markCard(
@@ -4334,30 +4398,36 @@ export async function applyDamage(message, options = {}) {
       "damageAppliedEntry",
       {
         targetUuid: target.uuid,
-        name: input.hideTargetName ? loc`the target` : tokenName(target),
+        name: hideForStorage ? loc`the target` : tokenName(target),
         damage,
         kind,
-        summary: reportText([
-          input.hideTargetName ? appliedLabel.split(tokenName(target)).join(loc`the target`) : appliedLabel
-        ])[0],
+        summary: reportText([storedAppliedLabel])[0],
+        ...(hideForStorage ? { targetNameHidden: true, summaryTemplate: reportText([appliedLabelTemplate])[0] } : {}),
         ...(ouch ? { ouch: true, net: result.net } : {}),
-        ...(inline ? { report } : {})
+        ...(inline ? { report, ...(reportTemplates ? { reportTemplates } : {}) } : {})
       },
       { quiet: true, entryId }
     );
     if (inline && !marked)
-      reportCard = await postDamageReport(target, lines, { pendingSave, rolls, hideTargetName: input.hideTargetName });
+      reportCard = await postDamageReport(target, lines, {
+        pendingSave,
+        rolls,
+        hideTargetName: hideForStorage,
+        reportTemplates
+      });
     const entry = failed ? null : step.entry();
     if (!failed) {
+      const undoEntryForPost = entry && hideForStorage ? { ...entry, name: loc`the target` } : entry;
       await finishDamageApplication(application, true, {
         undoEntry: entry,
         label: appliedLabel,
         ...(result?.saveMessageId ? { resultCards: [{ messageId: result.saveMessageId, actorUuid: target.uuid }] } : {})
       });
       completed = true;
-      if (entry)
-        await postUndo(appliedLabel, [entry], {
+      if (undoEntryForPost)
+        await postUndo(storedAppliedLabel, [undoEntryForPost], {
           damageCard: { messageId: message.id, targetUuid: target.uuid, entryId },
+          ...(hideForStorage ? { targetNameHidden: true, labelTemplate: appliedLabelTemplate } : {}),
           ...(result?.saveMessageId
             ? { resultCards: [{ messageId: result.saveMessageId, actorUuid: target.uuid }] }
             : {}),
@@ -5445,14 +5515,20 @@ rollPipeline.register({
     }
     const attack = attackMessage?.flags?.spycraft2;
     if (attack?.coverAwaiting && attack.coverInterception?.state !== "complete") {
-      if (game.user?.isGM)
+      if (game.user?.isGM) {
+        const protectedActor = attack.attackResolution?.targetUuid
+          ? fromUuidSync(attack.attackResolution.targetUuid)
+          : null;
+        const protectedName =
+          attack.attackResolution?.targetName || (protectedActor ? tokenName(protectedActor) : "") || loc`the target`;
         controls.push({
           label: loc`Review cover`,
           gcStep: true,
-          hint: loc`Cover: ${attack.coverAwaiting.criticalName || loc`unrecorded cover`}. Protecting ${attack.attackResolution?.targetName || loc`the target`}: settle the cover's save, then apply what gets through.`,
+          hint: loc`Cover: ${attack.coverAwaiting.criticalName || loc`unrecorded cover`}. Protecting ${protectedName}: settle the cover's save, then apply what gets through.`,
           emphasis: "primary",
           run: () => resolveAttack(attackMessage)
         });
+      }
       // A player sees why there is nothing to apply yet.
       else
         controls.push({
@@ -5766,7 +5842,39 @@ function refreshTargetDamageCards(actor) {
     }
   });
 }
+
+/** Redraw only cards flagged `targetNameHidden` for `actor` when its hidden state changes. */
+export function refreshFlaggedHiddenTargetCards(actor) {
+  if (!actor?.uuid) return;
+  for (const message of [...(globalThis.game?.messages ?? [])].slice(-100)) {
+    const check = message.flags?.spycraft2;
+    const matches =
+      check?.checkKind === "attack"
+        ? isAttackTargetHidden(check) &&
+          (check.attackResolution?.targetUuid || check.attackContext?.targetActorUuid) === actor.uuid
+        : check?.checkKind === "damage"
+          ? appliedDamageEntries(check).some(entry => entry?.targetNameHidden && entry.targetUuid === actor.uuid)
+          : check?.checkKind === "note" && check.damageReport
+            ? check.targetNameHidden === true && check.actorUuid === actor.uuid
+            : check?.undo
+              ? check.undo.targetNameHidden === true &&
+                (check.undo.damageCard?.targetUuid === actor.uuid ||
+                  (check.undo.entries ?? []).some(entry => entry?.uuid === actor.uuid))
+              : false;
+    if (matches) Promise.resolve(globalThis.ui?.chat?.updateMessage?.(message)).catch(() => {});
+  }
+}
 globalThis.Hooks?.on?.("updateActor", refreshTargetDamageCards);
+globalThis.Hooks?.on?.("updateToken", (tokenDoc, changed) => {
+  if (changed?.hidden === undefined) return;
+  const actor = tokenDoc?.actor;
+  if (actor) refreshFlaggedHiddenTargetCards(actor);
+});
+globalThis.Hooks?.on?.("updateCombatant", (combatant, changed) => {
+  if (changed?.hidden === undefined) return;
+  const actor = combatant?.actor;
+  if (actor) refreshFlaggedHiddenTargetCards(actor);
+});
 for (const hook of ["createActiveEffect", "updateActiveEffect", "deleteActiveEffect"])
   globalThis.Hooks?.on?.(hook, effect => refreshTargetDamageCards(effect.parent));
 

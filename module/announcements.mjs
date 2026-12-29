@@ -1,4 +1,5 @@
 import { characterName, combatantName } from "./rules/token-numbers.mjs";
+import { canRevealHiddenTargetTo, isAttackTargetHidden } from "./rules/target-visibility.mjs";
 import { loc } from "./i18n.mjs";
 import { appliedDamageEntries, reportText } from "./rules/damage-application.mjs";
 
@@ -175,7 +176,7 @@ export function messageAnnouncements(message, { user = globalThis.game?.user, lo
   if (stopped)
     result.push({
       key: `${id}:coverHeld:${cover.id}:${stopped}`,
-      text: loc`Cover stopped ${stopped} shot${stopped === 1 ? "" : "s"} aimed at ${target?.isOwner || target?.visible ? characterName(target) : loc`the target`}.`,
+      text: loc`Cover stopped ${stopped} shot${stopped === 1 ? "" : "s"} aimed at ${(isAttackTargetHidden(check) ? canRevealHiddenTargetTo(target, { user }) : target?.isOwner || target?.visible) ? characterName(target) : loc`the target`}.`,
       notify: true
     });
   if (user.isGM && check.incomingDefense?.targetUuid && Number.isSafeInteger(check.incomingDefense.total))

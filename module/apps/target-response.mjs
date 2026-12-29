@@ -313,7 +313,8 @@ export function targetResponseControls({ message, check, user }) {
               : check.attackResolution.hitsCover
                 ? loc`Attack on ${shown}: the cover took it`
                 : loc`Attack on ${shown}: missed`,
-          disabled: attackResolutionNote(check) || loc`The attacker has settled this attack.`,
+          disabled:
+            attackResolutionNote(check, { forViewer: true, user }) || loc`The attacker has settled this attack.`,
           run: () => null
         }
       ];

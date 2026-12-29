@@ -142,6 +142,7 @@ function setup(length = 2) {
   };
   const tokens = Array.from({ length }, (_, i) => {
     const actor = {
+      id: `actor${i}`,
       uuid: `private${i}`,
       type: "agent",
       statuses: new Set(),
@@ -156,8 +157,10 @@ function setup(length = 2) {
         accumulatedDamage: { version: 1, revision: 1, stress: 0, subdual: 0, pending: [] }
       },
       async update(patch) {
+        patch._id = this.id;
         updates.push(i);
         for (const [p, value] of Object.entries(patch)) {
+          if (p === "_id") continue;
           const path = p.split("."),
             key = path.pop(),
             owner = path.reduce((o, k) => o[k], this);
@@ -179,6 +182,7 @@ function setup(length = 2) {
       }
     };
     const document = {
+      id: `token${i}`,
       uuid: `secret${i}`,
       x: 500 + i * 100,
       y: 500,
@@ -186,7 +190,9 @@ function setup(length = 2) {
       width: 1,
       height: 1,
       async update(p) {
-        Object.assign(this, p);
+        p._id = this.id;
+        const { _id, ...rest } = p;
+        Object.assign(this, rest);
       }
     };
     return { actor, document, id: String(i), name: document.uuid };
@@ -639,6 +645,7 @@ for (const edit of [false, true])
     actor.system.vitality.value = 0;
     const combat = (game.combat = { started: true, round: 2 });
     const c = {
+      id: "c",
       uuid: "c",
       actor,
       parent: combat,
@@ -646,6 +653,7 @@ for (const edit of [false, true])
       initiative: 10,
       flags: { spycraft2: {} },
       async update(p) {
+        p._id = this.id;
         if (edit && p["flags.spycraft2.fluid"]) actor.system.wounds.value = 7;
         if (p["flags.spycraft2.fluid"]) this.flags.spycraft2.fluid = p["flags.spycraft2.fluid"];
         else delete this.flags.spycraft2.fluid;
@@ -1178,4 +1186,108 @@ test("stale blast session pauses instead of rerolling when sealed evidence diver
 
   globalThis.Roll = NoRoll;
   await assert.rejects(settleTarget(session2, 0, dest), /escape path/);
+});
+
+test("escape move completes once, rolls back on later failure, restores on Undo without mutating before, and refuses blocked or redirected moves", async () => {
+  // 1. Escape move completes once, and Undo returns the token to its exact start without mutating recorded before state.
+  {
+    const { tokens, targets, message } = setup(1);
+    const startPos = { x: tokens[0].document.x, y: tokens[0].document.y };
+    const session = await start(message, targets);
+    const dest = exits(g, targets[0])[0];
+    const scale = g.size / g.square;
+    let moveCalls = 0;
+    const origMove = tokens[0].document.update.bind(tokens[0].document);
+    tokens[0].document.update = async p => {
+      moveCalls++;
+      return origMove(p);
+    };
+
+    const settled = await settleTarget(session, 0, dest);
+    assert.equal(settled.state, "complete");
+    assert.equal(moveCalls, 1);
+    assert.deepEqual({ x: tokens[0].document.x, y: tokens[0].document.y }, { x: dest.x * scale, y: dest.y * scale });
+    assert.deepEqual(session.data.plans["target-0"].before.position, startPos);
+    assert.equal(Object.hasOwn(session.data.plans["target-0"].before.position, "_id"), false);
+    assert.deepEqual(settled.before.position, startPos);
+    assert.equal(Object.hasOwn(settled.before.position, "_id"), false);
+
+    // Calling settleTarget again is a no-op (completes once).
+    const second = await settleTarget(await openBlast(message), 0, dest);
+    assert.equal(second, undefined);
+    assert.equal(moveCalls, 1);
+
+    const reopened = await openBlast(message);
+    await undoBlast(reopened, 0);
+    assert.equal(moveCalls, 2);
+    assert.deepEqual({ x: tokens[0].document.x, y: tokens[0].document.y }, startPos);
+    assert.deepEqual(reopened.data.plans["target-0"].before.position, startPos);
+    assert.equal(Object.hasOwn(reopened.data.plans["target-0"].before.position, "_id"), false);
+    const undoneEntry = await reopened.journal.get("target-0");
+    assert.equal(undoneEntry.state, "undone");
+    assert.deepEqual(undoneEntry.before.position, startPos);
+    assert.equal(Object.hasOwn(undoneEntry.before.position, "_id"), false);
+  }
+
+  // 2. A later step failing rolls the token back to its exact starting position.
+  {
+    const { tokens, targets, message } = setup(1);
+    const startPos = { x: tokens[0].document.x, y: tokens[0].document.y };
+    let moveCalls = 0;
+    const origMove = tokens[0].document.update.bind(tokens[0].document);
+    tokens[0].document.update = async p => {
+      moveCalls++;
+      return origMove(p);
+    };
+    tokens[0].actor.update = async patch => {
+      patch._id = tokens[0].actor.id;
+      throw new Error("damage write failed");
+    };
+    const session = await start(message, targets);
+    const dest = exits(g, targets[0])[0];
+    await assert.rejects(settleTarget(session, 0, dest), /escape path/);
+    assert.equal(moveCalls, 2);
+    assert.deepEqual({ x: tokens[0].document.x, y: tokens[0].document.y }, startPos);
+    assert.equal(tokens[0].actor.system.vitality.value, 30);
+    const entry = await (await openBlast(message)).journal.get("target-0");
+    assert.equal(entry.state, "declined");
+    assert.deepEqual(entry.before.position, startPos);
+    assert.equal(Object.hasOwn(entry.before.position, "_id"), false);
+  }
+
+  // 3. A hook that refuses the move is still refused.
+  {
+    const { tokens, targets, message, updates } = setup(1);
+    const startPos = { x: tokens[0].document.x, y: tokens[0].document.y };
+    tokens[0].document.update = async p => {
+      p._id = tokens[0].document.id;
+      // Hook cancels the move; token stays at startPos.
+    };
+    const session = await start(message, targets);
+    const dest = exits(g, targets[0])[0];
+    await assert.rejects(settleTarget(session, 0, dest), /escape path/);
+    assert.deepEqual(updates, []);
+    assert.deepEqual({ x: tokens[0].document.x, y: tokens[0].document.y }, startPos);
+    assert.equal((await (await openBlast(message)).journal.get("target-0")).state, "declined");
+  }
+
+  // 4. A hook that redirects the move to a different square is still refused.
+  {
+    const { tokens, targets, message, updates } = setup(1);
+    const startPos = { x: tokens[0].document.x, y: tokens[0].document.y };
+    const session = await start(message, targets);
+    const dest = exits(g, targets[0])[0];
+    const scale = g.size / g.square;
+    const redirected = { x: dest.x * scale, y: dest.y * scale + 200 };
+    tokens[0].document.update = async p => {
+      p._id = tokens[0].document.id;
+      tokens[0].document.x = redirected.x;
+      tokens[0].document.y = redirected.y;
+    };
+    await assert.rejects(settleTarget(session, 0, dest), /escape path/);
+    assert.deepEqual(updates, []);
+    assert.notDeepEqual({ x: tokens[0].document.x, y: tokens[0].document.y }, startPos);
+    assert.deepEqual({ x: tokens[0].document.x, y: tokens[0].document.y }, redirected);
+    assert.equal((await (await openBlast(message)).journal.get("target-0")).state, "declined");
+  }
 });

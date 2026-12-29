@@ -370,7 +370,7 @@ export async function spendPostHitDefenseForNPC(npc, input = {}) {
       window: { title: loc`${npc.name}: post-hit Defense die` },
       rejectClose: false,
       ok: { label: loc`Spend 1 GC die` },
-      content: `<label>${loc`Pending attack`} <select name="attackUuid">${choices.map(m => `<option value="${esc(m.uuid)}">${esc(pending(m).original.targetName)} · ${loc`attack result ${m.flags.spycraft2.effectiveTotal}`}</option>`).join("")}</select></label>`
+      content: `<label>${loc`Pending attack`} <select name="attackUuid">${choices.map(m => `<option value="${esc(m.uuid)}">${esc(pending(m).original.targetName || npc.name)} · ${loc`attack result ${m.flags.spycraft2.effectiveTotal}`}</option>`).join("")}</select></label>`
     });
     if (!picked) return null;
     uuid = picked.attackUuid;
