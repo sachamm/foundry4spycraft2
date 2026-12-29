@@ -214,11 +214,15 @@ export function actingBlock(combat) {
         !user.isGM &&
         (user.character?.id === actor.id || user.character === actor.id || actor.testUserPermission?.(user, "OWNER"))
     );
+  const actingName = combatantLabels(combat).get(combatant.id) ?? combatant.name;
+  const next = nextUp(combat);
   return {
     resetOut: ready ? loc`Finish the readied half action before correcting the ordinary turn.` : "",
     defeated,
     id: combatant.id,
-    name: combatantLabels(combat).get(combatant.id) ?? combatant.name,
+    name: actingName,
+    actingTip: loc`${esc(actingName)}. Opens the sheet`,
+    nextTip: next ? loc`Next: ${esc(next)}` : "",
     npc: actor.type === "npc",
     connectedPlayer,
     standard: actor.type === "npc" && !npcIsSpecial(actor),
@@ -264,7 +268,7 @@ export function actingBlock(combat) {
             ? loc`Attack waiting for Resolve on its card.`
             : "",
     // Who acts after this one, so the GC can look ahead without scrolling to the order.
-    next: nextUp(combat),
+    next,
     outcomes: ACTING_OUTCOMES.map(([step, label]) => ({
       step,
       label: `${OUTCOME_KEY}${label}`,

@@ -195,15 +195,22 @@ for (const theme of ["light", "dark"]) {
       await page.setViewportSize({ width: 1366, height: 1100 });
 
       const longName = "Maximilian Bartholomew Montgomery-Vance III — Senior Field Operative";
+      const longNext = `${longName} · count 27`;
       const htmlName = '<img src=x onerror="alert(1)">';
       const avatar =
         "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><rect width='20' height='20' fill='%23666'/></svg>";
 
-      const combatCtx = makeCombatContext({ connectedPlayer: false, weaponCount: 1, combatantCount: 12 });
+      const combatCtx = makeCombatContext({ connectedPlayer: false, weaponCount: 3, combatantCount: 12 });
       combatCtx.combat.mobs = [];
+      combatCtx.combat.scene = "Accept Tactical Courtyard";
       combatCtx.combat.acting.id = "c2";
       combatCtx.combat.acting.name = "Bracken — Animal Partner";
-      combatCtx.combat.acting.next = "Noor Al-Masri · count 27";
+      combatCtx.combat.acting.actingTip = "Bracken — Animal Partner. Opens the sheet";
+      combatCtx.combat.acting.next = longNext;
+      combatCtx.combat.acting.nextTip = `Next: ${longNext}`;
+      combatCtx.combat.acting.conditionTags = [
+        { id: "shaken-1", name: "Shaken I", left: "", remove: "Remove Shaken I" }
+      ];
       const sampleTurns = Array.from({ length: 12 }, (_, i) => {
         const name =
           i === 0
@@ -257,7 +264,7 @@ for (const theme of ["light", "dark"]) {
       const shellHtml = makeShellHtml({ compact: true, combatHtml, narrow });
 
       await page.setContent(
-        `<body class="theme-${theme}"><style>*{box-sizing:border-box} body{margin:0} img{display:block} .application{width:${width}px;height:1000px;display:flex;flex-direction:column} .window-content{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column} ${css}</style><div id="interface" class="theme-${theme}"><div id="gc-console-budget" class="application spycraft2 gc-console gc-missions ${narrow ? "sidebar-tab active" : "sidebar-popout"} theme-${theme}"><div class="window-content">${shellHtml}</div></div></div></body>`
+        `<body class="theme-${theme}"><style>*{box-sizing:border-box} body{margin:0;--font-primary:"DejaVu Sans","Liberation Sans",Arial,sans-serif;font-family:var(--font-primary)} img{display:block} .application{width:${width}px;height:1000px;display:flex;flex-direction:column} .window-content{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column} ${css}</style><div id="interface" class="theme-${theme}"><div id="gc-console-budget" class="application spycraft2 gc-console gc-missions ${narrow ? "sidebar-tab active" : "sidebar-popout"} theme-${theme}"><div class="window-content">${shellHtml}</div></div></div></body>`
       );
       await page.addScriptTag({ content: paletteBundle });
 
@@ -314,9 +321,19 @@ for (const theme of ["light", "dark"]) {
           pinConsoleTurnBar(document.querySelector(".gc-panels"));
 
           const body = document.querySelector(".gc-console-body");
+          const bodyTop = body.getBoundingClientRect().top;
+          const rel = sel => {
+            const el = document.querySelector(sel);
+            if (!el) return null;
+            const r = el.getBoundingClientRect();
+            return { top: Math.round(r.top - bodyTop), height: Math.round(r.height) };
+          };
           const turnBar = document.querySelector(".gc-turn-bar");
+          const turnBtns = [...turnBar.querySelectorAll("button")];
           const rows = [...document.querySelectorAll(".gc-combat-rows > li:not(.gc-combat-head)")];
           const sixth = rows[5].getBoundingClientRect();
+          const actingH3 = document.querySelector(".gc-acting h3");
+          const actingNext = document.querySelector(".gc-acting .gc-next-up");
           const rowMetrics = rows.slice(0, 6).map(li => {
             const btn = li.querySelector(".gc-row-button");
             const img = li.querySelector(".gc-row-img");
@@ -360,7 +377,30 @@ for (const theme of ["light", "dark"]) {
 
           return {
             overflow: body.scrollWidth > body.clientWidth + 1,
-            throughSixHeight: Math.round(sixth.bottom - turnBar.getBoundingClientRect().top),
+            throughSixHeight: Math.round(sixth.bottom - bodyTop),
+            offsets: {
+              strip: rel(".gc-strip"),
+              compactTop: rel(".gc-top-widgets"),
+              tabs: rel(".gc-tabs-row"),
+              turnBar: rel(".gc-turn-bar"),
+              combatSummary: rel('details[data-section="combat"] > summary'),
+              acting: rel(".gc-acting"),
+              actingH3: rel(".gc-acting h3"),
+              actingFacts: rel(".gc-acting-facts"),
+              actingWeapons: rel(".gc-acting > .gc-weapons"),
+              actingActions: rel(".gc-acting-actions"),
+              actingDisclosures: rel(".gc-acting-disclosures"),
+              orderList: rel(".gc-combat-rows"),
+              sixthBottom: Math.round(sixth.bottom - bodyTop)
+            },
+            turnBarSingleRow: turnBtns.every(
+              b => Math.abs(b.getBoundingClientRect().top - turnBtns[0].getBoundingClientRect().top) <= 2
+            ),
+            turnBtnsClipped: turnBtns.some(b => b.scrollWidth > b.clientWidth + 1),
+            turnBtnsMinHeight: Math.min(...turnBtns.map(b => Math.round(b.getBoundingClientRect().height))),
+            actingHeadingSingleLine: Math.round(actingH3.getBoundingClientRect().height) <= 32,
+            nextTruncated: actingNext.scrollWidth > actingNext.clientWidth,
+            nextTooltip: actingNext.dataset.tooltip,
             rowMetrics,
             longNameTruncated: longText.scrollWidth > longText.clientWidth,
             longNameFullText: longText.textContent,
@@ -380,7 +420,13 @@ for (const theme of ["light", "dark"]) {
       );
 
       expect(metrics.overflow).toBe(false);
-      expect(metrics.throughSixHeight).toBeLessThanOrEqual(budget);
+      expect(metrics.turnBarSingleRow).toBe(true);
+      expect(metrics.turnBtnsClipped).toBe(false);
+      expect(metrics.turnBtnsMinHeight).toBeGreaterThanOrEqual(28);
+      expect(metrics.actingHeadingSingleLine).toBe(true);
+      expect(metrics.nextTruncated).toBe(true);
+      expect(metrics.nextTooltip).toContain(longNext);
+      expect(metrics.throughSixHeight, JSON.stringify(metrics.offsets)).toBeLessThanOrEqual(budget);
       for (const r of metrics.rowMetrics) {
         expect(r.height).toBeGreaterThanOrEqual(34);
         expect(r.height).toBeLessThanOrEqual(42);
@@ -413,10 +459,10 @@ for (const theme of ["light", "dark"]) {
       await expect(page.locator('.gc-combat-rows li[data-defeated="true"] .gc-tag-bad')).toHaveText("defeated");
       await expect(page.locator(".gc-combat-rows li.gc-current-turn")).toHaveAttribute("aria-current", "true");
 
-      // Card step, Delay and Ready share one row at 480px; never clipped at either width.
+      // Card step, Delay and Ready share one row at both 480px and 300px without clipping.
       expect(metrics.actionBtnsClipped).toBe(false);
       expect(metrics.actionBtnsMinHeight).toBeGreaterThanOrEqual(28);
-      if (!narrow) expect(metrics.actionRowSameLine).toBe(true);
+      expect(metrics.actionRowSameLine).toBe(true);
 
       // Keyboard: open Conditions drawer from a console row and return focus on Escape.
       const condBtn = page.locator('.gc-combat-rows button[data-action="openConditions"][data-combatant="c2"]');
