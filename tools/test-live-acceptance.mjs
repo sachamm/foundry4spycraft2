@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { startFoundryServer } from "./bench-browser/foundry-harness.mjs";
+import { createOnceCleanup, createShutdownCoordinator } from "./live-acceptance/lib/cleanup.mjs";
 
 import {
   DEFAULT_ACCEPT_DATA_DIR,
@@ -415,13 +416,14 @@ test("Harness smoke and partial --only reports never masquerade as full gate 1-4
   assert.equal(isHarnessSmokeMode([]), false);
 });
 
-test("startFoundryServer registers stop handle via onSpawn before startup completes", async () => {
+test("startFoundryServer registers stop handle via onSpawn before startup completes and stops child if onSpawn throws", async () => {
   const tmpApp = mkdtempSync(join(tmpdir(), "sc2-fake-foundry-app-"));
   const tmpData = mkdtempSync(join(tmpdir(), "sc2-fake-foundry-data-"));
+  let spawned = null;
+  let thrownProc = null;
   try {
     // Minimal dummy server script that stays alive until signalled without emitting Foundry ready output.
     writeFileSync(join(tmpApp, "main.mjs"), "setInterval(() => {}, 1000);\n", "utf8");
-    let spawned = null;
     const startupPromise = startFoundryServer({
       foundryAppPath: tmpApp,
       dataDir: tmpData,
@@ -432,7 +434,6 @@ test("startFoundryServer registers stop handle via onSpawn before startup comple
       }
     });
 
-    // Wait briefly for onSpawn to fire while startFoundryServer is still pending.
     for (let i = 0; i < 40 && !spawned; i++) {
       await new Promise(r => setTimeout(r, 25));
     }
@@ -445,8 +446,115 @@ test("startFoundryServer registers stop handle via onSpawn before startup comple
       spawned.proc.exitCode !== null || spawned.proc.signalCode !== null,
       "Expected child process to exit after stop()"
     );
+    spawned = null;
+
+    // If onSpawn throws, startFoundryServer must stop the spawned child before rethrowing.
+    await assert.rejects(
+      startFoundryServer({
+        foundryAppPath: tmpApp,
+        dataDir: tmpData,
+        worldId: "test-world",
+        startupTimeoutMs: 15000,
+        onSpawn: ({ proc }) => {
+          thrownProc = proc;
+          throw new Error("onSpawn boom");
+        }
+      }),
+      /onSpawn boom/
+    );
+    assert.ok(
+      thrownProc && (thrownProc.exitCode !== null || thrownProc.signalCode !== null),
+      "Expected child process to be stopped when onSpawn throws"
+    );
   } finally {
+    if (spawned?.stop) await spawned.stop().catch(() => {});
     rmSync(tmpApp, { recursive: true, force: true });
     rmSync(tmpData, { recursive: true, force: true });
   }
+});
+
+test("createOnceCleanup and createShutdownCoordinator wait for full cleanup on concurrent calls and signals", async () => {
+  // 1. Second cleanup call waits for the first in-flight promise and does not invoke fn twice.
+  let runs = 0;
+  let releaseFirst;
+  const gate = new Promise(r => {
+    releaseFirst = r;
+  });
+  let firstDone = false;
+  const once = createOnceCleanup(async () => {
+    runs += 1;
+    await gate;
+    firstDone = true;
+  });
+  const p1 = once();
+  const p2 = once();
+  assert.equal(p1, p2);
+  let p2ResolvedEarly = false;
+  p2.then(() => {
+    if (!firstDone) p2ResolvedEarly = true;
+  });
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(p2ResolvedEarly, false);
+  releaseFirst();
+  await Promise.all([p1, p2]);
+  assert.equal(runs, 1);
+  assert.equal(p2ResolvedEarly, false);
+
+  // 2. Signal during startup waits for active startup cleanup before exiting.
+  let startupFinished = false;
+  let exitAfterStartup = false;
+  const cStartup = createShutdownCoordinator({
+    onShutdown: async getActive => {
+      const fn = getActive();
+      if (fn) await fn();
+    }
+  });
+  cStartup.registerCleanup(async () => {
+    await new Promise(r => setTimeout(r, 30));
+    startupFinished = true;
+  });
+  await cStartup.handleSignal("SIGINT", {
+    onExit: () => {
+      exitAfterStartup = startupFinished;
+    }
+  });
+  assert.equal(startupFinished, true);
+  assert.equal(exitAfterStartup, true);
+
+  // 3. Signal between phases aborts before next server start and awaits any late cleanup registration.
+  let lateCleanupFinished = false;
+  const cBetween = createShutdownCoordinator({
+    onShutdown: async getActive => {
+      const fn = getActive();
+      if (fn) await fn();
+    }
+  });
+  const sigPromise = cBetween.handleSignal("SIGTERM", {});
+  assert.throws(() => cBetween.assertNotAborted("phase 2"), /Aborted by signal/);
+  cBetween.registerCleanup(async () => {
+    await new Promise(r => setTimeout(r, 25));
+    lateCleanupFinished = true;
+  });
+  await sigPromise;
+  assert.equal(lateCleanupFinished, true);
+
+  // 4. Signal during normal shutdown waits for the already-in-flight shutdown promise before exiting.
+  let shutdownFinished = false;
+  let exitAfterShutdown = false;
+  const cDuring = createShutdownCoordinator({
+    onShutdown: async () => {
+      await new Promise(r => setTimeout(r, 35));
+      shutdownFinished = true;
+    }
+  });
+  const normalShutdown = cDuring.shutdown();
+  await new Promise(r => setTimeout(r, 5));
+  await cDuring.handleSignal("SIGINT", {
+    onExit: () => {
+      exitAfterShutdown = shutdownFinished;
+    }
+  });
+  await normalShutdown;
+  assert.equal(shutdownFinished, true);
+  assert.equal(exitAfterShutdown, true);
 });

@@ -19,6 +19,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { formatUsage, isHarnessSmokeMode, parseAcceptArgs } from "./lib/cli.mjs";
+import { createShutdownCoordinator } from "./lib/cleanup.mjs";
 import { addCheck, createReport, writeReportFiles } from "./lib/report.mjs";
 import { FIXTURE_NAMES, seedAcceptanceFixtures } from "./fixtures.mjs";
 import {
@@ -85,48 +86,33 @@ async function main() {
   });
 
   let foundry = null;
-  let activeCleanup = null;
   let browser = null;
-  let cleanupPromise = null;
-  let aborted = false;
 
-  const registerActiveCleanup = fn => {
-    if (aborted) {
-      Promise.resolve(fn?.()).catch(() => {});
-      return;
-    }
-    activeCleanup = fn;
-  };
-
-  const cleanupAll = () => {
-    if (cleanupPromise) return cleanupPromise;
-    cleanupPromise = (async () => {
+  const coordinator = createShutdownCoordinator({
+    onShutdown: async getActiveCleanup => {
       if (browser) {
         await browser.close().catch(() => {});
         browser = null;
       }
       if (foundry) {
-        await foundry.cleanup();
+        const f = foundry;
         foundry = null;
-        activeCleanup = null;
-      } else if (activeCleanup) {
-        await activeCleanup().catch(() => {});
-        activeCleanup = null;
+        coordinator.registerCleanup(null);
+        await f.cleanup();
+      } else {
+        const active = getActiveCleanup();
+        coordinator.registerCleanup(null);
+        if (active) await active();
       }
-    })();
-    return cleanupPromise;
-  };
+    }
+  });
 
   const onSignal = sig => {
-    aborted = true;
     console.error(`\nReceived ${sig}; stopping Foundry server, closing browser, and deleting isolated data dir...`);
-    cleanupAll()
-      .then(() => {
-        try {
-          writeReportFiles(outDir, report);
-        } catch {}
-      })
-      .finally(() => process.exit(130));
+    void coordinator.handleSignal(sig, {
+      onAfterCleanup: () => writeReportFiles(outDir, report),
+      onExit: code => process.exit(code)
+    });
   };
   process.once("SIGINT", onSignal);
   process.once("SIGTERM", onSignal);
@@ -156,24 +142,24 @@ async function main() {
       browser = await launchAcceptBrowser({ headed: opts.headed });
 
       // Step 1: Run minimal synthetic core-only Foundry control world.
-      if (aborted) throw new Error("Aborted by signal before core-only control server start.");
+      coordinator.assertNotAborted("core-only control server start");
       console.log("Running core-only Foundry control world to capture replication baseline...");
       const coreControlBaseline = await runCoreOnlyControlWorld({
         browser,
         dataDir: opts.dataDir,
         foundryAppPath: opts.foundryApp,
         report,
-        onRegisterCleanup: registerActiveCleanup
+        onRegisterCleanup: coordinator.registerCleanup
       });
 
       // Step 2: Start disposable Spycraft 2.0 Foundry v14 server in the isolated dataDir.
-      if (aborted) throw new Error("Aborted by signal before disposable Foundry server start.");
+      coordinator.assertNotAborted("disposable Foundry server start");
       console.log(`Starting disposable Foundry v14 server in ${opts.dataDir}...`);
       foundry = await startDisposableFoundry({
         repoRoot: REPO_ROOT,
         dataDir: opts.dataDir,
         foundryAppPath: opts.foundryApp,
-        onRegisterCleanup: registerActiveCleanup
+        onRegisterCleanup: coordinator.registerCleanup
       });
       report.meta.foundryVersion = foundry.foundryVersion;
       report.meta.builtCommit = foundry.builtCommit;
@@ -336,7 +322,19 @@ async function main() {
       evidence: { stack: String(err?.stack ?? "") }
     });
   } finally {
-    await cleanupAll();
+    try {
+      await coordinator.shutdown();
+    } catch (cleanupErr) {
+      console.error(`Live acceptance cleanup error: ${cleanupErr?.message ?? cleanupErr}`);
+      addCheck(report, {
+        gate: harnessSmoke ? "harness" : (opts.gates[0] ?? "harness"),
+        id: "runner-cleanup-fatal",
+        title: "Live acceptance server shutdown and isolated data directory removal",
+        status: "fail",
+        reason: cleanupErr?.message ?? String(cleanupErr),
+        evidence: { dataDir: opts.dataDir, stack: String(cleanupErr?.stack ?? "") }
+      });
+    }
     const { jsonPath, mdPath, summary } = writeReportFiles(outDir, report);
     console.log("");
     console.log(`Live acceptance complete: ${summary.ok ? "PASS" : "FAIL"}`);

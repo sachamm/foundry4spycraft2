@@ -435,7 +435,13 @@ export async function startFoundryServer({
   }
 
   // Register stop handle synchronously right after spawn, before any async work.
-  onSpawn?.({ stop, proc });
+  // If onSpawn throws, stop the spawned child before rethrowing so it never leaks.
+  try {
+    onSpawn?.({ stop, proc });
+  } catch (err) {
+    await stop();
+    throw err;
+  }
 
   const logs = [];
   const pushLine = line => {

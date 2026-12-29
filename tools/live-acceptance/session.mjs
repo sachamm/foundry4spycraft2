@@ -27,6 +27,7 @@ import {
   startFoundryServer
 } from "../bench-browser/foundry-harness.mjs";
 import { isSpycraftOriginatedError } from "./lib/payload-diff.mjs";
+import { createOnceCleanup } from "./lib/cleanup.mjs";
 
 export const ACCEPT_WORLD_ID = "spycraft2-accept-834";
 
@@ -629,10 +630,8 @@ export async function runCoreOnlyControlWorld({
   let spawnedStop = null;
   let gcCtx = null;
   let plCtx = null;
-  let cleaned = false;
-  const cleanupControl = async () => {
-    if (cleaned) return;
-    cleaned = true;
+  const cleanupControl = createOnceCleanup(async () => {
+    const errors = [];
     if (plCtx) {
       await plCtx.context.close().catch(() => {});
       plCtx = null;
@@ -642,21 +641,37 @@ export async function runCoreOnlyControlWorld({
       gcCtx = null;
     }
     if (server) {
-      await server.stop().catch(() => {});
+      const s = server;
       server = null;
       spawnedStop = null;
+      try {
+        await s.stop();
+      } catch (err) {
+        errors.push(`failed to stop core-control Foundry server: ${err?.message ?? err}`);
+      }
     } else if (spawnedStop) {
-      await spawnedStop().catch(() => {});
+      const stopFn = spawnedStop;
       spawnedStop = null;
+      try {
+        await stopFn();
+      } catch (err) {
+        errors.push(`failed to stop spawning core-control Foundry server: ${err?.message ?? err}`);
+      }
     }
     if (existsSync(dataDir)) {
       try {
         await removeDirWithRetry(dataDir, { attempts: 12, delayMs: 300 });
       } catch (err) {
-        console.error(`Warning: failed to delete core-control data directory ${dataDir}: ${err.message}`);
+        errors.push(`failed to delete core-control data directory ${dataDir}: ${err?.message ?? err}`);
+      }
+      if (existsSync(dataDir)) {
+        errors.push(`core-control data directory still exists after cleanup (holds copied licence): ${dataDir}`);
       }
     }
-  };
+    if (errors.length) {
+      throw new Error(`Core-control shutdown failed (${dataDir}): ${errors.join("; ")}`);
+    }
+  });
   onRegisterCleanup?.(cleanupControl);
   try {
     ensureFoundryLicense({ dataDir });
@@ -891,30 +906,40 @@ export async function startDisposableFoundry({
 
   let server = null;
   let spawnedStop = null;
-  let cleaned = false;
-  async function cleanup() {
-    if (cleaned) return;
-    cleaned = true;
+  const cleanup = createOnceCleanup(async () => {
+    const errors = [];
     if (server) {
-      try {
-        await server.stop();
-      } catch {}
+      const s = server;
       server = null;
       spawnedStop = null;
-    } else if (spawnedStop) {
       try {
-        await spawnedStop();
-      } catch {}
-      spawnedStop = null;
-    }
-    try {
-      if (existsSync(dataDir)) {
-        await removeDirWithRetry(dataDir, { attempts: 12, delayMs: 300 });
+        await s.stop();
+      } catch (err) {
+        errors.push(`failed to stop Foundry server: ${err?.message ?? err}`);
       }
-    } catch (err) {
-      console.error(`Warning: failed to delete isolated data directory ${dataDir}: ${err.message}`);
+    } else if (spawnedStop) {
+      const stopFn = spawnedStop;
+      spawnedStop = null;
+      try {
+        await stopFn();
+      } catch (err) {
+        errors.push(`failed to stop spawning Foundry server: ${err?.message ?? err}`);
+      }
     }
-  }
+    if (existsSync(dataDir)) {
+      try {
+        await removeDirWithRetry(dataDir, { attempts: 12, delayMs: 300 });
+      } catch (err) {
+        errors.push(`failed to delete isolated data directory ${dataDir}: ${err?.message ?? err}`);
+      }
+      if (existsSync(dataDir)) {
+        errors.push(`isolated data directory still exists after cleanup (holds copied licence): ${dataDir}`);
+      }
+    }
+    if (errors.length) {
+      throw new Error(`Disposable Foundry shutdown failed (${dataDir}): ${errors.join("; ")}`);
+    }
+  });
 
   onRegisterCleanup?.(cleanup);
   try {
