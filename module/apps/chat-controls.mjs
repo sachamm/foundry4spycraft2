@@ -1085,10 +1085,11 @@ function button(control, { message = null, expectedRevision = undefined } = {}) 
   if (control.disabled) {
     element.disabled = true;
     element.setAttribute("data-tooltip", `${full}: ${control.disabled}`);
-    return element;
+    if (!control.inlineCover) return element;
   }
-  element.addEventListener("click", event =>
-    runChatAction(element, () => {
+  element.addEventListener("click", event => {
+    if (element.disabled) return;
+    return runChatAction(element, () => {
       if (message && Number.isSafeInteger(expectedRevision)) {
         const liveCheck = message.flags?.spycraft2;
         const liveRev = cardRevisionOf(liveCheck);
@@ -1109,9 +1110,50 @@ function button(control, { message = null, expectedRevision = undefined } = {}) 
         if (!timing.allowed) return refuse(timing.reason);
       }
       return control.run(event);
-    })
-  );
+    });
+  });
   return element;
+}
+
+function inlineCoverSelect(control, btn) {
+  const spec = control.inlineCover;
+  if (!spec || !Array.isArray(spec.options)) return null;
+  const doc = btn.ownerDocument ?? document;
+  const select = doc.createElement("select");
+  select.className = "sc2-inline-cover";
+  select.setAttribute("aria-label", spec.ariaLabel || loc`Cover`);
+  if (spec.tooltip) select.dataset.tooltip = spec.tooltip;
+  for (const opt of spec.options) {
+    const option = doc.createElement("option");
+    option.value = String(opt.value);
+    option.textContent = opt.label;
+    if (String(opt.value) === String(spec.value ?? "")) option.selected = true;
+    select.append(option);
+  }
+  select.value = String(spec.value ?? "");
+  btn.dataset.inlineCoverTarget = "true";
+  select.addEventListener("change", () => {
+    const next = spec.onChange?.(select.value);
+    if (!next || typeof next !== "object") return;
+    if (typeof next.label === "string") btn.textContent = next.label;
+    const face = btn.textContent;
+    if (next.hint) {
+      const name = next.hint.toLocaleLowerCase().includes(face.toLocaleLowerCase())
+        ? next.hint
+        : `${face}: ${next.hint}`;
+      btn.setAttribute("aria-label", name);
+      btn.setAttribute("data-tooltip", next.disabled ? `${next.hint}: ${next.disabled}` : next.hint);
+    } else if (next.disabled) {
+      btn.setAttribute("data-tooltip", `${face}: ${next.disabled}`);
+    } else {
+      btn.removeAttribute("aria-label");
+      btn.removeAttribute("data-tooltip");
+    }
+    const isDisabled = Boolean(next.disabled);
+    btn.disabled = isDisabled;
+    btn.classList.toggle("sc2-primary-action", !isDisabled && next.emphasis === "primary");
+  });
+  return select;
 }
 
 // The notes a check card's flavor may carry. Everything else in it becomes plain text.
@@ -1536,7 +1578,12 @@ registerCardStepHooks({ nextCardStep, validateTurnTransition, runChatAction });
 function row(controls, context = {}) {
   const element = document.createElement("div");
   element.className = "spycraft2 roll-controls";
-  element.append(...byEmphasis(controls).map(control => button(control, context)));
+  for (const control of byEmphasis(controls)) {
+    const btn = button(control, context);
+    const select = inlineCoverSelect(control, btn);
+    if (select) element.append(select);
+    element.append(btn);
+  }
   return element;
 }
 
