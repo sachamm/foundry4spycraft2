@@ -133,7 +133,7 @@ import {
 } from "./gc/post-hit-defense.mjs";
 import { npcDefenseFinalizedSnapshot } from "../rules/gc/post-hit-defense.mjs";
 import { queueResources } from "../services/transactions.mjs";
-import { getOperationJournal } from "../services/operation-journal.mjs";
+import { getOperationJournal, selectCardOperationId } from "../services/operation-journal.mjs";
 import { eligibleAttackDamageHits } from "./attack-damage-benefits.mjs";
 import { eligibleSideStanceHits } from "./side-stance-damage.mjs";
 import { damageApplicationKey } from "../rules/attack-damage-hits.mjs";
@@ -1392,7 +1392,13 @@ export async function settleAttackResolution(
     const reopenCount = Array.isArray(check.npcDefenseReopenHistory) ? check.npcDefenseReopenHistory.length : 0;
     const priorOperationRevision = check?.operationRevision;
     const nextOperationRevision = (Number(check?.operationRevision) || Number(check?.attackContext?.revision) || 1) + 1;
-    const evtId = `${baseOpId}:rev${nextOperationRevision}:${reopenCount}:${resolution.total}:${resolution.targetUuid ?? ""}:${resolution.defense}:${resolution.cover?.grade ?? 0}:${resolution.coverStopped === true ? "stopped" : "open"}:${coverReviewId || npcDefenseReviewId || ""}`;
+    const reviewPart = [
+      coverReviewId ? `cover:${coverReviewId}` : "",
+      npcDefenseReviewId ? `npc:${npcDefenseReviewId}` : ""
+    ]
+      .filter(Boolean)
+      .join(":");
+    const baseEventId = `${baseOpId}:rev${nextOperationRevision}:r${reopenCount}${reviewPart ? `:${reviewPart}` : ""}`;
     const finalizedSnapshot =
       npcDefenseReviewId && pending && !completingCover
         ? npcDefenseFinalizedSnapshot(
@@ -1450,15 +1456,15 @@ export async function settleAttackResolution(
       return true;
     };
     if (globalThis.game?.user?.isGM) {
+      const liveCheck = (globalThis.game?.messages?.get?.(message.id) ?? message)?.flags?.spycraft2 ?? check;
+      const isRecordedOnCard = Number(liveCheck?.operationRevision) >= nextOperationRevision;
+      const evtId = selectCardOperationId((await journal.readAll())?.entries, baseEventId, { isRecordedOnCard });
       const commit = await journal.execute({
         operationId: evtId,
         eventId: evtId,
         parentId: check.attackContext?.operationId || null,
         kind: "resolve",
-        rollEvidence: resolution.total,
         requireLeadGC: true,
-        captureBefore: () => ({ attackResolution: before }),
-        captureAfter: () => ({ attackResolution: resolution }),
         work: ({ recordReceipt }) => applyResolutionWrite(recordReceipt)
       });
       if (commit.status !== "complete" && commit.status !== "deduplicated") {
@@ -2442,13 +2448,23 @@ function batchDamageControls(message, check, target, user) {
           const restoreExactHit = () => applyUndo(undoMsg);
           const journal = getOperationJournal();
           const allEntries = Object.values((await journal.readAll())?.entries ?? {});
-          const matchingEntry = allEntries.findLast(
+          const appKey = damageApplicationKey(card.flags?.spycraft2, card.id);
+          const applicationId =
+            damageApplications(target)[appKey]?.attempt ??
+            undoMsg?.flags?.spycraft2?.undo?.damageReceipt?.attempt ??
+            null;
+          const candidates = allEntries.filter(
             e =>
               e?.kind === "burstAutofireApplyHit" &&
               e.state !== "undone" &&
-              e.rollEvidence?.damageMessageId === card.id &&
-              e.rollEvidence.targetUuid === target.uuid
+              (e.damageMessageId ?? e.rollEvidence?.damageMessageId) === card.id
           );
+          const matchingEntry = applicationId ? candidates.findLast(e => e.applicationId === applicationId) : null;
+          if (!matchingEntry && candidates.some(e => !e.applicationId)) {
+            throw new Refusal(
+              loc`This hit's application record is incomplete. Review this target's cards before Undo.`
+            );
+          }
           if (matchingEntry) {
             const undone = await undoJournaledHitBatch(batchOpId, {
               singleHitOperationId: matchingEntry.operationId,
@@ -5242,14 +5258,19 @@ async function reconcileHitUndos(journal, target, hits, requireLeadGC) {
     const key = damageApplicationKey(card.flags?.spycraft2, card.id);
     const receipt = damageApplications(target)[key];
     if (receipt?.state !== "undone" || receipt.messageId !== card.id || !receipt.attempt) continue;
-    const hit = entries.findLast(
+    const candidates = entries.filter(
       e =>
         e.kind === "burstAutofireApplyHit" &&
         e.state === "complete" &&
-        e.rollEvidence?.damageMessageId === card.id &&
-        e.rollEvidence.targetUuid === targetUuid
+        (e.damageMessageId ?? e.rollEvidence?.damageMessageId) === card.id
     );
-    if (!hit) continue;
+    const hit = candidates.findLast(e => e.applicationId === receipt.attempt);
+    if (!hit) {
+      if (candidates.some(e => !e.applicationId)) {
+        throw new Refusal(loc`This hit's application record is incomplete. Review this target's cards before Undo.`);
+      }
+      continue;
+    }
     const result = await journal.undo(hit.operationId, {
       requireLeadGC,
       cascade: false,
@@ -5298,18 +5319,43 @@ export async function applyJournaledHitBatch(
   const { entries } = await activeJournal.readAll();
   const attempts = hitEntries.map((entry, i) => {
     const hitIndex = Number.isSafeInteger(entry?.hitIndex) ? entry.hitIndex : i + 1;
+    const damageMessageId = entry?.damageMessageId ?? entry?.card?.id ?? null;
+    const targetReceipt =
+      target && damageMessageId
+        ? damageApplications(target)[damageApplicationKey(entry?.card?.flags?.spycraft2, damageMessageId)]
+        : null;
     const id = entry?.applyOperationId ?? `${rootBatchId}:hit:${hitIndex}`;
     let suffix = "";
-    for (let n = 2; entries[id + suffix]?.state === "undone"; n++) suffix = `:attempt:${n}`;
-    return { hitIndex, opId: id + suffix, evtId: (entry?.applyEventId ?? id) + suffix };
+    for (let n = 2; ; n++) {
+      const existing = entries[id + suffix];
+      if (!existing) break;
+      const belongsToOtherTarget =
+        existing.state === "complete" &&
+        Boolean(target) &&
+        Boolean(existing.applicationId) &&
+        !(targetReceipt?.state === "complete" && targetReceipt.attempt === existing.applicationId);
+      if (existing.state === "undone" || belongsToOtherTarget) {
+        suffix = `:attempt:${n}`;
+        continue;
+      }
+      break;
+    }
+    return { hitIndex, damageMessageId, opId: id + suffix, evtId: (entry?.applyEventId ?? id) + suffix };
   });
+  const hasNewAttempt = attempts.some(a => entries[a.opId]?.state !== "complete");
   const restored = Object.values(entries).filter(
     e =>
       e.kind === "burstAutofireApplyHit" &&
       e.state === "undone" &&
       (e.parentId === rootBatchId || e.parentId?.startsWith(rootBatchId + ":"))
   ).length;
-  const baseBatchId = restored ? `${rootBatchId}:attempt:${restored + 1}` : rootBatchId;
+  let baseBatchId = restored ? `${rootBatchId}:attempt:${restored + 1}` : rootBatchId;
+  if (hasNewAttempt) {
+    let n = restored ? restored + 2 : 2;
+    while (entries[baseBatchId]?.state === "complete") {
+      baseBatchId = `${rootBatchId}:attempt:${n++}`;
+    }
+  }
   let batchId = baseBatchId;
   for (let retry = 1; ["interrupted", "needsReview"].includes(entries[batchId]?.state); retry++) {
     batchId = `${baseBatchId}:resume:${firstHitIndex}${retry === 1 ? "" : ":" + retry}`;
@@ -5327,13 +5373,18 @@ export async function applyJournaledHitBatch(
     work: async ({ executeChild, recordReceipt }) => {
       for (let i = 0; i < hitEntries.length; i++) {
         const entry = hitEntries[i];
-        const { hitIndex, opId, evtId } = attempts[i];
+        const { hitIndex, damageMessageId, opId, evtId } = attempts[i];
         // p.355: Critical effects apply to hit 1 only.
         const hitCritical = hitIndex === 1 && entry?.critical === true;
         const child = await executeChild({
           operationId: opId,
           eventId: evtId,
           kind: "burstAutofireApplyHit",
+          meta: {
+            ...(damageMessageId ? { damageMessageId } : {}),
+            hitIndex,
+            ...(entry?.applicationId ? { applicationId: entry.applicationId } : {})
+          },
           rollEvidence: {
             hitIndex,
             damage: entry?.damage ?? 0,
@@ -5341,9 +5392,7 @@ export async function applyJournaledHitBatch(
             direct: entry?.direct !== false,
             intercepted: entry?.intercepted === true,
             coverMargin: entry?.coverMargin ?? null,
-            ...(entry?.damageMessageId || entry?.card?.id
-              ? { damageMessageId: entry.damageMessageId ?? entry.card.id }
-              : {}),
+            ...(damageMessageId ? { damageMessageId } : {}),
             ...(entry?.targetUuid ? { targetUuid: entry.targetUuid } : {}),
             ...(entry?.operationId ? { sourceRollOperationId: entry.operationId } : {}),
             ...(entry?.eventId ? { sourceRollEventId: entry.eventId } : {})
@@ -5351,7 +5400,7 @@ export async function applyJournaledHitBatch(
           requireLeadGC,
           captureBefore: typeof readState === "function" ? () => readState() : null,
           captureAfter: typeof readState === "function" ? () => readState() : null,
-          work: async ({ recordReceipt: recordHitReceipt }) => {
+          work: async ({ recordReceipt: recordHitReceipt, setMeta }) => {
             const out = await applyHit({
               ...entry,
               hitIndex,
@@ -5362,6 +5411,13 @@ export async function applyJournaledHitBatch(
             if (out === null || out === false) {
               throw new Refusal(loc`Hit ${hitIndex} damage application was cancelled.`);
             }
+            const resolvedAppId =
+              entry?.applicationId ??
+              (target && damageMessageId
+                ? damageApplications(target)[damageApplicationKey(entry?.card?.flags?.spycraft2, damageMessageId)]
+                    ?.attempt
+                : null);
+            if (resolvedAppId) setMeta({ applicationId: String(resolvedAppId) });
             await recordHitReceipt({
               stepId: `apply-hit-${hitIndex}`,
               summary: loc`Applied hit ${hitIndex}`,
@@ -5422,7 +5478,7 @@ export function batchUndoRecords(cards, targetUuid, messages) {
 async function restoreBatchEntry(restoreHit, entry, before) {
   const restored = await restoreHit(entry, before);
   if (restored === null || restored === false) {
-    throw new Refusal(loc`Undo for hit ${entry.rollEvidence?.hitIndex} was cancelled.`);
+    throw new Refusal(loc`Undo for hit ${entry.hitIndex ?? entry.rollEvidence?.hitIndex} was cancelled.`);
   }
 }
 

@@ -28,6 +28,7 @@ import { gcDiceController } from "./gc-dice.mjs";
 import { primaryWriterFor } from "../writers.mjs";
 import { Refusal } from "../error-notices.mjs";
 import { loc } from "../i18n.mjs";
+import { damageApplicationKey } from "../rules/attack-damage-hits.mjs";
 
 export const OPERATION_JOURNAL_SETTING = "operationJournal";
 export const OPERATION_JOURNAL_WRITE_QUERY = "spycraft2.operationJournalWrite";
@@ -36,6 +37,294 @@ const LEASE_TTL_MS = 15_000;
 const ACTIVE_LEASE_STATES = new Set(["claimed", "applying", "undoing"]);
 const MAX_JOURNAL_LOCK_RETRIES = 4;
 const JOURNAL_LOCK_RETRY = Symbol("journalLockRetry");
+
+const SHARED_ENTRY_KEYS = new Set([
+  "operationId",
+  "revision",
+  "eventId",
+  "claimToken",
+  "claimOwner",
+  "leaseExpiresAt",
+  "expiredForeignLease",
+  "parentId",
+  "kind",
+  "writer",
+  "state",
+  "dependencies",
+  "receipts",
+  "undoReceipts",
+  "workStarted",
+  "workCompleted",
+  "hasBefore",
+  "hasAfter",
+  "commitOrder",
+  "journalOrder",
+  "createdAt",
+  "updatedAt",
+  "undoneAt",
+  "undoneBy"
+]);
+const BURST_APPLY_HIT_KIND = "burstAutofireApplyHit";
+const NEW_RESOLVE_SUFFIX_RE = /^rev\d+:r\d+(?::cover:[^:]+)?(?::npc:[^:]+)?(?::attempt:\d+)?$/;
+const NEW_DEFENSE_SUFFIX_RE = /^seq\d+(?::attempt:\d+)?$/;
+const LEGACY_UUID_RE = /\b(?:Actor|Token|Scene)\./;
+
+function sanitizeSharedReceipt(receipt) {
+  if (!receipt || typeof receipt !== "object") return null;
+  return {
+    stepId: String(receipt.stepId ?? ""),
+    status: String(receipt.status ?? "complete"),
+    at: Number(receipt.at) || 0
+  };
+}
+
+/**
+ * Strip a journal entry down to the strict state-only allowlist safe for the replicated world setting.
+ * Drops `rollEvidence`, `before`, `after`, `result`, `reason`, `actorUuids`, `messageIds`,
+ * `recoveryEvidence`, receipt `summary`/`data`, and any unknown future fields.
+ */
+export function sanitizeSharedEntry(entry) {
+  if (!entry || typeof entry !== "object") return null;
+  const out = {};
+  for (const key of SHARED_ENTRY_KEYS) {
+    if (!Object.hasOwn(entry, key) || entry[key] === undefined) continue;
+    if (key === "receipts" || key === "undoReceipts") {
+      if (Array.isArray(entry[key])) {
+        out[key] = entry[key].map(sanitizeSharedReceipt).filter(Boolean);
+      }
+      continue;
+    }
+    if (key === "dependencies") {
+      out.dependencies = Array.isArray(entry.dependencies)
+        ? [...new Set(entry.dependencies.filter(Boolean).map(String))]
+        : [];
+      continue;
+    }
+    if (key === "hasBefore" || key === "hasAfter") {
+      if (entry[key] === true) out[key] = true;
+      continue;
+    }
+    if (key === "expiredForeignLease") {
+      if (entry[key] === true) out[key] = true;
+      continue;
+    }
+    out[key] = clone(entry[key]);
+  }
+  if (!Array.isArray(out.dependencies)) out.dependencies = [];
+  if (!Array.isArray(out.receipts)) out.receipts = [];
+  if (entry.before !== null && entry.before !== undefined) out.hasBefore = true;
+  if (entry.after !== null && entry.after !== undefined) out.hasAfter = true;
+  if (entry.kind === BURST_APPLY_HIT_KIND) {
+    const damageMessageId =
+      typeof entry.damageMessageId === "string" && entry.damageMessageId.trim() ? entry.damageMessageId.trim() : null;
+    if (damageMessageId) out.damageMessageId = damageMessageId;
+    const hitIndex = Number(entry.hitIndex);
+    if (Number.isSafeInteger(hitIndex) && hitIndex >= 1) out.hitIndex = hitIndex;
+    const applicationId =
+      typeof entry.applicationId === "string" && entry.applicationId.trim() ? entry.applicationId.trim() : null;
+    if (applicationId) out.applicationId = applicationId;
+  }
+  return out;
+}
+
+function isLegacyResolveOrDefenseId(entry) {
+  if (!entry || (entry.kind !== "resolve" && entry.kind !== "defense")) return false;
+  const ids = [entry.operationId, entry.eventId].filter(v => typeof v === "string" && v.length > 0);
+  const marker = entry.kind === "resolve" ? ":resolve:" : ":defense:";
+  const suffixRe = entry.kind === "resolve" ? NEW_RESOLVE_SUFFIX_RE : NEW_DEFENSE_SUFFIX_RE;
+  for (const id of ids) {
+    if (LEGACY_UUID_RE.test(id)) return true;
+    const idx = id.indexOf(marker);
+    if (idx !== -1) {
+      const suffix = id.slice(idx + marker.length);
+      if (!suffixRe.test(suffix)) return true;
+    }
+  }
+  return false;
+}
+
+function isFinishedEntry(entry) {
+  return (
+    entry?.state === OPERATION_STATES.COMPLETE ||
+    entry?.state === OPERATION_STATES.UNDONE ||
+    (entry?.state === OPERATION_STATES.DECLINED && !hasPartialOrCompletedWork(entry))
+  );
+}
+
+function resolveLegacyBurstApplicationId(entry, world) {
+  const damageMessageId = entry?.damageMessageId ?? entry?.rollEvidence?.damageMessageId;
+  const targetUuid = entry?.rollEvidence?.targetUuid;
+  if (!damageMessageId || !targetUuid) return null;
+  let target;
+  try {
+    target = globalThis.fromUuidSync?.(targetUuid) ?? null;
+  } catch {
+    target = null;
+  }
+  if (!target && world?.actors?.get) {
+    const rawId = String(targetUuid).startsWith("Actor.")
+      ? String(targetUuid).slice("Actor.".length)
+      : String(targetUuid);
+    target = world.actors.get(rawId) ?? null;
+  }
+  const apps = target?.flags?.spycraft2?.damageApplications;
+  if (!apps || typeof apps !== "object") return null;
+  const msg = world?.messages?.get?.(String(damageMessageId)) ?? null;
+  const exactKey = msg ? damageApplicationKey(msg.flags?.spycraft2, String(damageMessageId)) : null;
+  if (exactKey && apps[exactKey]?.attempt) return String(apps[exactKey].attempt);
+  const match = Object.values(apps).find(row => row?.messageId === String(damageMessageId) && row?.attempt);
+  return match?.attempt ? String(match.attempt) : null;
+}
+
+/**
+ * Migrate and sanitize a shared world-setting journal payload:
+ * - Finished legacy resolve/defense entries (whose IDs embed target/total/Defense) are removed with their eventIndex rows.
+ * - Unfinished legacy resolve/defense entries are re-keyed to random IDs, references updated, stripped, and marked needsReview.
+ * - Legacy Burst apply hits fill in `damageMessageId`, `hitIndex`, and opaque `applicationId` (from the target's receipt when resolvable) before stripping.
+ * - Every remaining entry is passed through `sanitizeSharedEntry`.
+ * Idempotent: running twice produces no changes on the second pass.
+ */
+export function migrateSharedJournalData(raw, world = null) {
+  const source =
+    raw && typeof raw === "object" ? raw : { version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} };
+  const rawEntries = source.entries && typeof source.entries === "object" ? source.entries : {};
+  const removedIds = new Set();
+  const rekeyMap = new Map();
+
+  for (const [key, entry] of Object.entries(rawEntries)) {
+    if (!entry || typeof entry !== "object") {
+      removedIds.add(key);
+      continue;
+    }
+    const opId = String(entry.operationId ?? key);
+    if (isLegacyResolveOrDefenseId(entry)) {
+      if (isFinishedEntry(entry)) {
+        removedIds.add(opId);
+        removedIds.add(key);
+      } else {
+        const newId = makeId("legacy");
+        rekeyMap.set(opId, newId);
+        if (key !== opId) rekeyMap.set(key, newId);
+      }
+    }
+  }
+
+  const nextEntries = {};
+  for (const [key, rawEntry] of Object.entries(rawEntries)) {
+    if (!rawEntry || typeof rawEntry !== "object") continue;
+    const origId = String(rawEntry.operationId ?? key);
+    if (removedIds.has(origId) || removedIds.has(key)) continue;
+
+    const entry = { ...rawEntry, operationId: origId };
+    if (rekeyMap.has(origId)) {
+      const newId = rekeyMap.get(origId);
+      entry.operationId = newId;
+      entry.eventId = newId;
+      entry.state = OPERATION_STATES.NEEDS_REVIEW;
+      entry.leaseExpiresAt = 0;
+    }
+    if (entry.parentId) {
+      const p = String(entry.parentId);
+      if (rekeyMap.has(p)) entry.parentId = rekeyMap.get(p);
+      else if (removedIds.has(p)) entry.parentId = null;
+    }
+    if (Array.isArray(entry.dependencies)) {
+      entry.dependencies = entry.dependencies
+        .map(d => {
+          const s = String(d);
+          if (removedIds.has(s)) return null;
+          return rekeyMap.get(s) ?? s;
+        })
+        .filter(Boolean);
+    }
+    if (entry.kind === BURST_APPLY_HIT_KIND) {
+      if (!entry.damageMessageId && typeof entry.rollEvidence?.damageMessageId === "string") {
+        entry.damageMessageId = entry.rollEvidence.damageMessageId;
+      }
+      if (!Number.isSafeInteger(entry.hitIndex) && Number.isSafeInteger(entry.rollEvidence?.hitIndex)) {
+        entry.hitIndex = entry.rollEvidence.hitIndex;
+      }
+      if (!entry.applicationId) {
+        const resolvedAppId = resolveLegacyBurstApplicationId(entry, world);
+        if (resolvedAppId) entry.applicationId = resolvedAppId;
+      }
+    }
+    const sanitized = sanitizeSharedEntry(entry);
+    if (sanitized?.operationId) nextEntries[sanitized.operationId] = sanitized;
+  }
+
+  const nextEventIndex = {};
+  const rawEvents = source.eventIndex && typeof source.eventIndex === "object" ? source.eventIndex : {};
+  for (const [evId, opId] of Object.entries(rawEvents)) {
+    const idStr = String(opId);
+    if (removedIds.has(idStr) || rekeyMap.has(idStr)) continue;
+    const entry = nextEntries[idStr];
+    if (entry && entry.eventId === evId) nextEventIndex[evId] = idStr;
+  }
+  for (const entry of Object.values(nextEntries)) {
+    if (entry.eventId) nextEventIndex[entry.eventId] = entry.operationId;
+  }
+
+  const migrated = {
+    version: 1,
+    seq: Number(source.seq) || 0,
+    touchSeq: Number(source.touchSeq) || 0,
+    entries: nextEntries,
+    eventIndex: nextEventIndex
+  };
+  return { data: migrated, changed: !stableEqual(source, migrated) };
+}
+
+function sanitizeRelayPayload(next, touched) {
+  const source =
+    next && typeof next === "object" ? next : { version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} };
+  if (touched && typeof touched === "object") {
+    const entries = {};
+    const eventIndex = {};
+    for (const opId of Object.keys(touched)) {
+      const rawEntry = source.entries?.[opId];
+      if (!rawEntry) continue;
+      const sanitized = sanitizeSharedEntry(rawEntry);
+      if (sanitized) {
+        entries[opId] = sanitized;
+        if (sanitized.eventId) eventIndex[sanitized.eventId] = opId;
+      }
+    }
+    return {
+      version: 1,
+      seq: Number(source.seq) || 0,
+      touchSeq: Number(source.touchSeq) || 0,
+      entries,
+      eventIndex
+    };
+  }
+  return migrateSharedJournalData(source).data;
+}
+
+/**
+ * Choose a stable opaque operation/event ID for a card-revisioned step (`resolve` or `defense`):
+ * - Active entry (`claimed`/`applying`/`undoing`): reuse its ID so concurrent GCs conflict cleanly.
+ * - Completed entry AND `isRecordedOnCard` is true: reuse its ID so retries deduplicate.
+ * - Entry with partial/completed work in non-complete state: reuse its ID so `execute()` requires GC review.
+ * - Otherwise (failed/declined/undone/interrupted/needsReview with no partial effects, or complete not on the card):
+ *   advance deterministically to `:attempt:N`.
+ */
+export function selectCardOperationId(entries, baseId, { isRecordedOnCard = false } = {}) {
+  const map = entries && typeof entries === "object" ? entries : {};
+  let candidateId = baseId;
+  for (let attempt = 2; ; attempt++) {
+    const existing = map[candidateId];
+    if (!existing) return candidateId;
+    if (ACTIVE_LEASE_STATES.has(existing.state)) return candidateId;
+    if (existing.state === OPERATION_STATES.COMPLETE) {
+      if (isRecordedOnCard) return candidateId;
+      candidateId = `${baseId}:attempt:${attempt}`;
+      continue;
+    }
+    if (hasPartialOrCompletedWork(existing)) return candidateId;
+    candidateId = `${baseId}:attempt:${attempt}`;
+  }
+}
 
 class JournalConflictError extends Error {
   constructor(operationId, entry = null) {
@@ -191,7 +480,8 @@ function coordinatorFor(store) {
       inFlightOps: new Set(),
       undoingOps: new Set(),
       activeContexts: new Map(),
-      knownResources: new Map()
+      knownResources: new Map(),
+      localPrivateCache: new Map()
     };
     storeCoordinators.set(key, coord);
   }
@@ -278,6 +568,7 @@ export function createWorldJournalStore(world = () => globalThis.game, { lock = 
   };
 
   const adapter = {
+    isSharedStore: true,
     // Share coordination across independent adapters wrapping the same world settings backend.
     get coordinatorKey() {
       const w = resolveWorld();
@@ -371,11 +662,11 @@ export function createWorldJournalStore(world = () => globalThis.game, { lock = 
           const queryRegistered = typeof globalThis.CONFIG?.queries?.[OPERATION_JOURNAL_WRITE_QUERY] === "function";
           if (queryRegistered && typeof leadUser?.query === "function") {
             const res = await leadUser.query(OPERATION_JOURNAL_WRITE_QUERY, {
-              next: clone(next),
+              next: sanitizeRelayPayload(next, touched),
               touched: clone(touched)
             });
             if (res?.conflict) {
-              throw new JournalConflictError(res.operationId, res.entry ?? null);
+              throw new JournalConflictError(res.operationId, res.entry ? sanitizeSharedEntry(res.entry) : null);
             }
             const committed = res?.data ?? res;
             if (committed?.entries) memory = clone(committed);
@@ -385,18 +676,20 @@ export function createWorldJournalStore(world = () => globalThis.game, { lock = 
         }
         const fresh = readWorld(w);
         const merged = mergeAndValidateWrite(fresh, next, touched);
-        await w.settings.set("spycraft2", OPERATION_JOURNAL_SETTING, merged);
-        memory = clone(merged);
-        return clone(merged);
+        const { data: sanitized } = migrateSharedJournalData(merged, w);
+        await w.settings.set("spycraft2", OPERATION_JOURNAL_SETTING, sanitized);
+        memory = clone(sanitized);
+        return clone(sanitized);
       }
       if (!hasSettings(w)) {
         const merged = mergeAndValidateWrite(memory, next, touched);
-        memory = clone(merged);
-        return clone(merged);
+        const { data: sanitized } = migrateSharedJournalData(merged, w);
+        memory = clone(sanitized);
+        return clone(sanitized);
       }
       // Non-GM write: record ONLY entries that differ from the last replicated world snapshot,
       // and prune evicted entries so the local overlay stays bounded.
-      const trimmed = trimJournalData(next);
+      const trimmed = trimJournalData(migrateSharedJournalData(next, w).data);
       memory.seq = Math.max(Number(memory.seq) || 0, Number(trimmed.seq) || 0);
       memory.touchSeq = Math.max(Number(memory.touchSeq) || 0, Number(trimmed.touchSeq) || 0);
       const keptEntries = trimmed.entries ?? {};
@@ -579,6 +872,30 @@ export class OperationJournal {
 
   get _coord() {
     return coordinatorFor(this._store);
+  }
+
+  _rememberLocalPrivate(opId, patch) {
+    if (!this._store?.isSharedStore || !opId || !patch) return;
+    const cache = this._coord.localPrivateCache;
+    const prev = cache.get(opId) ?? {};
+    cache.delete(opId);
+    cache.set(opId, { ...prev, ...patch });
+    while (cache.size > MAX_JOURNAL_ENTRIES) {
+      const oldest = cache.keys().next().value;
+      cache.delete(oldest);
+    }
+  }
+
+  _hydrateLocalPrivate(entry) {
+    if (!this._store?.isSharedStore || !entry?.operationId) return entry;
+    const cached = this._coord.localPrivateCache.get(entry.operationId);
+    if (!cached) return entry;
+    return {
+      ...entry,
+      ...(entry.before === undefined && cached.before !== undefined ? { before: clone(cached.before) } : {}),
+      ...(entry.after === undefined && cached.after !== undefined ? { after: clone(cached.after) } : {}),
+      ...(entry.result === undefined && cached.result !== undefined ? { result: clone(cached.result) } : {})
+    };
   }
 
   /**
@@ -804,6 +1121,7 @@ export class OperationJournal {
     kind = "operation",
     dependencies = [],
     rollEvidence = null,
+    meta = null,
     writer = null,
     actors = [],
     messages = [],
@@ -828,7 +1146,8 @@ export class OperationJournal {
       const existingByEvent = data.eventIndex?.[evtId] ? data.entries[data.eventIndex[evtId]] : null;
       if (existingByEvent) {
         if (existingByEvent.state === OPERATION_STATES.COMPLETE) {
-          return { status: "deduplicated", entry: existingByEvent, result: existingByEvent.result };
+          const hydrated = this._hydrateLocalPrivate(existingByEvent);
+          return { status: "deduplicated", entry: existingByEvent, result: hydrated.result ?? null };
         }
         const inFlightEvent =
           this._coord.inFlightOps.has(existingByEvent.operationId) ||
@@ -872,7 +1191,8 @@ export class OperationJournal {
               entry: existing
             };
           }
-          return { status: "deduplicated", entry: existing, result: existing.result };
+          const hydrated = this._hydrateLocalPrivate(existing);
+          return { status: "deduplicated", entry: existing, result: hydrated.result ?? null };
         }
         if (
           this._coord.inFlightOps.has(opId) ||
@@ -962,9 +1282,11 @@ export class OperationJournal {
             .map(String)
         )
       ];
+      const initialMeta = meta && typeof meta === "object" ? clone(meta) : {};
       const claimed = existing
         ? {
             ...existing,
+            ...initialMeta,
             revision: existing.revision + 1,
             eventId: evtId,
             claimToken,
@@ -995,6 +1317,7 @@ export class OperationJournal {
             actorUuids,
             messageIds,
             rollEvidence: clone(rollEvidence),
+            ...initialMeta,
             before: null,
             after: null,
             receipts: [],
@@ -1104,12 +1427,18 @@ export class OperationJournal {
     const childContextToken = Object.freeze({ operationId: opId, claimToken: claim.claimToken });
 
     let enteredApplying = false;
+    const entryMeta = { ...(meta && typeof meta === "object" ? clone(meta) : {}) };
+    const setMeta = patch => {
+      if (patch && typeof patch === "object") Object.assign(entryMeta, clone(patch));
+    };
     const runBody = async () => {
       const before = typeof captureBefore === "function" ? clone(await captureBefore()) : claim.entry.before;
+      const hasBefore = before !== null && before !== undefined;
+      if (hasBefore) this._rememberLocalPrivate(opId, { before: clone(before) });
       const applyingRes = await this.transition(opId, OPERATION_STATES.APPLYING, {
         expectedRevision: claim.entry.revision,
         expectedClaimToken: claim.claimToken,
-        patch: { before, workStarted: true },
+        patch: { before, ...(hasBefore ? { hasBefore: true } : {}), workStarted: true },
         writer: actingWriter,
         requireLeadGC: false
       });
@@ -1124,6 +1453,7 @@ export class OperationJournal {
           revision: applyingRes.entry.revision,
           eventId: evtId,
           recordReceipt,
+          setMeta,
           receipts,
           signal: controller?.signal ?? null,
           assertActive: assertLease,
@@ -1135,11 +1465,18 @@ export class OperationJournal {
         });
         workCompleted = true;
         const after = typeof captureAfter === "function" ? clone(await captureAfter(result)) : null;
+        const hasAfter = after !== null && after !== undefined;
+        this._rememberLocalPrivate(opId, {
+          ...(hasAfter ? { after: clone(after) } : {}),
+          result: clone(result ?? null)
+        });
         const completed = await this.transition(opId, OPERATION_STATES.COMPLETE, {
           expectedRevision: applyingRes.entry.revision,
           expectedClaimToken: claim.claimToken,
           patch: {
+            ...entryMeta,
             after,
+            ...(hasAfter ? { hasAfter: true } : {}),
             receipts: clone(receipts),
             workCompleted: true,
             result: clone(result ?? null),
@@ -1150,7 +1487,7 @@ export class OperationJournal {
           requireLeadGC: false
         });
         if (completed.status !== "ok") return completed;
-        return { status: "complete", entry: completed.entry, result: completed.entry.result };
+        return { status: "complete", entry: completed.entry, result: clone(result ?? null) };
       } catch (error) {
         // A Refusal after work already succeeded or completed an earlier step leaves effects that require reconciliation.
         const hasCompletedEffect = workCompleted || receipts.some(r => r?.status === "complete");
@@ -1160,6 +1497,7 @@ export class OperationJournal {
           expectedRevision: applyingRes.entry.revision,
           expectedClaimToken: claim.claimToken,
           patch: {
+            ...entryMeta,
             receipts: clone(receipts),
             workCompleted,
             reason: String(error?.message ?? error)
@@ -1412,7 +1750,27 @@ export class OperationJournal {
                 requireLeadGC: false
               });
         const runReconcileForEntry = async () => {
-          const verdict = await verify(clone(entry));
+          const effectiveEntry = this._hydrateLocalPrivate(entry);
+          if (
+            this._store?.isSharedStore &&
+            ((effectiveEntry.hasBefore && effectiveEntry.before === undefined) ||
+              (effectiveEntry.hasAfter && effectiveEntry.after === undefined))
+          ) {
+            const res = await this.transition(opId, OPERATION_STATES.NEEDS_REVIEW, {
+              expectedRevision: entry.revision,
+              expectedClaimToken: recoveryToken,
+              reason: loc`Saved state is unavailable in the shared journal; GC review is required.`,
+              writer: actingWriter,
+              requireLeadGC: false
+            });
+            outcomes.push({
+              operationId: opId,
+              status: res.status === "ok" ? "needsReview" : res.status,
+              entry: res.entry
+            });
+            return;
+          }
+          const verdict = await verify(clone(effectiveEntry));
           if (!verdict || verdict.status === "needsReview") {
             const res = await this.transition(opId, OPERATION_STATES.NEEDS_REVIEW, {
               expectedRevision: entry.revision,
@@ -1771,7 +2129,23 @@ export class OperationJournal {
       const { activeOrder } = setup;
       const undone = [];
       try {
-        for (const entry of activeOrder) {
+        for (const rawEntry of activeOrder) {
+          const entry = this._hydrateLocalPrivate(rawEntry);
+          if (
+            this._store?.isSharedStore &&
+            ((typeof readCurrentState === "function" &&
+              !force &&
+              entry.hasAfter &&
+              (entry.after === null || entry.after === undefined)) ||
+              (entry.hasBefore && (entry.before === null || entry.before === undefined)))
+          ) {
+            return {
+              status: "needsReview",
+              operationId: entry.operationId,
+              reason: loc`Saved state is unavailable in the shared journal; GC review is required before Undo.`,
+              undone
+            };
+          }
           if (typeof readCurrentState === "function" && !force && entry.after !== null && entry.after !== undefined) {
             const current = await readCurrentState(clone(entry));
             // Account for nested child writes already restored earlier in this same cascade,
@@ -1787,7 +2161,8 @@ export class OperationJournal {
             };
             let expectedAfter = entry.after;
             if (!stableEqual(current, expectedAfter) && undone.length) {
-              for (const restored of undone) {
+              for (const restoredRaw of undone) {
+                const restored = this._hydrateLocalPrivate(restoredRaw);
                 if (
                   sharesResource(entry, restored) &&
                   restored.after !== null &&
@@ -1835,7 +2210,8 @@ export class OperationJournal {
           }
           const stopUndoHeartbeat = this._startLeaseHeartbeat(entry.operationId, undoToken);
           try {
-            await applyRestore(clone(toUndoing.entry), clone(toUndoing.entry.before));
+            const hydratedUndoing = this._hydrateLocalPrivate(toUndoing.entry);
+            await applyRestore(clone(hydratedUndoing), clone(hydratedUndoing.before));
             const finished = await this.transition(entry.operationId, OPERATION_STATES.UNDONE, {
               expectedRevision: toUndoing.entry.revision,
               expectedClaimToken: undoToken,
@@ -1908,6 +2284,35 @@ export function getOperationJournal() {
   return defaultJournal;
 }
 
+/**
+ * Idempotent one-time lead-GC migration for existing worlds:
+ * strips private fields from finished entries, removes finished legacy resolve/defense entries,
+ * re-keys unfinished legacy resolve/defense entries to random IDs marked `needsReview`, and fills
+ * opaque `applicationId` on legacy Burst apply hits when the target receipt can be resolved.
+ */
+export async function migrateOperationJournal(world = globalThis.game) {
+  if (!world?.user?.isGM || !isLeadGC(world)) return { migrated: false };
+  ensureSettingRegistered(world);
+  if (!world?.settings?.get || !world?.settings?.set) return { migrated: false };
+  if (!world.settings.settings?.has?.(`spycraft2.${OPERATION_JOURNAL_SETTING}`)) return { migrated: false };
+  const store = world === globalThis.game ? getOperationJournal()._store : createWorldJournalStore(world);
+  const coord = coordinatorFor(store);
+  const run = async () => {
+    const raw = world.settings.get("spycraft2", OPERATION_JOURNAL_SETTING);
+    if (!raw || typeof raw !== "object" || !raw.entries || typeof raw.entries !== "object") {
+      return { migrated: false };
+    }
+    const { data, changed } = migrateSharedJournalData(raw, world);
+    if (!changed) return { migrated: false };
+    await world.settings.set("spycraft2", OPERATION_JOURNAL_SETTING, data);
+    return { migrated: true, data };
+  };
+  const guarded = () => (typeof store.withLock === "function" ? store.withLock(run) : run());
+  const pending = coord.tail.catch(() => {}).then(guarded);
+  coord.tail = pending.catch(() => {});
+  return pending;
+}
+
 /** Register the world-scoped Operation Journal setting and validated lead-GC write query during `init`. */
 export function registerOperationJournal(world = globalThis.game, config = globalThis.CONFIG) {
   ensureSettingRegistered(world);
@@ -1928,7 +2333,12 @@ export function registerOperationJournal(world = globalThis.game, config = globa
           return { ok: true, data: written };
         } catch (error) {
           if (error instanceof JournalConflictError) {
-            return { ok: false, conflict: true, operationId: error.operationId, entry: clone(error.entry) };
+            return {
+              ok: false,
+              conflict: true,
+              operationId: error.operationId,
+              entry: error.entry ? sanitizeSharedEntry(error.entry) : null
+            };
           }
           throw error;
         }

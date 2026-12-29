@@ -93,7 +93,7 @@ import {
   syncConflictSecrets
 } from "./module/apps/gc/state.mjs";
 import { registerGCClientSecrets } from "./module/apps/gc/client-secrets.mjs";
-import { registerOperationJournal } from "./module/services/operation-journal.mjs";
+import { registerOperationJournal, migrateOperationJournal } from "./module/services/operation-journal.mjs";
 import { registerLazyGCConsoleTab, renderGCConsole } from "./module/apps/gc/console-tab.mjs";
 import {
   placedName,
@@ -726,6 +726,11 @@ Hooks.once("ready", async () => {
       ui.notifications?.error(
         loc`The Field Agent's Handbook could not update this world's data. See the console for details.`
       );
+    }
+    try {
+      await migrateOperationJournal();
+    } catch (error) {
+      console.error(loc`Field Agent's Handbook | Operation journal cleanup failed`, error);
     }
     await Promise.all(
       [setupSampleScenes, setupActorFolders, setupGCTables, setupSoundtrack].map(async setup => {
