@@ -517,38 +517,22 @@ export async function seedAcceptanceFixtures(gcPage, { initializeGcDice = true }
       await combat.startCombat();
       await combat.activate?.();
 
-      // Wait for canvas to finish rendering tacticalScene so collision checks are live.
+      // Wait for canvas to finish rendering tacticalScene and any startup hooks to settle before snapshotting.
       for (let i = 0; i < 40; i++) {
         if (globalThis.canvas?.ready && globalThis.canvas.scene?.id === tacticalScene.id) break;
         await new Promise(r => setTimeout(r, 150));
       }
+      await new Promise(r => setTimeout(r, 300));
 
-      // Snapshot seeded baseline state for every fixture actor, token, and combatant so resets are exact.
-      const snapshotActor = actor => {
-        if (!actor) return null;
-        const weaponAmmo = {};
-        for (const item of actor.items ?? []) {
-          if (item.type === "weapon") {
-            weaponAmmo[item.id] = {
-              shotsLoaded: item.system?.shotsLoaded ?? null,
-              shots: item.system?.shots ?? null
-            };
-          }
-        }
-        return {
-          vitalityMax: actor.system?.vitality?.max ?? null,
-          woundsMax: actor.system?.wounds?.max ?? null,
-          defenseMisc: Number(actor.system?.defense?.misc ?? 0),
-          damageTrack:
-            actor.type === "npc" && actor.system?.damageTrack ? structuredClone(actor.system.damageTrack) : null,
-          actionDiceValue: actor.type === "agent" ? (actor.system?.actionDice?.value ?? null) : null,
-          weaponAmmo,
-          effectIds: [...(actor.effects ?? [])].map(e => e.id),
-          flagsSpycraft2: structuredClone(actor.flags?.spycraft2 ?? {})
-        };
+      // Snapshot complete source data (`toObject()`) for every fixture actor (world and unlinked token actors,
+      // including embedded items and effects), token, combatant, and combat round/turn so resets are exact.
+      const seededBaseline = {
+        actors: {},
+        tokens: {},
+        unlinkedActors: {},
+        combat: { round: combat.round, turn: combat.turn },
+        combatants: {}
       };
-
-      const seededBaseline = { actors: {}, tokens: {}, tokenDocs: {}, combatants: {} };
       for (const a of [
         p1Sample,
         p2Sample,
@@ -559,22 +543,14 @@ export async function seedAcceptanceFixtures(gcPage, { initializeGcDice = true }
         promotedNpc,
         partnerActor
       ]) {
-        if (a) seededBaseline.actors[a.id] = snapshotActor(a);
+        if (a) seededBaseline.actors[a.id] = a.toObject();
       }
       for (const tok of sceneTokens) {
-        seededBaseline.tokenDocs[tok.id] = {
-          hidden: Boolean(tok.hidden),
-          flagsSpycraft2: structuredClone(tok.flags?.spycraft2 ?? {})
-        };
-        if (!tok.actorLink && tok.actor) seededBaseline.tokens[tok.id] = snapshotActor(tok.actor);
+        seededBaseline.tokens[tok.id] = tok.toObject();
+        if (!tok.actorLink && tok.actor) seededBaseline.unlinkedActors[tok.id] = tok.actor.toObject();
       }
       for (const c of combat.combatants ?? []) {
-        seededBaseline.combatants[c.id] = {
-          initiative: c.initiative ?? null,
-          hidden: Boolean(c.hidden),
-          defeated: Boolean(c.defeated),
-          flagsSpycraft2: structuredClone(c.flags?.spycraft2 ?? {})
-        };
+        seededBaseline.combatants[c.id] = c.toObject();
       }
 
       return {

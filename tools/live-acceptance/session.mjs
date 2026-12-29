@@ -161,144 +161,276 @@ export async function clearForcedD20(page) {
 }
 
 /**
- * Restore all fixture actors and scene tokens to healthy, non-incapacitated baseline state
- * so no earlier check (e.g., Blast damage) can leave an actor dead/unconscious for later rows.
+ * Foundry metadata fields excluded when comparing full `toObject()` snapshots after `resetFixtureHealth`.
+ * Only core Foundry bookkeeping fields that Foundry itself updates on every write belong here.
+ */
+export const IGNORED_RESET_FIELDS = Object.freeze(["_stats"]);
+
+/**
+ * Restore all fixture actors (world and unlinked token actors, with embedded items and effects),
+ * tokens, combatants, and combat round/turn to their exact seeded `toObject()` snapshots using
+ * Foundry v14 record-patch operators, then verify complete source equality (failing on any diff).
  */
 export async function resetFixtureHealth(page, fixtures) {
-  await page.evaluate(async fx => {
-    const g = globalThis.game;
-    const { recordReplacementPatch } = await import("/systems/spycraft2/module/rules/record-patch.mjs");
-    const clearStatuses = new Set([
-      "dead",
-      "dying",
-      "unconscious",
-      "stunned",
-      "sprawled",
-      "prone",
-      "blind",
-      "blinded",
-      "deafened",
-      "shaken",
-      "hidden"
-    ]);
-    const baselineActors = fx.seededBaseline?.actors ?? {};
-    const baselineTokens = fx.seededBaseline?.tokens ?? {};
-    const baselineTokenDocs = fx.seededBaseline?.tokenDocs ?? {};
-    const baselineCombatants = fx.seededBaseline?.combatants ?? {};
+  const result = await page.evaluate(
+    async ({ fx, ignoredFields }) => {
+      const g = globalThis.game;
+      const { recordReplacementPatch, replacementEntry } =
+        await import("/systems/spycraft2/module/rules/record-patch.mjs");
+      const ignored = new Set(ignoredFields);
 
-    const restoreActor = async (actor, baseline = null) => {
-      if (!actor) return;
-      const patch = {};
-      const vitMax = baseline?.vitalityMax ?? actor.system?.vitality?.max;
-      const wndMax = baseline?.woundsMax ?? actor.system?.wounds?.max;
-      if (vitMax != null && actor.system?.vitality) patch["system.vitality.value"] = vitMax;
-      if (wndMax != null && actor.system?.wounds) patch["system.wounds.value"] = wndMax;
-      if (actor.type === "npc") {
-        patch["system.defense.misc"] = baseline?.defenseMisc ?? 0;
-        const currentTrack = actor.system?.damageTrack;
-        const seedTrack = baseline?.damageTrack ?? null;
-        if (seedTrack) {
-          Object.assign(patch, recordReplacementPatch("system.damageTrack", seedTrack, currentTrack ?? {}));
-        } else if (currentTrack) {
-          Object.assign(
-            patch,
-            recordReplacementPatch("system.damageTrack", { accumulated: 0, failures: 0, state: "active" }, currentTrack)
-          );
+      const canonicalize = (value, extraIgnored = null) => {
+        if (value === null || typeof value !== "object") return value;
+        if (Array.isArray(value)) return value.map(v => canonicalize(v));
+        const out = {};
+        for (const k of Object.keys(value).sort()) {
+          if (ignored.has(k) || extraIgnored?.has(k)) continue;
+          out[k] = canonicalize(value[k]);
         }
-      } else if (actor.type === "agent" && baseline?.actionDiceValue != null) {
-        patch["system.actionDice.value"] = baseline.actionDiceValue;
-      }
+        return out;
+      };
+      const canonStr = (value, extraIgnored = null) => JSON.stringify(canonicalize(value, extraIgnored));
 
-      if (Object.keys(patch).length) await actor.update(patch);
+      const sortById = list => [...(list ?? [])].sort((a, b) => String(a._id ?? "").localeCompare(String(b._id ?? "")));
 
-      // Restore `flags.spycraft2` in a second pass after `system.*` updates so any hook side-effects
-      // (such as `rollDicePaid`) are also returned to the exact seeded snapshot.
-      if (baseline?.flagsSpycraft2 !== undefined) {
-        const currentFlags = actor.flags?.spycraft2 ?? {};
-        if (JSON.stringify(currentFlags) !== JSON.stringify(baseline.flagsSpycraft2)) {
-          await actor.update(recordReplacementPatch("flags.spycraft2", baseline.flagsSpycraft2, currentFlags));
+      const canonActor = obj => {
+        const clean = canonicalize(obj);
+        if (Array.isArray(clean.items)) clean.items = sortById(clean.items);
+        if (Array.isArray(clean.effects)) clean.effects = sortById(clean.effects);
+        return JSON.stringify(clean);
+      };
+
+      const patchField = (key, targetVal, curVal) => {
+        if (key === "ownership") {
+          return Object.fromEntries([replacementEntry("ownership", structuredClone(targetVal))]);
         }
-      }
+        return recordReplacementPatch(key, targetVal, curVal);
+      };
 
-      // Remove effects added after seeding (including critical-injury ActiveEffects).
-      const seededEffectSet = baseline?.effectIds ? new Set(baseline.effectIds) : null;
-      const toDeleteEffects = [...(actor.effects ?? [])]
-        .filter(e =>
-          seededEffectSet ? !seededEffectSet.has(e.id) : [...(e.statuses ?? [])].some(s => clearStatuses.has(s))
-        )
-        .map(e => e.id);
-      if (toDeleteEffects.length) await actor.deleteEmbeddedDocuments("ActiveEffect", toDeleteEffects);
+      const findFirstDiff = (cur, target, path = "") => {
+        const a = canonicalize(cur);
+        const b = canonicalize(target);
+        if (JSON.stringify(a) === JSON.stringify(b)) return null;
+        if (Array.isArray(a) && Array.isArray(b)) {
+          if (a.length !== b.length) return `${path}.length: ${a.length} != ${b.length}`;
+          for (let i = 0; i < a.length; i++) {
+            const sub = findFirstDiff(a[i], b[i], `${path}[${i}]`);
+            if (sub) return sub;
+          }
+          return `${path}: array differs`;
+        }
+        if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) || Array.isArray(b)) {
+          return `${path || "<root>"}: ${JSON.stringify(a)?.slice(0, 120)} != ${JSON.stringify(b)?.slice(0, 120)}`;
+        }
+        const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+        for (const k of [...keys].sort()) {
+          const sub = findFirstDiff(a[k], b[k], path ? `${path}.${k}` : k);
+          if (sub) return sub;
+        }
+        return `${path}: differs`;
+      };
 
-      // Restore weapon ammunition to seeded baseline.
-      if (baseline?.weaponAmmo) {
-        const ammoUpdates = [];
-        for (const [itemId, ammo] of Object.entries(baseline.weaponAmmo)) {
-          const item = actor.items?.get?.(itemId);
-          if (!item || ammo?.shotsLoaded == null) continue;
-          if (item.system?.shotsLoaded !== ammo.shotsLoaded) {
-            ammoUpdates.push({ _id: itemId, "system.shotsLoaded": ammo.shotsLoaded });
+      const restoreEmbeddedCollection = async (doc, docName, propName, targetList = []) => {
+        const currentDocs = [...(doc[propName] ?? [])];
+        const targetById = new Map(targetList.map(entry => [entry._id, entry]));
+        const currentById = new Map(currentDocs.map(d => [d.id, d]));
+
+        const toDelete = currentDocs.filter(d => !targetById.has(d.id)).map(d => d.id);
+        if (toDelete.length) await doc.deleteEmbeddedDocuments(docName, toDelete);
+
+        const toCreate = targetList.filter(entry => !currentById.has(entry._id)).map(entry => structuredClone(entry));
+        if (toCreate.length) await doc.createEmbeddedDocuments(docName, toCreate, { keepId: true });
+
+        const toUpdate = [];
+        for (const target of targetList) {
+          const cur = doc[propName]?.get?.(target._id);
+          if (!cur) continue;
+          const curObj = cur.toObject();
+          if (canonStr(curObj) === canonStr(target)) continue;
+          const patch = { _id: target._id };
+          const allKeys = new Set([...Object.keys(target), ...Object.keys(curObj)]);
+          for (const key of allKeys) {
+            if (key === "_id" || ignored.has(key)) continue;
+            if (canonStr(curObj[key]) !== canonStr(target[key])) {
+              Object.assign(patch, patchField(key, target[key], curObj[key]));
+            }
+          }
+          if (Object.keys(patch).length > 1) toUpdate.push(patch);
+        }
+        if (toUpdate.length) await doc.updateEmbeddedDocuments(docName, toUpdate);
+      };
+
+      const waitForResourceLockClear = async actor => {
+        for (let i = 0; i < 40; i++) {
+          if (!actor?.items?.get?.("sc2ResourceLock1")) return;
+          await new Promise(r => setTimeout(r, 50));
+        }
+      };
+
+      const restoreActor = async (actor, targetObj) => {
+        if (!actor || !targetObj) return;
+        await waitForResourceLockClear(actor);
+        if (canonActor(actor.toObject()) === canonActor(targetObj)) return;
+
+        await restoreEmbeddedCollection(actor, "Item", "items", targetObj.items ?? []);
+        await restoreEmbeddedCollection(actor, "ActiveEffect", "effects", targetObj.effects ?? []);
+
+        const curObj = actor.toObject();
+        const nonFlagPatch = {};
+        for (const key of Object.keys(targetObj)) {
+          if (key === "_id" || key === "items" || key === "effects" || key === "flags" || ignored.has(key)) continue;
+          if (canonStr(curObj[key]) !== canonStr(targetObj[key])) {
+            Object.assign(nonFlagPatch, patchField(key, targetObj[key], curObj[key]));
           }
         }
-        if (ammoUpdates.length) await actor.updateEmbeddedDocuments("Item", ammoUpdates);
+        if (Object.keys(nonFlagPatch).length) await actor.update(nonFlagPatch);
+
+        // Restore `flags` in a second pass after `system.*` updates so hook side-effects (e.g. `rollDicePaid`)
+        // are also returned to the exact seeded source.
+        const afterObj = actor.toObject();
+        if (canonStr(afterObj.flags) !== canonStr(targetObj.flags)) {
+          await actor.update(recordReplacementPatch("flags", targetObj.flags, afterObj.flags));
+        }
+      };
+
+      const base = fx.seededBaseline ?? {};
+      for (const [id, targetObj] of Object.entries(base.actors ?? {})) {
+        await restoreActor(g.actors.get(id), targetObj);
       }
-    };
 
-    const actorIds = [fx.p1SampleId, fx.p2SampleId, fx.layoutStressAgentId, ...Object.values(fx.npcs ?? {})].filter(
-      Boolean
-    );
-    for (const id of actorIds) await restoreActor(g.actors.get(id), baselineActors[id] ?? null);
-
-    const scene = g.scenes.get(fx.scenes?.tactical);
-    const tokenDocUpdates = [];
-    for (const tok of scene?.tokens ?? []) {
-      const tokBase = baselineTokenDocs[tok.id];
-      if (tokBase) {
-        const tokPatch = {
-          _id: tok.id,
-          hidden: tokBase.hidden,
-          ...recordReplacementPatch("flags.spycraft2", tokBase.flagsSpycraft2, tok.flags?.spycraft2 ?? {})
-        };
-        tokenDocUpdates.push(tokPatch);
+      const scene = g.scenes.get(fx.scenes?.tactical);
+      const tokSkip = new Set(["delta"]);
+      for (const [tokId, targetActorObj] of Object.entries(base.unlinkedActors ?? {})) {
+        const tok = scene?.tokens.get(tokId);
+        if (tok && !tok.actorLink && tok.actor) await restoreActor(tok.actor, targetActorObj);
       }
-      if (!tok.actorLink && tok.actor) await restoreActor(tok.actor, baselineTokens[tok.id] ?? null);
-    }
-    if (tokenDocUpdates.length) await scene.updateEmbeddedDocuments("Token", tokenDocUpdates);
 
-    // Restore every combatant's initiative, hidden, defeated first, then restore full `flags.spycraft2`
-    // in a second pass so any fluid-initiative hook side-effects from the initiative restore are also cleared.
-    const combat = g.combats.get(fx.combatId);
-    if (combat) {
-      const coreUpdates = [];
-      for (const c of combat.combatants ?? []) {
-        const cBase = baselineCombatants[c.id];
-        if (!cBase) continue;
-        if (
-          (c.initiative ?? null) !== cBase.initiative ||
-          Boolean(c.hidden) !== cBase.hidden ||
-          Boolean(c.defeated) !== cBase.defeated
-        ) {
-          coreUpdates.push({
-            _id: c.id,
-            initiative: cBase.initiative,
-            hidden: cBase.hidden,
-            defeated: cBase.defeated
-          });
+      const tokenUpdates = [];
+      for (const [tokId, targetTokObj] of Object.entries(base.tokens ?? {})) {
+        const tok = scene?.tokens.get(tokId);
+        if (!tok) continue;
+        const curObj = tok.toObject();
+        if (canonStr(curObj, tokSkip) === canonStr(targetTokObj, tokSkip)) continue;
+        const patch = { _id: tokId };
+        for (const key of Object.keys(targetTokObj)) {
+          if (key === "_id" || key === "delta" || ignored.has(key)) continue;
+          if (canonStr(curObj[key]) !== canonStr(targetTokObj[key])) {
+            Object.assign(patch, recordReplacementPatch(key, targetTokObj[key], curObj[key]));
+          }
+        }
+        if (Object.keys(patch).length > 1) tokenUpdates.push(patch);
+      }
+      if (tokenUpdates.length) {
+        await scene.updateEmbeddedDocuments("Token", tokenUpdates, { animate: false, teleport: true });
+      }
+
+      const combat = g.combats.get(fx.combatId);
+      if (combat) {
+        if (base.combat && (combat.round !== base.combat.round || combat.turn !== base.combat.turn)) {
+          await combat.update({ round: base.combat.round, turn: base.combat.turn });
+          // Let async updateCombat hooks (fluid initiative / resource locks) settle before restoring flags.
+          await new Promise(r => setTimeout(r, 300));
+        }
+        // Pass 1: non-flag combatant fields (`initiative`, `hidden`, `defeated`, etc.)
+        const coreUpdates = [];
+        for (const [cId, targetObj] of Object.entries(base.combatants ?? {})) {
+          const c = combat.combatants.get(cId);
+          if (!c) continue;
+          const curObj = c.toObject();
+          const patch = { _id: cId };
+          for (const key of Object.keys(targetObj)) {
+            if (key === "_id" || key === "flags" || ignored.has(key)) continue;
+            if (canonStr(curObj[key]) !== canonStr(targetObj[key])) {
+              Object.assign(patch, patchField(key, targetObj[key], curObj[key]));
+            }
+          }
+          if (Object.keys(patch).length > 1) coreUpdates.push(patch);
+        }
+        if (coreUpdates.length) {
+          await combat.updateEmbeddedDocuments("Combatant", coreUpdates);
+          await new Promise(r => setTimeout(r, 200));
+        }
+
+        // Pass 2: restore combatant `flags` in a bounded settle loop so async `updateCombat` fluid-initiative hooks
+        // that finish across all combatants are also cleanly restored to the seeded snapshot.
+        for (let pass = 0; pass < 6; pass++) {
+          for (const id of Object.keys(base.actors ?? {})) await waitForResourceLockClear(g.actors.get(id));
+          for (const tokId of Object.keys(base.unlinkedActors ?? {})) {
+            await waitForResourceLockClear(scene?.tokens.get(tokId)?.actor);
+          }
+          const flagUpdates = [];
+          for (const [cId, targetObj] of Object.entries(base.combatants ?? {})) {
+            const c = combat.combatants.get(cId);
+            if (!c) continue;
+            const curObj = c.toObject();
+            if (canonStr(curObj.flags) !== canonStr(targetObj.flags)) {
+              flagUpdates.push({ _id: cId, ...recordReplacementPatch("flags", targetObj.flags, curObj.flags) });
+            }
+          }
+          if (!flagUpdates.length) break;
+          await combat.updateEmbeddedDocuments("Combatant", flagUpdates);
+          await new Promise(r => setTimeout(r, 250));
         }
       }
-      if (coreUpdates.length) await combat.updateEmbeddedDocuments("Combatant", coreUpdates);
 
-      const flagUpdates = [];
-      for (const c of combat.combatants ?? []) {
-        const cBase = baselineCombatants[c.id];
-        if (!cBase) continue;
-        const flagPatch = recordReplacementPatch("flags.spycraft2", cBase.flagsSpycraft2, c.flags?.spycraft2 ?? {});
-        if (Object.keys(flagPatch).length) {
-          flagUpdates.push({ _id: c.id, ...flagPatch });
+      // Full post-reset verification against the seeded `toObject()` snapshots.
+      const diffs = [];
+      for (const [id, targetObj] of Object.entries(base.actors ?? {})) {
+        const actor = g.actors.get(id);
+        await waitForResourceLockClear(actor);
+        if (!actor) diffs.push(`actor[${id}] missing after reset`);
+        else if (canonActor(actor.toObject()) !== canonActor(targetObj)) {
+          const detail = findFirstDiff(
+            {
+              ...actor.toObject(),
+              items: sortById(actor.toObject().items),
+              effects: sortById(actor.toObject().effects)
+            },
+            { ...targetObj, items: sortById(targetObj.items), effects: sortById(targetObj.effects) }
+          );
+          diffs.push(`actor[${id}] (${actor.name}) differs at ${detail}`);
         }
       }
-      if (flagUpdates.length) await combat.updateEmbeddedDocuments("Combatant", flagUpdates);
-    }
-  }, fixtures);
+      for (const [tokId, targetActorObj] of Object.entries(base.unlinkedActors ?? {})) {
+        const tok = scene?.tokens.get(tokId);
+        await waitForResourceLockClear(tok?.actor);
+        if (!tok?.actor) diffs.push(`unlinkedActor[${tokId}] missing after reset`);
+        else if (canonActor(tok.actor.toObject()) !== canonActor(targetActorObj)) {
+          const detail = findFirstDiff(tok.actor.toObject(), targetActorObj);
+          diffs.push(`unlinkedActor[${tokId}] (${tok.name}) differs at ${detail}`);
+        }
+      }
+      for (const [tokId, targetTokObj] of Object.entries(base.tokens ?? {})) {
+        const tok = scene?.tokens.get(tokId);
+        if (!tok) diffs.push(`token[${tokId}] missing after reset`);
+        else if (canonStr(tok.toObject(), tokSkip) !== canonStr(targetTokObj, tokSkip)) {
+          const detail = findFirstDiff(canonicalize(tok.toObject(), tokSkip), canonicalize(targetTokObj, tokSkip));
+          diffs.push(`token[${tokId}] (${tok.name}) differs at ${detail}`);
+        }
+      }
+      if (combat && base.combat) {
+        if (combat.round !== base.combat.round || combat.turn !== base.combat.turn) {
+          diffs.push(
+            `combat round/turn (${combat.round}/${combat.turn}) != seeded (${base.combat.round}/${base.combat.turn})`
+          );
+        }
+        for (const [cId, targetObj] of Object.entries(base.combatants ?? {})) {
+          const c = combat.combatants.get(cId);
+          if (!c) diffs.push(`combatant[${cId}] missing after reset`);
+          else if (canonStr(c.toObject()) !== canonStr(targetObj)) {
+            const detail = findFirstDiff(c.toObject(), targetObj);
+            diffs.push(`combatant[${cId}] (${c.name}) differs at ${detail}`);
+          }
+        }
+      }
+      return { ok: diffs.length === 0, diffs };
+    },
+    { fx: fixtures, ignoredFields: IGNORED_RESET_FIELDS }
+  );
+
+  if (!result.ok) {
+    throw new Error(`resetFixtureHealth verification failed:\n- ${result.diffs.join("\n- ")}`);
+  }
 }
 
 /**

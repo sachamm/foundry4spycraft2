@@ -88,6 +88,15 @@ async function main() {
   let activeCleanup = null;
   let browser = null;
   let cleanupPromise = null;
+  let aborted = false;
+
+  const registerActiveCleanup = fn => {
+    if (aborted) {
+      Promise.resolve(fn?.()).catch(() => {});
+      return;
+    }
+    activeCleanup = fn;
+  };
 
   const cleanupAll = () => {
     if (cleanupPromise) return cleanupPromise;
@@ -109,6 +118,7 @@ async function main() {
   };
 
   const onSignal = sig => {
+    aborted = true;
     console.error(`\nReceived ${sig}; stopping Foundry server, closing browser, and deleting isolated data dir...`);
     cleanupAll()
       .then(() => {
@@ -146,26 +156,24 @@ async function main() {
       browser = await launchAcceptBrowser({ headed: opts.headed });
 
       // Step 1: Run minimal synthetic core-only Foundry control world.
+      if (aborted) throw new Error("Aborted by signal before core-only control server start.");
       console.log("Running core-only Foundry control world to capture replication baseline...");
       const coreControlBaseline = await runCoreOnlyControlWorld({
         browser,
         dataDir: opts.dataDir,
         foundryAppPath: opts.foundryApp,
         report,
-        onRegisterCleanup: fn => {
-          activeCleanup = fn;
-        }
+        onRegisterCleanup: registerActiveCleanup
       });
 
       // Step 2: Start disposable Spycraft 2.0 Foundry v14 server in the isolated dataDir.
+      if (aborted) throw new Error("Aborted by signal before disposable Foundry server start.");
       console.log(`Starting disposable Foundry v14 server in ${opts.dataDir}...`);
       foundry = await startDisposableFoundry({
         repoRoot: REPO_ROOT,
         dataDir: opts.dataDir,
         foundryAppPath: opts.foundryApp,
-        onRegisterCleanup: fn => {
-          activeCleanup = fn;
-        }
+        onRegisterCleanup: registerActiveCleanup
       });
       report.meta.foundryVersion = foundry.foundryVersion;
       report.meta.builtCommit = foundry.builtCommit;
@@ -186,14 +194,18 @@ async function main() {
       });
 
       const fixtures = await seedAcceptanceFixtures(gcClient.page, { initializeGcDice: true });
-      report.fixtures = fixtures;
+      const { seededBaseline: _omittedBaseline, ...publicFixtures } = fixtures;
+      report.fixtures = publicFixtures;
       console.log(
         `Fixtures verified: ${fixtures.sampleAgentCount} sample agents, ${fixtures.tokenCount} tokens, ${fixtures.combatantCount} combatants.`
       );
 
-      // Step 4: Prove resetFixtureHealth restores every kind of dirtied state to the exact seeded snapshot.
-      await gcClient.page.evaluate(async fx => {
+      // Step 4: Prove resetFixtureHealth restores every kind of dirtied state (including real system weapon
+      // fire + reload, deleted/added items & effects, damageTrack.ignored, token & combatant flags, and combat turn)
+      // to the exact seeded `toObject()` snapshot.
+      const smokeProof = await gcClient.page.evaluate(async fx => {
         const g = globalThis.game;
+        const ammoMod = await import("/systems/spycraft2/module/apps/ammunition-use.mjs");
         const scene = g.scenes.get(fx.scenes.tactical);
         const combat = g.combats.get(fx.combatId);
         const p1 = g.actors.get(fx.p1SampleId);
@@ -202,6 +214,23 @@ async function main() {
         const combatant = [...combat.combatants][0];
         if (!p1 || !special || !unlinkedTok?.actor || !combatant) {
           throw new Error("Missing fixture documents for resetFixtureHealth smoke proof.");
+        }
+
+        // Fire and reload a sample agent's tracked weapon through the system's own functions
+        const trackedWeapon = p1.items.find(i => i.type === "weapon" && ammoMod.weaponAmmunition(i));
+        if (!trackedWeapon) {
+          throw new Error(`Sample agent "${p1.name}" has no tracked-ammunition weapon for smoke fire/reload proof.`);
+        }
+        const beforeMsgs = new Set([...g.messages.keys()]);
+        const spent = await ammoMod.spendWeaponShots(trackedWeapon, 2);
+        const reloaded = await ammoMod.reloadWeapon(trackedWeapon);
+        if (!spent || !reloaded) {
+          throw new Error(
+            `Smoke fire/reload failed on "${trackedWeapon.name}" (spent=${Boolean(spent)}, reloaded=${Boolean(reloaded)}).`
+          );
+        }
+        for (const m of [...g.messages.values()]) {
+          if (!beforeMsgs.has(m.id)) await m.delete();
         }
 
         // Dirty NPC vitality/wounds/defense/flags + unlinked NPC damageTrack (including `ignored`)
@@ -220,22 +249,21 @@ async function main() {
         });
         await unlinkedTok.update({ hidden: true, "flags.spycraft2.smokeDirtyToken": true });
 
-        // Dirty Agent action dice, weapon ammo, ActiveEffect, and critical injury records
-        const p1Weapon = p1.items.find(i => i.type === "weapon" && i.system?.shotsLoaded != null);
+        // Dirty Agent action dice, critical injury records, embedded Effect, and embedded Item (delete + add)
         await p1.update({
           "system.actionDice.value": 0,
           "flags.spycraft2.smokeDirtyAgent": true,
           "flags.spycraft2.criticalInjuryRolls": { smokeInj1: { id: "smokeInj1", state: "rolled" } }
         });
-        if (p1Weapon) {
-          await p1Weapon.update({ "system.shotsLoaded": 0 });
-        }
         await p1.createEmbeddedDocuments("ActiveEffect", [{ name: "Smoke Dirty Effect", statuses: ["shaken"] }]);
         await special.createEmbeddedDocuments("ActiveEffect", [
           { name: "Smoke Dirty Critical Injury", flags: { spycraft2: { criticalInjury: true } } }
         ]);
+        const tempWeapon = special.items.find(i => i.type === "weapon");
+        if (tempWeapon) await special.deleteEmbeddedDocuments("Item", [tempWeapon.id]);
 
-        // Dirty combatant initiative, hidden, defeated, and real system flags (`actions`, `movement`, `readied`)
+        // Dirty combat round/turn and combatant initiative, hidden, defeated, and real system flags
+        await combat.update({ round: 3, turn: 2 });
         await combatant.update({
           initiative: 99,
           hidden: true,
@@ -244,118 +272,39 @@ async function main() {
           "flags.spycraft2.movement": { used: 25 },
           "flags.spycraft2.readied": { active: true }
         });
-      }, fixtures);
 
-      await resetFixtureHealth(gcClient.page, fixtures);
-
-      const resetDiffs = await gcClient.page.evaluate(fx => {
-        const g = globalThis.game;
-        const diffs = [];
-        const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-        const checkActor = (label, actor, base) => {
-          if (!actor || !base) return;
-          if (base.vitalityMax != null && actor.system?.vitality?.value !== base.vitalityMax) {
-            diffs.push(`${label}.vitality=${actor.system?.vitality?.value} != ${base.vitalityMax}`);
-          }
-          if (base.woundsMax != null && actor.system?.wounds?.value !== base.woundsMax) {
-            diffs.push(`${label}.wounds=${actor.system?.wounds?.value} != ${base.woundsMax}`);
-          }
-          if (actor.type === "npc" && Number(actor.system?.defense?.misc ?? 0) !== base.defenseMisc) {
-            diffs.push(`${label}.defense.misc=${actor.system?.defense?.misc} != ${base.defenseMisc}`);
-          }
-          if (actor.type === "npc" && base.damageTrack && !eq(actor.system?.damageTrack, base.damageTrack)) {
-            diffs.push(
-              `${label}.damageTrack=${JSON.stringify(actor.system?.damageTrack)} != ${JSON.stringify(base.damageTrack)}`
-            );
-          }
-          if (
-            actor.type === "agent" &&
-            base.actionDiceValue != null &&
-            actor.system?.actionDice?.value !== base.actionDiceValue
-          ) {
-            diffs.push(`${label}.actionDice=${actor.system?.actionDice?.value} != ${base.actionDiceValue}`);
-          }
-          if (!eq(actor.flags?.spycraft2 ?? {}, base.flagsSpycraft2 ?? {})) {
-            diffs.push(
-              `${label}.flags.spycraft2=${JSON.stringify(actor.flags?.spycraft2)} != ${JSON.stringify(base.flagsSpycraft2)}`
-            );
-          }
-          const curEffects = [...(actor.effects ?? [])].map(e => e.id).sort();
-          const baseEffects = [...(base.effectIds ?? [])].sort();
-          if (!eq(curEffects, baseEffects)) {
-            diffs.push(`${label}.effects=${JSON.stringify(curEffects)} != ${JSON.stringify(baseEffects)}`);
-          }
-          for (const [itemId, ammo] of Object.entries(base.weaponAmmo ?? {})) {
-            const item = actor.items?.get?.(itemId);
-            if (item && ammo?.shotsLoaded != null && item.system?.shotsLoaded !== ammo.shotsLoaded) {
-              diffs.push(`${label}.weapon[${itemId}].shotsLoaded=${item.system?.shotsLoaded} != ${ammo.shotsLoaded}`);
-            }
-          }
+        return {
+          weaponName: trackedWeapon.name,
+          afterFireLoaded: spent.shotsLoaded,
+          afterReloadLoaded: reloaded.shotsLoaded,
+          afterReloadSpare: reloaded.shotsSpare
         };
-
-        for (const [id, base] of Object.entries(fx.seededBaseline?.actors ?? {})) {
-          checkActor(`actor[${id}]`, g.actors.get(id), base);
-        }
-        const scene = g.scenes.get(fx.scenes.tactical);
-        for (const [tokId, base] of Object.entries(fx.seededBaseline?.tokens ?? {})) {
-          const tok = scene?.tokens.get(tokId);
-          checkActor(`tokenActor[${tokId}]`, tok?.actor, base);
-        }
-        for (const [tokId, base] of Object.entries(fx.seededBaseline?.tokenDocs ?? {})) {
-          const tok = scene?.tokens.get(tokId);
-          if (!tok) continue;
-          if (Boolean(tok.hidden) !== base.hidden) diffs.push(`token[${tokId}].hidden=${tok.hidden} != ${base.hidden}`);
-          if (!eq(tok.flags?.spycraft2 ?? {}, base.flagsSpycraft2 ?? {})) {
-            diffs.push(
-              `token[${tokId}].flags.spycraft2=${JSON.stringify(tok.flags?.spycraft2)} != ${JSON.stringify(base.flagsSpycraft2)}`
-            );
-          }
-        }
-        const combat = g.combats.get(fx.combatId);
-        for (const [cId, base] of Object.entries(fx.seededBaseline?.combatants ?? {})) {
-          const c = combat?.combatants.get(cId);
-          if (!c) continue;
-          if ((c.initiative ?? null) !== base.initiative) {
-            diffs.push(`combatant[${cId}].initiative=${c.initiative} != ${base.initiative}`);
-          }
-          if (Boolean(c.hidden) !== base.hidden) diffs.push(`combatant[${cId}].hidden=${c.hidden} != ${base.hidden}`);
-          if (Boolean(c.defeated) !== base.defeated) {
-            diffs.push(`combatant[${cId}].defeated=${c.defeated} != ${base.defeated}`);
-          }
-          if (!eq(c.flags?.spycraft2 ?? {}, base.flagsSpycraft2 ?? {})) {
-            diffs.push(
-              `combatant[${cId}].flags.spycraft2=${JSON.stringify(c.flags?.spycraft2)} != ${JSON.stringify(base.flagsSpycraft2)}`
-            );
-          }
-        }
-        return diffs;
       }, fixtures);
+
+      const tReset = Date.now();
+      await resetFixtureHealth(gcClient.page, fixtures);
+      const resetMs = Date.now() - tReset;
 
       const smokeOk = Boolean(
         coreControlBaseline?.ready &&
         fixtures.sampleAgentCount === 16 &&
         fixtures.tokenCount >= 12 &&
-        fixtures.combatantCount >= 12 &&
-        resetDiffs.length === 0
+        fixtures.combatantCount >= 12
       );
       addCheck(report, {
         gate: "harness",
         id: "harness-smoke",
         title: "Harness startup, core-only control world, fixture seeding, verification, and full reset proof",
         status: smokeOk ? "pass" : "fail",
-        reason: smokeOk
-          ? ""
-          : resetDiffs.length
-            ? `resetFixtureHealth left differences from seeded snapshot: ${resetDiffs.join("; ")}`
-            : "Harness smoke preconditions were not met.",
+        reason: smokeOk ? "" : "Harness smoke preconditions were not met.",
         evidence: {
           coreControlReady: Boolean(coreControlBaseline?.ready),
           coreVersion: coreControlBaseline?.coreVersion ?? null,
           sampleAgentCount: fixtures.sampleAgentCount,
           tokenCount: fixtures.tokenCount,
           combatantCount: fixtures.combatantCount,
-          resetDiffCount: resetDiffs.length,
-          resetDiffs
+          resetMs,
+          smokeProof
         },
         durationMs: Date.now() - t0
       });
