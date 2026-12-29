@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
   OPERATION_STATES,
+  OPERATION_JOURNAL_SETTING,
   OPERATION_JOURNAL_WRITE_QUERY,
   OperationJournal,
   createMemoryJournalStore,
@@ -12,6 +13,8 @@ import {
   isLeadGC,
   registerOperationJournal
 } from "../module/services/operation-journal.mjs";
+import { initializeGCDice, recoverGCBookkeeping } from "../module/services/gc-dice.mjs";
+import { JOURNAL_RESOURCE_LOCK_ID } from "../module/services/transactions.mjs";
 import { Refusal } from "../module/error-notices.mjs";
 
 function seedStore(entriesList) {
@@ -2319,4 +2322,527 @@ test("non-lead GM write refuses when query is unregistered and relays cleanly wh
   } finally {
     globalThis.CONFIG = prevConfig;
   }
+});
+
+function createNativeJournalServer({
+  actors = [
+    { id: "actor-a", name: "Alpha", createdTime: 1 },
+    { id: "actor-b", name: "Bravo", createdTime: 2 }
+  ],
+  gcActionDice = {},
+  usagePeriods = { session: "s1" },
+  onBeforeRefreshSetting = null
+} = {}) {
+  const actorRecords = new Map();
+  for (const spec of actors) {
+    actorRecords.set(spec.id, {
+      _id: spec.id,
+      name: spec.name,
+      isToken: !!spec.isToken,
+      _stats: { createdTime: spec.createdTime },
+      items: []
+    });
+  }
+  const settingRecords = new Map([
+    [
+      "spycraft2.usagePeriods",
+      { _id: "set-usagePeriods", key: "spycraft2.usagePeriods", value: structuredClone(usagePeriods) }
+    ],
+    ["spycraft2.usagePeriodReview", { _id: "set-usagePeriodReview", key: "spycraft2.usagePeriodReview", value: {} }],
+    [
+      "spycraft2.gcActionDice",
+      { _id: "set-gcActionDice", key: "spycraft2.gcActionDice", value: structuredClone(gcActionDice) }
+    ],
+    [
+      `spycraft2.${OPERATION_JOURNAL_SETTING}`,
+      {
+        _id: `set-${OPERATION_JOURNAL_SETTING}`,
+        key: `spycraft2.${OPERATION_JOURNAL_SETTING}`,
+        value: { version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} }
+      }
+    ]
+  ]);
+
+  class ItemsMap extends Map {
+    [Symbol.iterator]() {
+      return this.values();
+    }
+  }
+  class CollectionMap extends Map {
+    [Symbol.iterator]() {
+      return this.values();
+    }
+  }
+
+  class ServerActor {
+    constructor(record) {
+      this.id = record._id;
+      this.uuid = `Actor.${record._id}`;
+      this.name = record.name;
+      this.documentName = "Actor";
+      this.isOwner = true;
+      this.isToken = !!record.isToken;
+      this._stats = { ...record._stats };
+      this.items = new ItemsMap((record.items ?? []).map(i => [i._id, { ...structuredClone(i), id: i._id }]));
+    }
+    toObject() {
+      return {
+        _id: this.id,
+        name: this.name,
+        isToken: this.isToken,
+        _stats: { ...this._stats },
+        items: [...this.items.values()].map(i => structuredClone(i))
+      };
+    }
+    updateSource(data) {
+      if (Array.isArray(data.items)) {
+        this.items = new ItemsMap(data.items.map(i => [i._id, { ...structuredClone(i), id: i._id }]));
+      }
+    }
+    async createEmbeddedDocuments(_type, list) {
+      const rec = actorRecords.get(this.id);
+      if (!rec) throw new Error(`Actor ${this.id} does not exist`);
+      const created = [];
+      for (const raw of list) {
+        if (rec.items.some(i => i._id === raw._id)) {
+          throw new Error(`The _id [${raw._id}] already exists in items`);
+        }
+        const doc = { ...structuredClone(raw), id: raw._id };
+        rec.items.push(doc);
+        this.items.set(doc._id, structuredClone(doc));
+        created.push(structuredClone(doc));
+      }
+      return created;
+    }
+    async deleteEmbeddedDocuments(_type, ids) {
+      const rec = actorRecords.get(this.id);
+      if (!rec) return [];
+      rec.items = rec.items.filter(i => !ids.includes(i._id));
+      for (const id of ids) this.items.delete(id);
+      return ids;
+    }
+    static database = {
+      get: async (_cls, { query }) => {
+        const rec = actorRecords.get(query._id);
+        return rec ? [new ServerActor(structuredClone(rec))] : [];
+      }
+    };
+  }
+
+  const makeClientWorld = ({ userId = "gm-1", staleGcActionDice = null } = {}) => {
+    const cache = new Map();
+    class ServerSetting {
+      constructor(key, value = {}, id = null) {
+        this.key = key;
+        this.value = structuredClone(value);
+        this.id = id;
+      }
+      toObject() {
+        return { _id: this.id, key: this.key, value: structuredClone(this.value) };
+      }
+      updateSource(data) {
+        this.id = data._id;
+        this.key = data.key;
+        this.value = structuredClone(data.value);
+      }
+      static database = {
+        get: async (_cls, { query }) => {
+          if (onBeforeRefreshSetting) await onBeforeRefreshSetting(query.key, world);
+          const row = settingRecords.get(query.key);
+          return row ? [new ServerSetting(query.key, row.value, row._id)] : [];
+        }
+      };
+    }
+
+    for (const [key, row] of settingRecords.entries()) {
+      const val = key === "spycraft2.gcActionDice" && staleGcActionDice !== null ? staleGcActionDice : row.value;
+      cache.set(key, new ServerSetting(key, val, row._id));
+    }
+
+    const actorsCol = new CollectionMap();
+    for (const rec of actorRecords.values()) {
+      actorsCol.set(rec._id, new ServerActor(structuredClone(rec)));
+    }
+
+    const user = { id: userId, isGM: true, active: true };
+    const world = {
+      ready: true,
+      user,
+      users: Object.assign([user], { activeGM: user, get: id => (id === userId ? user : null) }),
+      actors: actorsCol,
+      spycraft2: { resourceLocks: { native: true } },
+      settings: {
+        settings: new Map([
+          ["spycraft2.usagePeriods", {}],
+          ["spycraft2.usagePeriodReview", {}],
+          ["spycraft2.gcActionDice", {}],
+          [`spycraft2.${OPERATION_JOURNAL_SETTING}`, {}]
+        ]),
+        get: (ns, key, opts = {}) => {
+          const full = `${ns}.${key}`;
+          if (!cache.has(full)) cache.set(full, new ServerSetting(full));
+          const doc = cache.get(full);
+          return opts.document ? doc : doc.value;
+        },
+        set: async (ns, key, value) => {
+          const full = `${ns}.${key}`;
+          const row = { _id: `set-${key}`, key: full, value: structuredClone(value) };
+          settingRecords.set(full, row);
+          if (!cache.has(full)) cache.set(full, new ServerSetting(full));
+          cache.get(full).updateSource(row);
+          return structuredClone(value);
+        },
+        storage: {
+          get: () => ({
+            documentClass: ServerSetting,
+            set: (_id, doc) => cache.set(doc.key, doc),
+            delete: id => {
+              for (const [k, d] of cache) if (d.id === id) cache.delete(k);
+            }
+          })
+        }
+      }
+    };
+    return world;
+  };
+
+  return {
+    actorRecords,
+    settingRecords,
+    makeClientWorld,
+    deleteActor(id, ...worlds) {
+      actorRecords.delete(id);
+      for (const w of worlds) w.actors.delete(id);
+    }
+  };
+}
+
+async function withFoundryGlobals(world, fn) {
+  const prevGame = globalThis.game;
+  const prevFoundry = globalThis.foundry;
+  const prevUi = globalThis.ui;
+  let seq = 0;
+  globalThis.game = world;
+  globalThis.foundry = {
+    ...(prevFoundry ?? {}),
+    utils: { ...(prevFoundry?.utils ?? {}), randomID: () => `id${++seq}${Math.random().toString(36).slice(2, 8)}` }
+  };
+  globalThis.ui = { notifications: { warn: () => {}, info: () => {} } };
+  try {
+    return await fn();
+  } finally {
+    globalThis.game = prevGame;
+    globalThis.foundry = prevFoundry;
+    globalThis.ui = prevUi;
+  }
+}
+
+test("journal lock works before GC dice are set up (Resolve, damage apply, and Undo) using oldest actor fallback", async () => {
+  const server = createNativeJournalServer({ gcActionDice: {} });
+  const world = server.makeClientWorld();
+  await withFoundryGlobals(world, async () => {
+    const journal = new OperationJournal({
+      store: createWorldJournalStore(world),
+      world: () => world,
+      requireLeadGC: true
+    });
+    let hp = 20;
+    const resolved = await journal.execute({
+      operationId: "op-resolve-nodice",
+      eventId: "evt-resolve-nodice",
+      captureBefore: () => ({ resolved: false }),
+      captureAfter: () => ({ resolved: true }),
+      work: async () => ({ hit: true })
+    });
+    assert.equal(resolved.status, OPERATION_STATES.COMPLETE);
+
+    const damaged = await journal.execute({
+      operationId: "op-damage-nodice",
+      eventId: "evt-damage-nodice",
+      parentId: "op-resolve-nodice",
+      dependencies: ["op-resolve-nodice"],
+      captureBefore: () => ({ hp }),
+      captureAfter: () => ({ hp }),
+      work: async () => {
+        hp -= 7;
+        return { hp };
+      }
+    });
+    assert.equal(damaged.status, OPERATION_STATES.COMPLETE);
+    assert.equal(hp, 13);
+
+    const undone = await journal.undo("op-resolve-nodice", {
+      cascade: true,
+      readCurrentState: entry => (entry.operationId === "op-damage-nodice" ? { hp } : { resolved: true }),
+      applyRestore: async (entry, before) => {
+        if (entry.operationId === "op-damage-nodice") hp = before.hp;
+      }
+    });
+    assert.equal(undone.status, "undone");
+    assert.equal(hp, 20);
+    assert.equal(server.actorRecords.get("actor-a").items.length, 0);
+    assert.equal(server.actorRecords.get("actor-b").items.length, 0);
+  });
+});
+
+test("journal lock stays consistent when GC dice are set up between two operations", async () => {
+  const server = createNativeJournalServer({ gcActionDice: {} });
+  const world = server.makeClientWorld();
+  await withFoundryGlobals(world, async () => {
+    const journal = new OperationJournal({
+      store: createWorldJournalStore(world),
+      world: () => world,
+      requireLeadGC: true
+    });
+    const first = await journal.execute({
+      operationId: "op-before-dice",
+      eventId: "evt-before-dice",
+      work: async () => ({ step: 1 })
+    });
+    assert.equal(first.status, OPERATION_STATES.COMPLETE);
+
+    const pool = await initializeGCDice({ playersPresent: 2, caliber: 1 });
+    assert.equal(pool.controllerId, "actor-a");
+
+    const second = await journal.execute({
+      operationId: "op-after-dice",
+      eventId: "evt-after-dice",
+      work: async () => ({ step: 2 })
+    });
+    assert.equal(second.status, OPERATION_STATES.COMPLETE);
+    assert.equal(server.actorRecords.get("actor-a").items.length, 0);
+  });
+});
+
+test("deleting bound controller fails closed with actionable error until recovery; deleting unbound oldest falls back", async () => {
+  // Bound controller deleted: must refuse with actionable recovery error, never silently fall back to actor-b.
+  const boundServer = createNativeJournalServer({ gcActionDice: { controllerId: "actor-a", session: "s1", value: 4 } });
+  const boundWorld = boundServer.makeClientWorld();
+  await withFoundryGlobals(boundWorld, async () => {
+    const journal = new OperationJournal({
+      store: createWorldJournalStore(boundWorld),
+      world: () => boundWorld,
+      requireLeadGC: true
+    });
+    boundServer.deleteActor("actor-a", boundWorld);
+    await assert.rejects(
+      () =>
+        journal.execute({ operationId: "op-del-bound", eventId: "evt-del-bound", work: async () => ({ ok: true }) }),
+      err =>
+        err instanceof Refusal &&
+        /removed/i.test(err.message) &&
+        /recover/i.test(err.message) &&
+        !/Reload/i.test(err.message)
+    );
+    await recoverGCBookkeeping({ confirmed: true });
+    assert.equal(boundWorld.settings.get("spycraft2", "gcActionDice").controllerId, "actor-b");
+    const recovered = await journal.execute({
+      operationId: "op-after-recover",
+      eventId: "evt-after-recover",
+      work: async () => ({ ok: true })
+    });
+    assert.equal(recovered.status, OPERATION_STATES.COMPLETE);
+    assert.equal(boundServer.actorRecords.get("actor-b").items.length, 0);
+  });
+
+  // Unbound oldest actor deleted: falls back to remaining oldest actor-b.
+  const unboundServer = createNativeJournalServer({ gcActionDice: {} });
+  const unboundWorld = unboundServer.makeClientWorld();
+  await withFoundryGlobals(unboundWorld, async () => {
+    const journal = new OperationJournal({
+      store: createWorldJournalStore(unboundWorld),
+      world: () => unboundWorld,
+      requireLeadGC: true
+    });
+    unboundServer.deleteActor("actor-a", unboundWorld);
+    const res = await journal.execute({
+      operationId: "op-del-unbound",
+      eventId: "evt-del-unbound",
+      work: async () => ({ ok: true })
+    });
+    assert.equal(res.status, OPERATION_STATES.COMPLETE);
+    assert.equal(unboundServer.actorRecords.get("actor-b").items.length, 0);
+  });
+});
+
+test("world with no non-token actors fails closed with actionable error (not Reload)", async () => {
+  const emptyServer = createNativeJournalServer({
+    actors: [{ id: "tok-1", name: "Token Only", createdTime: 1, isToken: true }],
+    gcActionDice: {}
+  });
+  const world = emptyServer.makeClientWorld();
+  await withFoundryGlobals(world, async () => {
+    const journal = new OperationJournal({
+      store: createWorldJournalStore(world),
+      world: () => world,
+      requireLeadGC: true
+    });
+    await assert.rejects(
+      () =>
+        journal.execute({ operationId: "op-no-actors", eventId: "evt-no-actors", work: async () => ({ ok: true }) }),
+      err => err instanceof Refusal && /Create a character/i.test(err.message) && !/Reload/i.test(err.message)
+    );
+  });
+});
+
+test("two GCs racing without GC dice serialize on the same oldest actor without overlapping", async () => {
+  const server = createNativeJournalServer({ gcActionDice: {} });
+  const worldA = server.makeClientWorld({ userId: "gm-1" });
+  const worldB = server.makeClientWorld({ userId: "gm-1" });
+  await withFoundryGlobals(worldA, async () => {
+    const storeA = createWorldJournalStore(worldA);
+    const storeB = createWorldJournalStore(worldB);
+    let active = 0;
+    let maxActive = 0;
+    const runCritical = async label => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      await new Promise(resolve => setTimeout(resolve, 25));
+      active -= 1;
+      return label;
+    };
+    const [resA, resB] = await Promise.all([
+      storeA.withLock(() => runCritical("A")),
+      storeB.withLock(() => runCritical("B"))
+    ]);
+    assert.equal(maxActive, 1, "two racing GC clients must never enter the journal critical section concurrently");
+    assert.deepEqual([resA, resB], ["A", "B"]);
+    assert.equal(server.actorRecords.get("actor-a").items.length, 0);
+  });
+});
+
+test("re-checking controller after lock acquisition retries on new controller and keeps two GCs exclusive", async () => {
+  let staleClientAcquiredA;
+  const staleAtRefresh = new Promise(resolve => {
+    staleClientAcquiredA = resolve;
+  });
+  let letStaleContinue;
+  const releaseStale = new Promise(resolve => {
+    letStaleContinue = resolve;
+  });
+  let intercepted = false;
+
+  const server = createNativeJournalServer({
+    gcActionDice: { controllerId: "actor-b", session: "s1", value: 4 },
+    onBeforeRefreshSetting: async (key, world) => {
+      // Pause clientA right after it acquires JOURNAL_RESOURCE_LOCK_ID on stale actor-a, before it refreshes gcActionDice.
+      if (!intercepted && key === "spycraft2.gcActionDice" && world === clientA) {
+        intercepted = true;
+        staleClientAcquiredA();
+        await releaseStale;
+      }
+    }
+  });
+
+  // clientA has a stale gcActionDice cache (no controllerId yet -> picks actor-a); clientB knows controllerId is actor-b.
+  const clientA = server.makeClientWorld({ userId: "gm-1", staleGcActionDice: {} });
+  const clientB = server.makeClientWorld({ userId: "gm-1" });
+
+  await withFoundryGlobals(clientA, async () => {
+    const storeA = createWorldJournalStore(clientA);
+    const storeB = createWorldJournalStore(clientB);
+    let active = 0;
+    let maxActive = 0;
+    const order = [];
+
+    const pA = storeA.withLock(async () => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      order.push("A");
+      assert.equal(
+        server.actorRecords.get("actor-b").items.some(i => i._id === JOURNAL_RESOURCE_LOCK_ID),
+        true
+      );
+      await new Promise(resolve => setTimeout(resolve, 15));
+      active -= 1;
+      return "done-A";
+    });
+
+    await staleAtRefresh;
+    // clientA currently holds the lock on actor-a, while clientB acquires the authoritative lock on actor-b.
+    const pB = storeB.withLock(async () => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      order.push("B-start");
+      // Let clientA proceed with its refresh while clientB is inside its critical section on actor-b.
+      letStaleContinue();
+      await new Promise(resolve => setTimeout(resolve, 40));
+      order.push("B-end");
+      active -= 1;
+      return "done-B";
+    });
+
+    const [resA, resB] = await Promise.all([pA, pB]);
+    assert.equal(resA, "done-A");
+    assert.equal(resB, "done-B");
+    assert.equal(
+      maxActive,
+      1,
+      "stale client must release old controller and serialize behind fresh client on new controller"
+    );
+    assert.deepEqual(order, ["B-start", "B-end", "A"]);
+    assert.equal(server.actorRecords.get("actor-a").items.length, 0);
+    assert.equal(server.actorRecords.get("actor-b").items.length, 0);
+  });
+});
+
+test("ready GM world without native resourceLocks never falls back to browser navigator.locks", async () => {
+  const prevNav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  let browserLockCalled = false;
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: {
+      locks: {
+        request: async (_name, fn) => {
+          browserLockCalled = true;
+          return fn();
+        }
+      }
+    }
+  });
+  try {
+    const readyNoLocks = {
+      ready: true,
+      user: { id: "gm-1", isGM: true, active: true },
+      users: { activeGM: { id: "gm-1", isGM: true, active: true } },
+      settings: {
+        settings: new Map([[`spycraft2.${OPERATION_JOURNAL_SETTING}`, {}]]),
+        get: () => ({ version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} }),
+        set: async () => {}
+      }
+    };
+    const store = createWorldJournalStore(readyNoLocks);
+    await assert.rejects(async () => store.withLock(async () => "nope"), Refusal);
+    assert.equal(browserLockCalled, false);
+  } finally {
+    if (prevNav) Object.defineProperty(globalThis, "navigator", prevNav);
+    else delete globalThis.navigator;
+  }
+});
+
+test("re-checking controller retries on new oldest actor when unbound oldest is deleted during acquire", async () => {
+  let deletedDuringAcquire = false;
+  const server = createNativeJournalServer({
+    gcActionDice: {},
+    onBeforeRefreshSetting: async (key, world) => {
+      if (!deletedDuringAcquire && key === "spycraft2.gcActionDice") {
+        deletedDuringAcquire = true;
+        server.deleteActor("actor-a", world);
+      }
+    }
+  });
+  const world = server.makeClientWorld();
+  await withFoundryGlobals(world, async () => {
+    const store = createWorldJournalStore(world);
+    const result = await store.withLock(async () => {
+      assert.equal(
+        server.actorRecords.get("actor-b").items.some(i => i._id === JOURNAL_RESOURCE_LOCK_ID),
+        true
+      );
+      return "retried-on-b";
+    });
+    assert.equal(result, "retried-on-b");
+    assert.equal(deletedDuringAcquire, true);
+    assert.equal(server.actorRecords.get("actor-b").items.length, 0);
+  });
 });

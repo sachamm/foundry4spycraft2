@@ -683,20 +683,23 @@ export const nativeResourceLocks = {
   recover: recoverResourceTransaction
 };
 
-export const nativeResourceTransactionsEnabled = () => globalThis.game?.spycraft2?.resourceLocks?.native === true;
+export const nativeResourceTransactionsEnabled = (world = globalThis.game) =>
+  world?.spycraft2?.resourceLocks?.native === true;
 /** Refresh only a known world setting through its authenticated document API. */
-export async function refreshWorldSetting(namespace, key) {
-  const doc = globalThis.game?.settings?.get?.(namespace, key, { document: true });
-  if (!doc?.constructor?.database) return null;
-  const matches = await doc.constructor.database.get(doc.constructor, { query: { key: `${namespace}.${key}` } });
+export async function refreshWorldSetting(namespace, key, world = globalThis.game) {
+  const doc = world?.settings?.get?.(namespace, key, { document: true });
+  const SettingClass =
+    doc?.constructor ?? world?.settings?.storage?.get?.("world")?.documentClass ?? globalThis.Setting;
+  if (!SettingClass?.database?.get) return null;
+  const matches = await SettingClass.database.get(SettingClass, { query: { key: `${namespace}.${key}` } });
   if (matches.length > 1) throw new Error(loc`Ambiguous world setting ${namespace}.${key}.`);
   if (!matches.length) return null;
   const fresh = matches[0];
-  if (doc.id === fresh.id) doc.updateSource(fresh.toObject(), { recursive: false });
+  if (doc && doc.id === fresh.id) doc.updateSource(fresh.toObject(), { recursive: false });
   else {
-    const storage = game.settings.storage.get("world");
-    if (doc.id) storage.delete(doc.id);
-    storage.set(fresh.id, fresh);
+    const storage = world?.settings?.storage?.get?.("world");
+    if (doc?.id) storage?.delete?.(doc.id);
+    storage?.set?.(fresh.id, fresh);
   }
   return fresh.value;
 }

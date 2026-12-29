@@ -114,6 +114,12 @@ function makeFakeWindowDoc(name = "win") {
       clearInterval(id);
     },
     activeIntervals: () => intervals.size,
+    dispose() {
+      for (const id of timers) clearTimeout(id);
+      timers.clear();
+      for (const id of intervals) clearInterval(id);
+      intervals.clear();
+    },
     getComputedStyle: () => ({ getPropertyValue: () => "#2c6440" })
   };
   doc.defaultView = win;
@@ -606,6 +612,96 @@ test("openDialog prefers event target, then focused document activeElement, then
     assert.equal(openDialog({ target: { ownerDocument: mainDoc } }), mainDlg);
   } finally {
     globalThis.foundry = origFoundry;
+  }
+});
+
+test("main document skips unload and pagehide teardown so listeners survive bfcache restore", () => {
+  const { doc: mainDoc, win: mainWin } = makeFakeWindowDoc("main-bfcache");
+  const origDoc = globalThis.document;
+  const origGame = globalThis.game;
+  const origHooks = globalThis.Hooks;
+  const origConfig = globalThis.CONFIG;
+  let fired = 0;
+  try {
+    globalThis.document = mainDoc;
+    globalThis.Hooks = { on: () => {} };
+    globalThis.game = {
+      user: { isGM: false, id: "p1" },
+      settings: { get: (_, key) => (key === "conditionFavorites" ? [] : false) },
+      i18n: { localize: id => id },
+      keybindings: {
+        register: () => {},
+        get: (_ns, id) => (id === "openTokenHud" ? [{ key: "KeyH", modifiers: ["Alt"] }] : [])
+      }
+    };
+    globalThis.CONFIG = {
+      statusEffects: ["flat-footed", "vulnerable", "stunned", "bleeding", "dazed"].map(id => ({ id, name: id }))
+    };
+
+    attachKeybindingDocument(mainDoc, [{ id: "openTokenHud", restricted: false, onDown: () => (++fired, true) }]);
+    installTooltipDocument(mainDoc);
+    installFocusReturn(mainDoc);
+    announce("Main page announcement", { key: "bfcache:1", doc: mainDoc });
+
+    const origCreate = mainDoc.createElement;
+    const makeEl = tag => {
+      const el = origCreate(tag);
+      el.children = [];
+      el.append = (...nodes) => {
+        for (const n of nodes) {
+          n.isConnected = true;
+          n.parentElement = el;
+          el.children.push(n);
+        }
+      };
+      el.replaceChildren = () => {
+        for (const child of el.children) child.isConnected = false;
+        el.children.length = 0;
+      };
+      el.querySelector = () => null;
+      el.querySelectorAll = () => [];
+      el.closest = () => null;
+      el.addEventListener = () => {};
+      el.remove = () => {
+        el.isConnected = false;
+      };
+      return el;
+    };
+    mainDoc.createElement = makeEl;
+    const host = makeEl("div");
+    host.isConnected = true;
+    mountPalette(host, { isOwner: true, type: "agent", statuses: new Set(), effects: [] });
+
+    // No module may register a blocked `unload` listener or a main-document `pagehide` teardown.
+    assert.equal(mainWin.listenerCount("unload"), 0, "must not register unload listeners");
+    assert.equal(mainWin.listenerCount("pagehide"), 0, "main document must not register pagehide teardown");
+
+    // Simulating a bfcache round-trip (`pagehide` on the main window) must leave all main listeners intact.
+    mainWin.dispatch("pagehide", { persisted: true });
+    assert.equal(mainDoc.listenerCount("keydown") >= 1, true, "main keybinding listener must survive pagehide");
+    assert.equal(mainDoc.listenerCount("pointerover"), 1, "main tooltip listener must survive pagehide");
+    assert.equal(mainDoc.listenerCount("focusin") >= 1, true, "main focus-return listener must survive pagehide");
+    assert.equal(mountedPaletteCount(), 1, "main palette must remain tracked after pagehide");
+
+    const select = { tagName: "SELECT", ownerDocument: mainDoc, closest: () => null };
+    mainDoc.dispatch("keydown", {
+      code: "KeyH",
+      altKey: true,
+      ctrlKey: false,
+      metaKey: false,
+      shiftKey: false,
+      repeat: false,
+      target: select,
+      preventDefault() {},
+      stopPropagation() {}
+    });
+    assert.equal(fired, 1, "main shortcut must still fire after bfcache restore");
+  } finally {
+    mainWin.dispose();
+    globalThis.document = origDoc;
+    globalThis.game = origGame;
+    globalThis.Hooks = origHooks;
+    globalThis.CONFIG = origConfig;
   }
 });
 

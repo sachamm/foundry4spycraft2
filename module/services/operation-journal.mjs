@@ -16,7 +16,15 @@
  *   and dependency-chain-preserving trimming.
  */
 
-import { JOURNAL_RESOURCE_LOCK_ID, queueResources, queueResourceScope, refreshWorldSetting } from "./transactions.mjs";
+import {
+  confirmLockHeld,
+  JOURNAL_RESOURCE_LOCK_ID,
+  nativeResourceTransactionsEnabled,
+  queueResources,
+  queueResourceScope,
+  refreshWorldSetting
+} from "./transactions.mjs";
+import { gcDiceController } from "./gc-dice.mjs";
 import { primaryWriterFor } from "../writers.mjs";
 import { Refusal } from "../error-notices.mjs";
 import { loc } from "../i18n.mjs";
@@ -26,6 +34,8 @@ export const OPERATION_JOURNAL_WRITE_QUERY = "spycraft2.operationJournalWrite";
 const MAX_JOURNAL_ENTRIES = 300;
 const LEASE_TTL_MS = 15_000;
 const ACTIVE_LEASE_STATES = new Set(["claimed", "applying", "undoing"]);
+const MAX_JOURNAL_LOCK_RETRIES = 4;
+const JOURNAL_LOCK_RETRY = Symbol("journalLockRetry");
 
 class JournalConflictError extends Error {
   constructor(operationId, entry = null) {
@@ -277,7 +287,9 @@ export function createWorldJournalStore(world = () => globalThis.game, { lock = 
      * Exclusive cross-tab / cross-client writer mutex:
      * 1. Explicit injected `lock(fn)` or `world.spycraft2.journalLock(fn)`.
      * 2. Server-enforced Foundry v14 native lock (`queueResourceScope` + `refreshWorldSetting`) across
-     *    all browsers/devices logged in as the lead GC, failing closed if a ready GM world lacks it.
+     *    all browsers/devices logged in as the lead GC, using the shared `gcDiceController` lookup with
+     *    post-acquire re-check and retry so two clients never hold locks on different documents, and
+     *    failing closed if a ready GM world lacks native locks or a usable controller actor.
      * 3. Browser Web Locks API (`navigator.locks`) when running without Foundry's native lock service.
      */
     withLock(fn) {
@@ -286,20 +298,27 @@ export function createWorldJournalStore(world = () => globalThis.game, { lock = 
       if (w?.user?.isGM && !isLeadGC(w)) return fn();
       if (typeof lock === "function") return lock(fn);
       if (typeof w?.spycraft2?.journalLock === "function") return w.spycraft2.journalLock(fn);
-      if (w?.user?.isGM && w?.spycraft2?.resourceLocks?.native === true) {
-        const controllerId = w.settings?.get?.("spycraft2", "gcActionDice")?.controllerId;
-        const controller = controllerId ? w.actors?.get?.(controllerId) : null;
-        if (controller) {
-          return queueResourceScope(
-            controller,
-            JOURNAL_RESOURCE_LOCK_ID,
-            async () => {
-              await refreshWorldSetting("spycraft2", OPERATION_JOURNAL_SETTING);
-              return fn();
-            },
-            { throwBusy: true }
-          );
-        }
+      if (w?.user?.isGM && nativeResourceTransactionsEnabled(w)) {
+        return (async () => {
+          for (let attempt = 0; attempt < MAX_JOURNAL_LOCK_RETRIES; attempt++) {
+            const controller = gcDiceController({ world: w, required: true });
+            const outcome = await queueResourceScope(
+              controller,
+              JOURNAL_RESOURCE_LOCK_ID,
+              async () => {
+                await refreshWorldSetting("spycraft2", "gcActionDice", w);
+                const current = gcDiceController({ world: w, required: true });
+                if (current.id !== controller.id) return JOURNAL_LOCK_RETRY;
+                await confirmLockHeld(controller, JOURNAL_RESOURCE_LOCK_ID);
+                await refreshWorldSetting("spycraft2", OPERATION_JOURNAL_SETTING, w);
+                return { value: await fn() };
+              },
+              { throwBusy: true }
+            );
+            if (outcome !== JOURNAL_LOCK_RETRY) return outcome?.value;
+          }
+          throw new Refusal(loc`GC resource bookkeeping changed while starting this operation. Try again.`);
+        })();
       }
       if (w?.ready && w?.user?.isGM) {
         throw new Refusal(loc`The operation journal lock service is unavailable. Reload the world before committing.`);
