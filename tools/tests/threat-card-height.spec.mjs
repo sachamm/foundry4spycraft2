@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
 import { test, expect } from "@playwright/test";
 import { systemCss } from "../lib/system-css.mjs";
 import { serveUiModules } from "../lib/ui-test-module.mjs";
+
+const EN_TRANSLATIONS = JSON.parse(readFileSync(new URL("../../lang/en.json", import.meta.url), "utf8"));
 
 // Real Foundry v14 sidebar card width is 292px, with default 36px button height, flexcol layout, and list/heading margins.
 const foundryBaselineCss = `
@@ -40,7 +43,7 @@ async function renderAttackCard(
     kind = "threat", // "ordinary" | "threat" | "error"
     shakenGrade = 0,
     targetName = LONG_TARGET_NAME,
-    withExtraUnexpectedButton = false,
+    extraButtons = [],
     withFinish = false
   } = {}
 ) {
@@ -58,7 +61,11 @@ async function renderAttackCard(
   );
 
   return page.evaluate(
-    async ({ urls, isGM, kind, naturalDie, total, shakenGrade, targetName, withExtraUnexpectedButton, withFinish }) => {
+    async ({ urls, en, isGM, kind, naturalDie, total, shakenGrade, targetName, extraButtons, withFinish }) => {
+      const lookup = key =>
+        String(key)
+          .split(".")
+          .reduce((obj, part) => (obj && typeof obj === "object" ? obj[part] : undefined), en);
       const attacker = {
         id: "a1",
         uuid: "Actor.a1",
@@ -155,7 +162,11 @@ async function renderAttackCard(
       window.game = {
         user: { id: isGM ? "gc1" : "p1", isGM },
         users: [{ id: "gc1", isGM: true, active: true }],
-        i18n: { lang: "en" },
+        i18n: {
+          lang: "en",
+          has: key => typeof lookup(key) === "string",
+          localize: key => (typeof lookup(key) === "string" ? lookup(key) : key)
+        },
         settings: { get: () => false },
         scenes: { get: () => null },
         messages: [],
@@ -203,14 +214,16 @@ async function renderAttackCard(
       const dmg = await import(urls.damage);
       dmg.clearInlineCoverPicks();
       (await import(urls.controls)).renderCheckControls(message, html);
-      if (withExtraUnexpectedButton) {
+      if (extraButtons.length) {
         const row = html.querySelector(".roll-controls");
         if (row) {
-          const extra = document.createElement("button");
-          extra.type = "button";
-          extra.dataset.rollControl = "customPluginControl";
-          extra.textContent = "Note";
-          row.append(extra);
+          for (const [index, text] of extraButtons.entries()) {
+            const extra = document.createElement("button");
+            extra.type = "button";
+            extra.dataset.rollControl = `customPluginControl${index}`;
+            extra.textContent = text;
+            row.append(extra);
+          }
         }
       }
       (await import(urls.compact)).compactChatCard(message, html);
@@ -240,24 +253,26 @@ async function renderAttackCard(
         controls: moduleUrl("module/apps/chat-controls.mjs"),
         compact: moduleUrl("module/rolls/chat-compact.mjs")
       },
+      en: EN_TRANSLATIONS,
       isGM,
       kind,
       naturalDie,
       total,
       shakenGrade,
       targetName,
-      withExtraUnexpectedButton,
+      extraButtons,
       withFinish
     }
   );
 }
 
-async function assertCardGeometry(page, label) {
+async function assertCardGeometry(page, label, { maxHeight = 230 } = {}) {
   const cardBox = await page.locator(".chat-message").boundingBox();
   expect(cardBox.width, `${label} width`).toBeLessThanOrEqual(292.5);
-  expect(cardBox.height, `${label} height`).toBeLessThanOrEqual(230);
+  if (Number.isFinite(maxHeight)) expect(cardBox.height, `${label} height`).toBeLessThanOrEqual(maxHeight);
 
-  const issues = await page.locator(".chat-message :is(button, select):visible").evaluateAll(controls => {
+  const issues = await page.locator(".chat-message :is(button, select):visible").evaluateAll((controls, cardRight) => {
+    const cardRect = controls[0]?.closest(".chat-message")?.getBoundingClientRect() ?? { left: 0, right: cardRight };
     const out = [];
     const rects = controls.map(el => ({ el, rect: el.getBoundingClientRect() }));
     for (const { el, rect } of rects) {
@@ -267,6 +282,16 @@ async function assertCardGeometry(page, label) {
           text: el.textContent?.trim(),
           scroll: el.scrollWidth,
           client: el.clientWidth
+        });
+      }
+      if (rect.right > cardRect.right + 0.5 || rect.left < cardRect.left - 0.5) {
+        out.push({
+          kind: "edge-overflow",
+          text: el.textContent?.trim(),
+          left: rect.left,
+          right: rect.right,
+          cardLeft: cardRect.left,
+          cardRight: cardRect.right
         });
       }
       if (rect.height < 27.5) {
@@ -291,7 +316,7 @@ async function assertCardGeometry(page, label) {
       }
     }
     return out;
-  });
+  }, cardBox.x + cardBox.width);
   expect(issues, `${label} button/select geometry`).toEqual([]);
 }
 
@@ -312,7 +337,7 @@ test("threat and error attack cards stay <= 230px at 292px for GC and rolling pl
       isGM: true,
       kind: "threat",
       shakenGrade: 0,
-      withExtraUnexpectedButton: true
+      extraButtons: ["Note"]
     }
   ];
 
@@ -321,22 +346,46 @@ test("threat and error attack cards stay <= 230px at 292px for GC and rolling pl
 
     await assertCardGeometry(page, s.label);
 
-    // Confirm control stays visible outside Details with its full accessible name.
+    // Confirm control stays visible outside Details with its full accessible name and reason.
     const confirmBtn = page.locator('button[data-roll-control="confirmControl"]');
     await expect(confirmBtn, `${s.label} confirm visible`).toBeVisible();
     await expect(page.locator('.sc2-card-details button[data-roll-control="confirmControl"]')).toHaveCount(0);
     if (s.isGM) {
       await expect(confirmBtn, `${s.label} confirm accessible name`).toHaveAccessibleName("Confirm result");
     } else {
-      await expect(confirmBtn, `${s.label} confirm accessible name`).toHaveAccessibleName(
-        "Waits for the GC to confirm"
+      await expect(confirmBtn, `${s.label} confirm visible text`).toHaveText("Awaits GC");
+      await expect(confirmBtn, `${s.label} confirm aria-disabled`).toHaveAttribute("aria-disabled", "true");
+      expect(
+        await confirmBtn.evaluate(el => el.hasAttribute("disabled")),
+        `${s.label} confirm has no native disabled attribute`
+      ).toBe(false);
+      await confirmBtn.focus();
+      await expect(confirmBtn, `${s.label} confirm receives keyboard focus`).toBeFocused();
+      // Clicking or pressing Enter/Space on the aria-disabled button must never invoke a confirm handler.
+      const fired = await confirmBtn.evaluate(el => {
+        let count = 0;
+        const onClick = () => count++;
+        el.addEventListener("click", onClick);
+        el.click();
+        el.removeEventListener("click", onClick);
+        return count;
+      });
+      expect(fired, `${s.label} aria-disabled confirm blocks click`).toBe(0);
+      await expect(confirmBtn, `${s.label} confirm accessible reason`).toHaveAccessibleName(
+        /Waits for the GC to confirm.*settled by the GC/
       );
-      await expect(confirmBtn, `${s.label} confirm disabled for player`).toBeDisabled();
+      await expect(confirmBtn, `${s.label} confirm tooltip reason`).toHaveAttribute(
+        "data-tooltip",
+        /Waits for the GC to confirm.*settled by the GC/
+      );
     }
 
-    // Compacted spend/teammate buttons keep full accessible names.
+    // Compacted spend/teammate buttons keep clear glossary labels and full accessible names.
     const quickBoost = page.locator('button[data-roll-control="quickBoostControl"]');
     if ((await quickBoost.count()) > 0) {
+      if (s.shakenGrade === 2) {
+        await expect(quickBoost, `${s.label} Shaken visible label names dice`).toHaveText("2 dice, Shaken II");
+      }
       const expected = s.shakenGrade === 2 ? "Spend 2 action dice (+2d4), Shaken II +1" : "Spend 1 action die (+2d4)";
       await expect(quickBoost, `${s.label} quickBoost accessible name`).toHaveAccessibleName(expected);
       await expect(quickBoost, `${s.label} quickBoost tooltip`).toHaveAttribute("data-tooltip", expected);
@@ -347,6 +396,49 @@ test("threat and error attack cards stay <= 230px at 292px for GC and rolling pl
       await expect(generous, `${s.label} generous tooltip`).toHaveAttribute("data-tooltip", "Generous teammate die");
     }
   }
+});
+
+test("rows with several unrelated buttons wrap inside the 292px card without passing the right edge", async ({
+  page
+}) => {
+  const moduleUrl = await serveUiModules(page);
+  await renderAttackCard(page, moduleUrl, {
+    isGM: true,
+    kind: "threat",
+    shakenGrade: 0,
+    extraButtons: ["Third-party inspection action", "Another long external control", "External macro button"]
+  });
+  await assertCardGeometry(page, "unrelated buttons row", { maxHeight: Infinity });
+  const rowYs = await page
+    .locator(".roll-controls.sc2-spend-close-row button")
+    .evaluateAll(btns => [...new Set(btns.map(b => Math.round(b.getBoundingClientRect().y)))]);
+  expect(rowYs.length).toBeGreaterThan(1);
+});
+
+test("name shortening preserves whole emoji and wide Unicode characters without splitting surrogate pairs", async ({
+  page
+}) => {
+  const moduleUrl = await serveUiModules(page);
+  const emojiTarget = "Agent 12345678🕵️‍♂️ Operative";
+  await renderAttackCard(page, moduleUrl, {
+    isGM: false,
+    kind: "threat",
+    shakenGrade: 0,
+    targetName: emojiTarget
+  });
+  await assertCardGeometry(page, "emoji target player");
+  const chip = page.locator(".sc2-card-target-chip");
+  const resolveBtn = page.locator('button[data-roll-control="attackResolutionControl"]').first();
+  const chipText = await chip.textContent();
+  const resolveText = await resolveBtn.textContent();
+  expect(chipText).toMatch(/…$/);
+  expect(resolveText).toMatch(/…$/);
+  expect(chipText).toContain("🕵️‍♂️");
+  expect(resolveText).toContain("🕵️‍♂️");
+  expect(chipText.isWellFormed()).toBe(true);
+  expect(resolveText.isWellFormed()).toBe(true);
+  await expect(chip).toHaveAttribute("aria-label", `Locate ${emojiTarget} on the map`);
+  expect(await resolveBtn.getAttribute("aria-label")).toContain(`Resolve against ${emojiTarget}`);
 });
 
 test("ordinary attack card layout is unchanged at 292px", async ({ page }) => {
