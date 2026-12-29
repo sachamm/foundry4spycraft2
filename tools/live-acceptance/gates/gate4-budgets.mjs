@@ -17,6 +17,7 @@ import {
   closeOpenWindows,
   dismissWelcomeTourAndModals,
   expandSidebar,
+  resetFixtureHealth,
   setForcedD20,
   unpauseGame,
   worldPointToScreen
@@ -134,9 +135,11 @@ async function clickTracked(page, locator, counter, label, { modifiers } = {}) {
 }
 
 export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, report, only }) {
+  let reactivateCombat = false;
   await dismissWelcomeTourAndModals(gcPage);
   await dismissWelcomeTourAndModals(player1Page);
   await unpauseGame(gcPage);
+  await resetFixtureHealth(gcPage, fixtures);
   await expandSidebar(gcPage, "chat");
   await expandSidebar(player1Page, "chat");
 
@@ -152,8 +155,14 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
       let postedMsgId = null;
       try {
         await closeOpenWindows(player1Page);
+        // Pin a plain non-gear, non-focus skill (acrobatics) onto Play dashboard if needed so we test a true plain skill check.
         const beforeIds = await player1Page.evaluate(async fx => {
           const actor = globalThis.game.actors.get(fx.p1SampleId);
+          const pinned = new Set(actor.getFlag("spycraft2", "playSkills") ?? []);
+          if (!pinned.has("acrobatics")) {
+            pinned.add("acrobatics");
+            await actor.setFlag("spycraft2", "playSkills", [...pinned]);
+          }
           await actor.sheet.render({ force: true });
           const scroller = actor.sheet.element?.querySelector?.(".window-content");
           if (scroller) scroller.scrollTop = 0;
@@ -166,21 +175,33 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
 
         const skillBtn = player1Page
           .locator(
-            '.spycraft2.sheet.agent .dashboard-skills [data-action="rollSkill"][data-skill="athletics"], .spycraft2.sheet.agent .dashboard-skills [data-action="rollSkill"][data-skill="acrobatics"], .spycraft2.sheet.agent .dashboard-skills [data-action="rollSkill"]'
+            '.spycraft2.sheet.agent .dashboard-skills [data-action="rollSkill"][data-skill="acrobatics"], .spycraft2.sheet.agent .dashboard-skills [data-action="rollSkill"]'
           )
           .first();
         if ((await skillBtn.count()) === 0) {
           await readDomAccounting(player1Page);
           return { status: "fail", reason: "No trained skill roll button found on Agent Play dashboard." };
         }
+        const chosenSkill = await skillBtn.getAttribute("data-skill");
         // Shift-click plain skill check (1 activation) or click + submit dialog (<= 2 activations)
         await clickTracked(player1Page, skillBtn, counter, "shift-skill-roll", { modifiers: ["Shift"] });
         await player1Page.waitForTimeout(650);
 
         const dlgSubmit = player1Page
-          .locator('dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action')
-          .last();
+          .locator(
+            'dialog[open]:last-of-type footer button[data-action="ok"], dialog[open]:last-of-type footer button[data-action="roll"], dialog[open]:last-of-type footer button.sc2-primary-action, dialog[open]:last-of-type footer button[type="submit"]:not([data-action="cancel"])'
+          )
+          .first();
+        let openDlgInfo = null;
         if ((await dlgSubmit.count()) > 0) {
+          openDlgInfo = await player1Page.evaluate(() => {
+            const dlg = [...document.querySelectorAll("dialog[open]")].at(-1);
+            return {
+              title: dlg?.querySelector?.(".window-title")?.textContent?.trim() ?? "",
+              gearVal: dlg?.querySelector?.('[name="gearStatus"]')?.value ?? null,
+              focusVal: dlg?.querySelector?.('[name="focus"]')?.value ?? null
+            };
+          });
           await clickTracked(player1Page, dlgSubmit, counter, "skill-dialog-submit");
           await player1Page.waitForTimeout(550);
         }
@@ -201,8 +222,10 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         const ok = Boolean(postedMsgId) && evalRes.pass;
         return {
           status: ok ? "pass" : "fail",
-          reason: !postedMsgId ? "Skill check card did not post." : evalRes.violations.join("; "),
-          evidence: { postedMsgId, ...evalRes }
+          reason: !postedMsgId
+            ? `Skill check card did not post (skill=${chosenSkill}, dlg=${JSON.stringify(openDlgInfo)}).`
+            : evalRes.violations.join("; "),
+          evidence: { chosenSkill, openDlgInfo, postedMsgId, ...evalRes }
         };
       } finally {
         await closeOpenWindows(player1Page).catch(() => {});
@@ -254,6 +277,14 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           const placeable = globalThis.canvas.tokens.placeables.find(t => t.id === tgtTok?.id);
           if (placeable) placeable.setTarget(true, { user: g.user, releaseOthers: true });
           const weapon =
+            actor.items.find(
+              i =>
+                i.type === "weapon" &&
+                i.system?.equipped &&
+                /\d+d\d+/i.test(String(i.system?.damage ?? "")) &&
+                !/stun/i.test(i.name)
+            ) ??
+            actor.items.find(i => i.type === "weapon" && /\d+d\d+/i.test(String(i.system?.damage ?? ""))) ??
             actor.items.find(i => i.type === "weapon" && i.system?.equipped) ??
             actor.items.find(i => i.type === "weapon");
           const before = new Set([...g.messages.keys()]);
@@ -266,21 +297,32 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
             for (let i = 0; i < 25; i++) {
               await new Promise(r => setTimeout(r, 120));
               const btn = document.querySelector(
-                'dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action'
+                'dialog[open]:last-of-type footer button[data-action="ok"], dialog[open]:last-of-type footer button[data-action="roll"], dialog[open]:last-of-type footer button.sc2-primary-action, dialog[open]:last-of-type footer button[type="submit"]:not([data-action="cancel"])'
               );
               if (btn) btn.click();
               const m = [...g.messages.values()]
                 .reverse()
                 .find(x => !before.has(x.id) && x.flags?.spycraft2?.checkKind === "attack");
-              if (m) return m.id;
+              if (m) return { msgId: m.id, weaponId: weapon.id, weaponName: weapon.name };
             }
           }
-          return null;
+          return { msgId: null, weaponId: weapon?.id ?? null, weaponName: weapon?.name ?? null };
         }, fixtures);
-        if (warmupMsgId) {
-          await gcPage.evaluate(id => globalThis.game.messages.get(id)?.delete?.(), warmupMsgId).catch(() => {});
+        const quickWeaponId = warmupMsgId?.weaponId ?? null;
+        if (warmupMsgId?.msgId) {
+          await gcPage.evaluate(id => globalThis.game.messages.get(id)?.delete?.(), warmupMsgId.msgId).catch(() => {});
           await player1Page.waitForTimeout(300);
         }
+
+        await setForcedD20(player1Page, 15);
+        // Reset Player1's combatant actions so warmup + test have full action budget on Player1's turn.
+        await setForcedD20(player1Page, 15);
+        await gcPage.evaluate(async fx => {
+          const combat = globalThis.game.combats.get(fx.combatId);
+          const c = combat?.turns?.find(t => t.actorId === fx.p1SampleId);
+          if (c) await c.unsetFlag("spycraft2", "actions").catch(() => {});
+        }, fixtures);
+        await player1Page.waitForTimeout(250);
 
         const beforeIds = await player1Page.evaluate(async fx => {
           const g = globalThis.game;
@@ -296,15 +338,29 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         await startDomAccounting(player1Page);
 
         // Shift-click weapon attack for quick attack (1 activation), then Shift-click damage (1 activation)
-        const atkBtn = player1Page
-          .locator('.spycraft2.sheet.agent .dashboard-weapons [data-action="rollAttack"]')
-          .first();
+        const atkBtn = quickWeaponId
+          ? player1Page
+              .locator(
+                `.spycraft2.sheet.agent .dashboard-weapons [data-item-id="${quickWeaponId}"] [data-action="rollAttack"]`
+              )
+              .first()
+          : player1Page.locator('.spycraft2.sheet.agent .dashboard-weapons [data-action="rollAttack"]').first();
         if ((await atkBtn.count()) === 0) {
           await readDomAccounting(player1Page);
           return { status: "fail", reason: "No weapon rollAttack button found on Agent Play sheet." };
         }
         await clickTracked(player1Page, atkBtn, counter, "shift-roll-attack", { modifiers: ["Shift"] });
         await player1Page.waitForTimeout(650);
+
+        const quickDlg = await player1Page.evaluate(() => {
+          const dlg = [...document.querySelectorAll("dialog[open]")].at(-1);
+          return dlg
+            ? {
+                title: dlg.querySelector(".window-title")?.textContent?.trim() ?? "",
+                text: dlg.textContent?.slice(0, 240) ?? ""
+              }
+            : null;
+        });
 
         // GC resolves the attack (independent participant) so Player1's quick damage answers a resolved hit without confirmDamageBeforeResolve.
         const atkMsgId = await player1Page.evaluate(prev => {
@@ -317,22 +373,41 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         }, beforeIds);
         if (atkMsgId) {
           const gcCover = gcPage
-            .locator(`.chat-message[data-message-id="${atkMsgId}"] select.sc2-inline-cover`)
+            .locator(`#chat .chat-log .chat-message[data-message-id="${atkMsgId}"] select.sc2-inline-cover`)
             .first();
           if ((await gcCover.count()) > 0) await gcCover.selectOption({ label: "No cover" }).catch(() => {});
-          const gcResolve = gcPage.locator(`.chat-message[data-message-id="${atkMsgId}"] .sc2-primary-action`).first();
+          const gcResolve = gcPage
+            .locator(`#chat .chat-log .chat-message[data-message-id="${atkMsgId}"] .sc2-primary-action`)
+            .first();
           if ((await gcResolve.count()) > 0) {
+            await gcResolve.scrollIntoViewIfNeeded().catch(() => {});
             await gcResolve.click({ timeout: 5000 });
             await player1Page.waitForTimeout(600);
           }
         }
 
-        const dmgBtn = player1Page
-          .locator('.spycraft2.sheet.agent .dashboard-weapons [data-action="rollDamage"]')
-          .first();
+        const dmgBtn = quickWeaponId
+          ? player1Page
+              .locator(
+                `.spycraft2.sheet.agent .dashboard-weapons [data-item-id="${quickWeaponId}"] [data-action="rollDamage"]`
+              )
+              .first()
+          : player1Page.locator('.spycraft2.sheet.agent .dashboard-weapons [data-action="rollDamage"]').first();
         if ((await dmgBtn.count()) > 0) {
           await clickTracked(player1Page, dmgBtn, counter, "shift-roll-damage", { modifiers: ["Shift"] });
-          await player1Page.waitForTimeout(650);
+          await player1Page
+            .waitForFunction(
+              prev => {
+                const s = new Set(prev);
+                return [...globalThis.game.messages.values()].some(
+                  m => !s.has(m.id) && m.flags?.spycraft2?.checkKind === "damage"
+                );
+              },
+              beforeIds,
+              { timeout: 5000 }
+            )
+            .catch(() => {});
+          await player1Page.waitForTimeout(300);
         }
 
         const dom = await readDomAccounting(player1Page);
@@ -344,7 +419,17 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           const created = [...globalThis.game.messages.values()].filter(m => !s.has(m.id));
           return {
             ids: created.map(m => m.id),
-            kinds: created.map(m => ({ id: m.id, checkKind: m.flags?.spycraft2?.checkKind ?? null })),
+            kinds: created.map(m => ({
+              id: m.id,
+              checkKind: m.flags?.spycraft2?.checkKind ?? null,
+              snippet: String(m.content ?? "")
+                .replace(/<[^>]+>/g, " ")
+                .trim()
+                .slice(0, 120)
+            })),
+            notifs: [...document.querySelectorAll("#notifications .notification")]
+              .map(n => n.textContent?.trim())
+              .slice(-5),
             hasAttack: created.some(m => m.flags?.spycraft2?.checkKind === "attack"),
             hasDamage: created.some(m => m.flags?.spycraft2?.checkKind === "damage")
           };
@@ -358,9 +443,10 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
             !posted.hasAttack || !posted.hasDamage
               ? `Expected both attack and damage cards (attack=${posted.hasAttack}, damage=${posted.hasDamage}).`
               : evalRes.violations.join("; "),
-          evidence: { posted, ...evalRes }
+          evidence: { quickDlg, posted, ...evalRes }
         };
       } finally {
+        await clearForcedD20(player1Page).catch(() => {});
         await readDomAccounting(player1Page).catch(() => {});
         await closeOpenWindows(player1Page).catch(() => {});
         await player1Page.evaluate(() => globalThis.game.user?.updateTokenTargets?.([])).catch(() => {});
@@ -397,6 +483,15 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
     async () => {
       let atkMsgId = null;
       try {
+        // Ensure GC action dice are initialized for this session before rolling the Special NPC attack
+        await gcPage.evaluate(async () => {
+          const g = globalThis.game;
+          if (g.spycraft2?.gcDice?.initialize) {
+            await g.spycraft2.gcDice.initialize({ playersPresent: 2, caliber: 2, replaceExisting: true });
+          }
+        });
+        await gcPage.waitForTimeout(250);
+
         atkMsgId = await gcPage.evaluate(async fx => {
           const g = globalThis.game;
           const attacker = g.actors.get(fx.npcs.special);
@@ -502,15 +597,8 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         msgId = await player1Page.evaluate(async fx => {
           const g = globalThis.game;
           const actor = g.actors.get(fx.p1SampleId);
-          const blindSkills = new Set(["notice", "senseMotive", "search", "investigate", "resolve"]);
-          const skillKey =
-            Object.keys(actor.system?.skillTotals ?? {}).find(
-              k => !blindSkills.has(k) && Number(actor.system.skillTotals[k]?.ranks ?? 0) > 0
-            ) ??
-            Object.keys(actor.system?.skillTotals ?? {}).find(k => !blindSkills.has(k)) ??
-            "acrobatics";
           const before = new Set([...g.messages.keys()]);
-          void actor.rollSkill(skillKey, null, { quick: true });
+          void actor.rollSkill("acrobatics", null, { quick: true });
           for (let i = 0; i < 25; i++) {
             await new Promise(r => setTimeout(r, 150));
             const dlgBtn = document.querySelector(
@@ -528,7 +616,7 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         if (!msgId) return { status: "fail", reason: "Skill card did not post for action-die boost test." };
         await expandSidebar(player1Page, "chat");
         await player1Page
-          .locator(`.chat-log .chat-message[data-message-id="${msgId}"]`)
+          .locator(`#chat .chat-log .chat-message[data-message-id="${msgId}"]`)
           .first()
           .waitFor({ state: "attached", timeout: 4000 })
           .catch(() => {});
@@ -540,14 +628,14 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         );
         const boostBtn = player1Page
           .locator(
-            `.chat-log .chat-message[data-message-id="${msgId}"] button[data-roll-control="quickBoostControl"], .chat-log .chat-message[data-message-id="${msgId}"] button`
+            `#chat .chat-log .chat-message[data-message-id="${msgId}"] button[data-roll-control="quickBoostControl"], #chat .chat-log .chat-message[data-message-id="${msgId}"] button`
           )
           .filter({ hasText: /\b\d+\s+die\b|action die/i })
           .first();
         if ((await boostBtn.count()) === 0) {
           const cardDiag = await player1Page.evaluate(
             ({ fx, id }) => {
-              const el = document.querySelector(`.chat-log .chat-message[data-message-id="${id}"]`);
+              const el = document.querySelector(`#chat .chat-log .chat-message[data-message-id="${id}"]`);
               const msg = globalThis.game.messages.get(id);
               const actor = globalThis.game.actors.get(fx.p1SampleId);
               return {
@@ -771,6 +859,17 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           evidence: { atkMsgId, setup, resolved, ...evalRes }
         };
       } finally {
+        if (reactivateCombat) {
+          reactivateCombat = false;
+          await gcPage
+            .evaluate(async fx => {
+              const combat = globalThis.game.combats.get(fx.combatId);
+              if (combat && (!combat.active || !combat.started)) {
+                await combat.update({ active: true, round: Math.max(1, Number(combat.round) || 1), turn: 0 });
+              }
+            }, fixtures)
+            .catch(() => {});
+        }
         await clearForcedD20(gcPage).catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});
         await gcPage
@@ -880,6 +979,17 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           evidence: { reqMsgId, replyCheck, gcEval, p1Eval }
         };
       } finally {
+        if (reactivateCombat) {
+          reactivateCombat = false;
+          await gcPage
+            .evaluate(async fx => {
+              const combat = globalThis.game.combats.get(fx.combatId);
+              if (combat && (!combat.active || !combat.started)) {
+                await combat.update({ active: true, round: Math.max(1, Number(combat.round) || 1), turn: 0 });
+              }
+            }, fixtures)
+            .catch(() => {});
+        }
         await readDomAccounting(gcPage).catch(() => {});
         await readDomAccounting(player1Page).catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});
@@ -900,28 +1010,39 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
       title: "GC Console mission/clock control advances within <= 1 activation and 0 mandatory scroll"
     },
     async () => {
+      reactivateCombat = false;
       try {
         await closeOpenWindows(gcPage);
-        await gcPage.evaluate(async () => {
+        await gcPage.evaluate(async fx => {
+          const combat = globalThis.game.combats.get(fx.combatId);
+          if (combat?.active) await combat.update({ active: false });
           const { openGCConsole } = await import("/systems/spycraft2/module/apps/gc/console.mjs");
-          await openGCConsole({ window: true });
-        });
+          const app = await openGCConsole({ window: true });
+          await app?.showView?.("play");
+        }, fixtures);
+        reactivateCombat = true;
         await gcPage.waitForTimeout(550);
+        // Expand the Game Clock section if collapsed so its direct clockStep button is visible
+        await gcPage.evaluate(() => {
+          for (const d of document.querySelectorAll(".gc-console details")) {
+            if (d.querySelector('[data-action="clockStep"], [data-action="advanceConflict"]')) d.open = true;
+          }
+        });
+        await gcPage.waitForTimeout(200);
 
         const clockBtn = gcPage
           .locator(
-            '.gc-console button[data-action*="advance" i]:visible, .gc-console button[data-action*="clockAdvance" i]:visible'
+            '.gc-console button[data-action="shellClockStep"]:visible, .gc-console button[data-action="clockStep"]:visible, .gc-console button[data-action="advanceConflict"]:visible'
           )
           .first();
         if ((await clockBtn.count()) === 0) {
           return {
-            status: "not-tested",
-            reason:
-              "No direct clock/stage advance button visible in the current GC Console tab without an active clock."
+            status: "fail",
+            reason: "No shellClockStep, clockStep, or advanceConflict button rendered in GC Console Play view."
           };
         }
 
-        const beforeText = await gcPage.locator(".gc-console").first().innerText();
+        const beforeClock = await gcPage.evaluate(() => globalThis.game.time?.worldTime ?? null);
         const counter = createInteractionCounter("GC1");
         await startDomAccounting(gcPage);
         await clickTracked(gcPage, clockBtn, counter, "console-clock-advance");
@@ -929,16 +1050,29 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         const dom = await readDomAccounting(gcPage);
         const snap = mergeDomIntoCounter(counter, dom);
         const evalRes = evaluateInteractionBudget(snap, { maxActivations: 1, requireNoMandatoryScroll: true });
-        const afterText = await gcPage.locator(".gc-console").first().innerText();
-        const stateChanged = beforeText !== afterText;
+        const afterClock = await gcPage.evaluate(() => globalThis.game.time?.worldTime ?? null);
+        const stateChanged = beforeClock !== afterClock;
 
         const ok = stateChanged && evalRes.pass;
         return {
           status: ok ? "pass" : "fail",
-          reason: !stateChanged ? "Clock/stage advance click produced no state change." : evalRes.violations.join("; "),
-          evidence: { stateChanged, ...evalRes }
+          reason: !stateChanged
+            ? `Clock/stage advance click produced no worldTime change (${beforeClock} -> ${afterClock}).`
+            : evalRes.violations.join("; "),
+          evidence: { beforeClock, afterClock, stateChanged, ...evalRes }
         };
       } finally {
+        if (reactivateCombat) {
+          reactivateCombat = false;
+          await gcPage
+            .evaluate(async fx => {
+              const combat = globalThis.game.combats.get(fx.combatId);
+              if (combat && (!combat.active || !combat.started)) {
+                await combat.update({ active: true, round: Math.max(1, Number(combat.round) || 1), turn: 0 });
+              }
+            }, fixtures)
+            .catch(() => {});
+        }
         await clearForcedD20(gcPage).catch(() => {});
         await readDomAccounting(gcPage).catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});
@@ -971,18 +1105,38 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         await startDomAccounting(player1Page);
         const skillBtn = player1Page
           .locator(
-            '.spycraft2.sheet.agent .dashboard-skills [data-action="rollSkill"][data-skill="athletics"], .spycraft2.sheet.agent .dashboard-skills [data-action="rollSkill"][data-skill="acrobatics"], .spycraft2.sheet.agent .dashboard-skills [data-action="rollSkill"]'
+            '.spycraft2.sheet.agent .dashboard-skills [data-action="rollSkill"][data-skill="mechanics"], .spycraft2.sheet.agent .dashboard-skills [data-action="rollSkill"][data-skill="computers"], .spycraft2.sheet.agent .dashboard-skills [data-action="rollSkill"][data-skill="athletics"], .spycraft2.sheet.agent .dashboard-skills [data-action="rollSkill"]'
           )
           .first();
         if ((await skillBtn.count()) === 0) {
           await readDomAccounting(player1Page);
           return { status: "fail", reason: "No skill button on Agent Play dashboard." };
         }
+        // 1. Open skill dialog
         await clickTracked(player1Page, skillBtn, counter, "open-skill-dialog");
         await player1Page.waitForTimeout(550);
+        // 2. Answer unanswered gearStatus (and focus if needed) so the skill dialog validates cleanly
+        const gearSel = player1Page.locator('dialog[open] select[name="gearStatus"]').last();
+        if ((await gearSel.count()) > 0) {
+          const curVal = await gearSel.inputValue().catch(() => "");
+          if (curVal === "unknown") {
+            const gearDetails = gearSel.locator("xpath=ancestor::details[1]");
+            if ((await gearDetails.count()) > 0) {
+              await gearDetails.evaluate(d => {
+                d.open = true;
+              });
+            }
+            await gearSel.selectOption({ index: 1 }).catch(() => {});
+            counter.recordClick("answer-gear-status");
+            await player1Page.waitForTimeout(200);
+          }
+        }
+        // Submit skill dialog (use primary/confirm button, never Cancel!)
         const dlgSubmit = player1Page
-          .locator('dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action')
-          .last();
+          .locator(
+            'dialog[open]:last-of-type footer button[data-action="ok"], dialog[open]:last-of-type footer button[data-action="roll"], dialog[open]:last-of-type footer button.sc2-primary-action, dialog[open]:last-of-type footer button[type="submit"]:not([data-action="cancel"])'
+          )
+          .first();
         if ((await dlgSubmit.count()) > 0) {
           await clickTracked(player1Page, dlgSubmit, counter, "submit-gear-skill-dialog");
           await player1Page.waitForTimeout(600);
@@ -1007,6 +1161,7 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           evidence: { postedMsgId, ...evalRes }
         };
       } finally {
+        await clearForcedD20(player1Page).catch(() => {});
         await readDomAccounting(player1Page).catch(() => {});
         await closeOpenWindows(player1Page).catch(() => {});
         if (postedMsgId) {
@@ -1027,6 +1182,7 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
     async () => {
       const createdIds = [];
       let origTgt = null;
+      let freshTempWeaponId = null;
       try {
         await closeOpenWindows(player1Page);
         origTgt = await gcPage.evaluate(async fx => {
@@ -1046,6 +1202,14 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           return prev;
         }, fixtures);
         await player1Page.waitForTimeout(350);
+
+        await setForcedD20(player1Page, 15);
+        await gcPage.evaluate(async fx => {
+          const combat = globalThis.game.combats.get(fx.combatId);
+          const c = combat?.turns?.find(t => t.actorId === fx.p1SampleId);
+          if (c) await c.unsetFlag("spycraft2", "actions").catch(() => {});
+        }, fixtures);
+        await player1Page.waitForTimeout(250);
 
         const beforeIds = await player1Page.evaluate(async fx => {
           const g = globalThis.game;
@@ -1068,16 +1232,71 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         }, origTgt?.id);
         counter.recordClick("fresh-target-select");
 
-        // 2. Attack (Shift-click; if fresh target opens dialog, submit counts toward <= 3)
-        const atkBtn = player1Page
-          .locator('.spycraft2.sheet.agent .dashboard-weapons [data-action="rollAttack"]')
-          .first();
+        // Give Player1 a fresh unpolluted damaging weapon for this row so prior row's lastTargets doesn't cascade!
+        const freshWeaponId = await player1Page.evaluate(async fx => {
+          const g = globalThis.game;
+          const actor = g.actors.get(fx.p1SampleId);
+          const damaging = actor.items.filter(
+            i => i.type === "weapon" && /\d+d\d+/i.test(String(i.system?.damage ?? "")) && !/stun/i.test(i.name)
+          );
+          if (damaging.length >= 2) return damaging[1].id;
+          return null;
+        }, fixtures);
+        let usedWeaponId = freshWeaponId;
+        if (!usedWeaponId) {
+          freshTempWeaponId = await gcPage.evaluate(async fx => {
+            const actor = globalThis.game.actors.get(fx.p1SampleId);
+            const [created] = await actor.createEmbeddedDocuments("Item", [
+              {
+                name: "Field Knife",
+                type: "weapon",
+                system: {
+                  damage: "1d6",
+                  range: 0,
+                  weaponCategory: "melee",
+                  maxRangeIncrements: 0,
+                  threat: 19,
+                  error: 1,
+                  equipped: true,
+                  carried: true,
+                  proficiency: "melee"
+                }
+              }
+            ]);
+            return created.id;
+          }, fixtures);
+          usedWeaponId = freshTempWeaponId;
+          await player1Page.waitForTimeout(300);
+          await player1Page.evaluate(async fx => {
+            await globalThis.game.actors.get(fx.p1SampleId)?.sheet?.render?.({ force: true });
+          }, fixtures);
+          await player1Page.waitForTimeout(300);
+        }
+
+        // 2. Attack (Shift-click; record why any dialog opened so budget overruns are diagnosed precisely)
+        const atkBtn = usedWeaponId
+          ? player1Page
+              .locator(
+                `.spycraft2.sheet.agent .dashboard-weapons [data-item-id="${usedWeaponId}"] [data-action="rollAttack"]`
+              )
+              .first()
+          : player1Page.locator('.spycraft2.sheet.agent .dashboard-weapons [data-action="rollAttack"]').first();
         await clickTracked(player1Page, atkBtn, counter, "fresh-attack", { modifiers: ["Shift"] });
         await player1Page.waitForTimeout(550);
+        let freshDlgInfo = null;
         const atkDlg = player1Page
-          .locator('dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action')
-          .last();
+          .locator(
+            'dialog[open]:last-of-type footer button[data-action="ok"], dialog[open]:last-of-type footer button[data-action="roll"], dialog[open]:last-of-type footer button.sc2-primary-action, dialog[open]:last-of-type footer button[type="submit"]:not([data-action="cancel"])'
+          )
+          .first();
         if ((await atkDlg.count()) > 0) {
+          freshDlgInfo = await player1Page.evaluate(() => {
+            const dlg = [...document.querySelectorAll("dialog[open]")].at(-1);
+            return {
+              title: dlg?.querySelector?.(".window-title")?.textContent?.trim() ?? "",
+              hint: dlg?.querySelector?.(".hint, p")?.textContent?.trim()?.slice(0, 160) ?? ""
+            };
+          });
           await clickTracked(player1Page, atkDlg, counter, "fresh-attack-dialog-submit");
           await player1Page.waitForTimeout(550);
         }
@@ -1093,11 +1312,14 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         }, beforeIds);
         if (atkMsgId) {
           const gcCover = gcPage
-            .locator(`.chat-message[data-message-id="${atkMsgId}"] select.sc2-inline-cover`)
+            .locator(`#chat .chat-log .chat-message[data-message-id="${atkMsgId}"] select.sc2-inline-cover`)
             .first();
           if ((await gcCover.count()) > 0) await gcCover.selectOption({ label: "No cover" }).catch(() => {});
-          const gcRes = gcPage.locator(`.chat-message[data-message-id="${atkMsgId}"] .sc2-primary-action`).first();
+          const gcRes = gcPage
+            .locator(`#chat .chat-log .chat-message[data-message-id="${atkMsgId}"] .sc2-primary-action`)
+            .first();
           if ((await gcRes.count()) > 0) {
+            await gcRes.scrollIntoViewIfNeeded().catch(() => {});
             await gcRes.click({ timeout: 5000 });
             await player1Page.waitForTimeout(550);
           }
@@ -1112,12 +1334,28 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         await player1Page.waitForTimeout(350);
 
         // 3. Quick damage (Shift-click)
-        const dmgBtn = player1Page
-          .locator('.spycraft2.sheet.agent .dashboard-weapons [data-action="rollDamage"]')
-          .first();
+        const dmgBtn = usedWeaponId
+          ? player1Page
+              .locator(
+                `.spycraft2.sheet.agent .dashboard-weapons [data-item-id="${usedWeaponId}"] [data-action="rollDamage"]`
+              )
+              .first()
+          : player1Page.locator('.spycraft2.sheet.agent .dashboard-weapons [data-action="rollDamage"]').first();
         if ((await dmgBtn.count()) > 0) {
           await clickTracked(player1Page, dmgBtn, counter, "fresh-damage", { modifiers: ["Shift"] });
-          await player1Page.waitForTimeout(550);
+          await player1Page
+            .waitForFunction(
+              prev => {
+                const s = new Set(prev);
+                return [...globalThis.game.messages.values()].some(
+                  m => !s.has(m.id) && m.flags?.spycraft2?.checkKind === "damage"
+                );
+              },
+              beforeIds,
+              { timeout: 5000 }
+            )
+            .catch(() => {});
+          await player1Page.waitForTimeout(300);
         }
 
         const dom = await readDomAccounting(player1Page);
@@ -1142,9 +1380,10 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
             !posted.hasAttack || !posted.hasDamage
               ? `Expected attack & damage cards (attack=${posted.hasAttack}, damage=${posted.hasDamage}).`
               : evalRes.violations.join("; "),
-          evidence: { posted, ...evalRes }
+          evidence: { freshDlgInfo, posted, ...evalRes }
         };
       } finally {
+        await clearForcedD20(player1Page).catch(() => {});
         await readDomAccounting(player1Page).catch(() => {});
         await closeOpenWindows(player1Page).catch(() => {});
         if (origTgt) {
@@ -1164,6 +1403,14 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         }
         for (const id of createdIds) {
           await gcPage.evaluate(mid => globalThis.game.messages.get(mid)?.delete?.(), id).catch(() => {});
+        }
+        if (freshTempWeaponId) {
+          await gcPage
+            .evaluate(
+              ({ fx, wId }) => globalThis.game.actors.get(fx.p1SampleId)?.deleteEmbeddedDocuments("Item", [wId]),
+              { fx: fixtures, wId: freshTempWeaponId }
+            )
+            .catch(() => {});
         }
       }
     }
@@ -1245,44 +1492,67 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
     async () => {
       try {
         await closeOpenWindows(gcPage);
-        await gcPage.evaluate(async fx => {
-          const actor = globalThis.game.actors.get(fx.layoutStressAgentId);
-          await actor.sheet.render({ force: true });
-        }, fixtures);
-        await gcPage.waitForTimeout(450);
+        await gcPage.evaluate(async () => {
+          const { openGCConsole } = await import("/systems/spycraft2/module/apps/gc/console.mjs");
+          const app = await openGCConsole({ window: true });
+          await app?.showView?.("play");
+        });
+        await gcPage.waitForTimeout(550);
 
-        const shakenBtn = gcPage
+        const condBtn = gcPage
           .locator(
-            '.spycraft2.sheet.agent [data-action*="shaken" i]:visible, .spycraft2.sheet.agent button[aria-label*="Shaken" i]:visible'
+            '.gc-console button[data-action="openConditions"]:visible, .gc-console button[data-action="actingConditions"]:visible'
           )
           .first();
         const counter = createInteractionCounter("GC1");
         await startDomAccounting(gcPage);
         let stepped = false;
-        if ((await shakenBtn.count()) > 0) {
-          await clickTracked(gcPage, shakenBtn, counter, "shaken-step");
+        if ((await condBtn.count()) > 0) {
+          await clickTracked(gcPage, condBtn, counter, "open-acting-conditions");
           await gcPage.waitForTimeout(450);
+          const pickBtn = gcPage
+            .locator(
+              'dialog[open]:last-of-type button[data-condition]:visible, dialog[open]:last-of-type button[data-status]:visible, dialog[open]:last-of-type footer button[data-action="ok"]:visible'
+            )
+            .first();
+          if ((await pickBtn.count()) > 0) {
+            await clickTracked(gcPage, pickBtn, counter, "pick-condition");
+            await gcPage.waitForTimeout(450);
+          }
           stepped = true;
         }
         const dom = await readDomAccounting(gcPage);
         const snap = mergeDomIntoCounter(counter, dom);
         if (!stepped) {
           return {
-            status: "not-tested",
-            reason: "No direct Shaken step button rendered on the open Agent sheet for this check.",
+            status: "fail",
+            reason:
+              "No [data-action='openConditions'] or [data-action='actingConditions'] button rendered in GC Console.",
             evidence: { snap }
           };
         }
-        const evalRes = evaluateInteractionBudget(snap, { maxActivations: 1, requireNoMandatoryScroll: true });
+        const evalRes = evaluateInteractionBudget(snap, { maxActivations: 2, requireNoMandatoryScroll: true });
         return {
           status: evalRes.pass ? "pass" : "fail",
           reason: evalRes.violations.join("; "),
           evidence: { stepped, ...evalRes }
         };
       } finally {
+        if (reactivateCombat) {
+          reactivateCombat = false;
+          await gcPage
+            .evaluate(async fx => {
+              const combat = globalThis.game.combats.get(fx.combatId);
+              if (combat && (!combat.active || !combat.started)) {
+                await combat.update({ active: true, round: Math.max(1, Number(combat.round) || 1), turn: 0 });
+              }
+            }, fixtures)
+            .catch(() => {});
+        }
         await clearForcedD20(gcPage).catch(() => {});
         await readDomAccounting(gcPage).catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});
+        await resetFixtureHealth(gcPage, fixtures).catch(() => {});
       }
     }
   );
@@ -1307,17 +1577,31 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           const combat = g.combats.get(fx.combatId);
           const scene = g.scenes.get(fx.scenes.tactical);
           const guardIdx = combat.turns.findIndex(c => c.actorId === fx.npcs.special);
-          if (guardIdx >= 0) await combat.update({ turn: guardIdx });
+          if (guardIdx >= 0) {
+            await combat.update({ turn: guardIdx });
+            await combat.turns[guardIdx]?.unsetFlag("spycraft2", "actions").catch(() => {});
+          }
           const attacker = g.actors.get(fx.npcs.special);
-          const targetTok = [...scene.tokens].find(t => t.actorId === fx.layoutStressAgentId);
+          const targetTok = [...scene.tokens].find(t => t.actorId === fx.npcs.promoted);
+          const atkTok = [...scene.tokens].find(t => t.actorId === fx.npcs.special);
           const prevDef = Number(targetTok?.actor?.system?.defense?.misc ?? 0);
           const prevVit = Number(targetTok?.actor?.system?.vitality?.value ?? 10);
-          if (targetTok) await targetTok.actor.update({ "system.defense.misc": -25 });
+          const prevPos = targetTok
+            ? { id: targetTok.id, x: targetTok.x, y: targetTok.y, elevation: targetTok.elevation ?? 0 }
+            : null;
+          if (targetTok && atkTok) {
+            await targetTok.update(
+              { x: atkTok.x + 100, y: atkTok.y, elevation: atkTok.elevation ?? 0 },
+              { animate: false, teleport: true }
+            );
+            await targetTok.actor.update({ "system.defense.misc": -40 });
+          }
           await attacker.sheet.render({ force: true });
           return {
             targetTokId: targetTok?.id ?? null,
             prevDef,
             prevVit,
+            prevPos,
             turnBefore: combat.turn,
             beforeIds: [...g.messages.keys()]
           };
@@ -1354,36 +1638,59 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         }, setup.beforeIds);
         if (atkMsgId) createdIds.push(atkMsgId);
 
-        // 3. Resolve
+        // 3. Resolve (skip if quick NPC attack already auto-resolved via resolveQuickAttack!)
+        let atkDiag = null;
         if (atkMsgId) {
-          const coverSel = gcPage
-            .locator(`.chat-message[data-message-id="${atkMsgId}"] select.sc2-inline-cover`)
-            .first();
-          if ((await coverSel.count()) > 0) await coverSel.selectOption({ label: "No cover" }).catch(() => {});
-          const resBtn = gcPage.locator(`.chat-message[data-message-id="${atkMsgId}"] .sc2-primary-action`).first();
-          if ((await resBtn.count()) > 0) {
-            await clickTracked(gcPage, resBtn, counter, "hit-resolve");
-            await gcPage.waitForTimeout(650);
+          await gcPage.waitForTimeout(450);
+          atkDiag = await gcPage.evaluate(id => {
+            const m = globalThis.game.messages.get(id);
+            return {
+              res: m?.flags?.spycraft2?.attackResolution ?? null,
+              buttons: [
+                ...document.querySelectorAll(`#chat .chat-log .chat-message[data-message-id="${id}"] button`)
+              ].map(b => ({ text: b.textContent?.trim(), disabled: b.disabled }))
+            };
+          }, atkMsgId);
+          const alreadyResolved = Boolean(atkDiag?.res);
+          if (!alreadyResolved) {
+            const coverSel = gcPage
+              .locator(`#chat .chat-log .chat-message[data-message-id="${atkMsgId}"] select.sc2-inline-cover`)
+              .first();
+            if ((await coverSel.count()) > 0) await coverSel.selectOption({ label: "No cover" }).catch(() => {});
+            const resBtn = gcPage
+              .locator(`#chat .chat-log .chat-message[data-message-id="${atkMsgId}"] .sc2-primary-action`)
+              .first();
+            if ((await resBtn.count()) > 0) {
+              await resBtn.scrollIntoViewIfNeeded().catch(() => {});
+              await clickTracked(gcPage, resBtn, counter, "hit-resolve");
+              await gcPage.waitForTimeout(750);
+            }
           }
         }
 
         // 4. Roll damage
         const beforeDmg = await gcPage.evaluate(() => [...globalThis.game.messages.keys()]);
         const dmgBtn = gcPage
-          .locator(`.chat-message[data-message-id="${atkMsgId}"] button`)
+          .locator(`#chat .chat-log .chat-message[data-message-id="${atkMsgId}"] button`)
           .filter({ hasText: /Roll.*damage|Roll \d/i })
           .first();
         let dmgMsgId = null;
         if ((await dmgBtn.count()) > 0) {
+          await dmgBtn.scrollIntoViewIfNeeded().catch(() => {});
           await clickTracked(gcPage, dmgBtn, counter, "hit-roll-damage", { modifiers: ["Shift"] });
-          await gcPage.waitForTimeout(600);
-          const dlgBtn = gcPage
-            .locator('dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action')
-            .last();
-          if ((await dlgBtn.count()) > 0) {
-            await dlgBtn.click({ timeout: 5000 });
-            await gcPage.waitForTimeout(600);
-          }
+          await gcPage
+            .waitForFunction(
+              prev => {
+                const s = new Set(prev);
+                return [...globalThis.game.messages.values()].some(
+                  m => !s.has(m.id) && m.flags?.spycraft2?.checkKind === "damage"
+                );
+              },
+              beforeDmg,
+              { timeout: 5000 }
+            )
+            .catch(() => {});
+          await gcPage.waitForTimeout(300);
           dmgMsgId = await gcPage.evaluate(prev => {
             const s = new Set(prev);
             return (
@@ -1398,10 +1705,11 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         // 5. Apply damage
         if (dmgMsgId) {
           const applyBtn = gcPage
-            .locator(`.chat-message[data-message-id="${dmgMsgId}"] button`)
+            .locator(`#chat .chat-log .chat-message[data-message-id="${dmgMsgId}"] button`)
             .filter({ hasText: /Apply/i })
             .first();
           if ((await applyBtn.count()) > 0) {
+            await applyBtn.scrollIntoViewIfNeeded().catch(() => {});
             await clickTracked(gcPage, applyBtn, counter, "hit-apply-damage");
             await gcPage.waitForTimeout(650);
           }
@@ -1421,8 +1729,11 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         const evalRes = evaluateInteractionBudget(snap, { maxActivations: 6, requireNoMandatoryScroll: true });
 
         const vitAfter = await gcPage.evaluate(
-          fx => Number(globalThis.game.actors.get(fx.layoutStressAgentId)?.system?.vitality?.value ?? 0),
-          fixtures
+          ({ fx, tid }) =>
+            Number(
+              globalThis.game.scenes.get(fx.scenes.tactical)?.tokens.get(tid)?.actor?.system?.vitality?.value ?? 0
+            ),
+          { fx: fixtures, tid: setup.targetTokId }
         );
         const ok = Boolean(atkMsgId && dmgMsgId) && vitAfter < origVit && evalRes.pass;
         return {
@@ -1433,16 +1744,27 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
               : vitAfter >= origVit
                 ? `Target vitality did not drop (${vitAfter} >= ${origVit}).`
                 : evalRes.violations.join("; "),
-          evidence: { atkMsgId, dmgMsgId, origVit, vitAfter, ...evalRes }
+          evidence: { atkMsgId, atkDiag, dmgMsgId, origVit, vitAfter, ...evalRes }
         };
       } finally {
+        if (reactivateCombat) {
+          reactivateCombat = false;
+          await gcPage
+            .evaluate(async fx => {
+              const combat = globalThis.game.combats.get(fx.combatId);
+              if (combat && (!combat.active || !combat.started)) {
+                await combat.update({ active: true, round: Math.max(1, Number(combat.round) || 1), turn: 0 });
+              }
+            }, fixtures)
+            .catch(() => {});
+        }
         await clearForcedD20(gcPage).catch(() => {});
         await readDomAccounting(gcPage).catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});
         await gcPage
           .evaluate(
             async ({ fx, def, vit, ids }) => {
-              const a = globalThis.game.actors.get(fx.layoutStressAgentId);
+              const a = globalThis.game.actors.get(fx.npcs.promoted);
               if (a) await a.update({ "system.defense.misc": def, "system.vitality.value": vit });
               for (const id of ids)
                 await globalThis.game.messages
@@ -1468,6 +1790,15 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
     async () => {
       let atkMsgId = null;
       try {
+        // Ensure GC action dice are initialized for this session before rolling the Special NPC attack
+        await gcPage.evaluate(async () => {
+          const g = globalThis.game;
+          if (g.spycraft2?.gcDice?.initialize) {
+            await g.spycraft2.gcDice.initialize({ playersPresent: 2, caliber: 2, replaceExisting: true });
+          }
+        });
+        await gcPage.waitForTimeout(250);
+
         atkMsgId = await gcPage.evaluate(async fx => {
           const g = globalThis.game;
           const attacker = g.actors.get(fx.npcs.special);
@@ -1489,8 +1820,8 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         await gcPage.waitForTimeout(450);
 
         const gcDieBtn = gcPage
-          .locator(`.chat-log .chat-message[data-message-id="${atkMsgId}"] button`)
-          .filter({ hasText: /\b\d+\s+die\b|GC die|action die/i })
+          .locator(`#chat .chat-log .chat-message[data-message-id="${atkMsgId}"] button`)
+          .filter({ hasText: /GC boost|\b\d+\s+die\b|GC die|action die/i })
           .first();
         if ((await gcDieBtn.count()) === 0) {
           return {
@@ -1511,6 +1842,17 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           evidence: { atkMsgId, ...evalRes }
         };
       } finally {
+        if (reactivateCombat) {
+          reactivateCombat = false;
+          await gcPage
+            .evaluate(async fx => {
+              const combat = globalThis.game.combats.get(fx.combatId);
+              if (combat && (!combat.active || !combat.started)) {
+                await combat.update({ active: true, round: Math.max(1, Number(combat.round) || 1), turn: 0 });
+              }
+            }, fixtures)
+            .catch(() => {});
+        }
         await readDomAccounting(gcPage).catch(() => {});
         if (atkMsgId)
           await gcPage.evaluate(id => globalThis.game.messages.get(id)?.delete?.(), atkMsgId).catch(() => {});
@@ -1529,6 +1871,15 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
     async () => {
       let reqMsgId = null;
       try {
+        // Control Player1's token on the canvas so the "Selected" recipient preset has a valid recipient!
+        await gcPage.evaluate(fx => {
+          const scene = globalThis.game.scenes.get(fx.scenes.tactical);
+          const p1Tok = [...scene.tokens].find(t => t.actorId === fx.p1SampleId);
+          const placeable = globalThis.canvas.tokens.placeables.find(p => p.id === p1Tok?.id);
+          if (placeable) placeable.control({ releaseOthers: true });
+        }, fixtures);
+        await gcPage.waitForTimeout(250);
+
         const beforeIds = await gcPage.evaluate(() => [...globalThis.game.messages.keys()]);
         const gcCounter = createInteractionCounter("GC1");
         await startDomAccounting(gcPage);
@@ -1542,7 +1893,9 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
 
         // Select "Selected" audience if present, then submit
         const audSel = gcPage
-          .locator('dialog[open] select[name="audience"], dialog[open] select[name="target"]')
+          .locator(
+            'dialog[open] select[name="preset"], dialog[open] select[name="audience"], dialog[open] select[name="target"]'
+          )
           .first();
         if ((await audSel.count()) > 0) {
           const picked = await audSel.evaluate(sel => {
@@ -1559,8 +1912,10 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           if (picked) gcCounter.recordClick("select-audience");
         }
         const submitBtn = gcPage
-          .locator('dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action')
-          .last();
+          .locator(
+            'dialog[open]:last-of-type footer button[data-action="ok"], dialog[open]:last-of-type footer button[data-action="request"], dialog[open]:last-of-type footer button.sc2-primary-action, dialog[open]:last-of-type footer button[type="submit"]:not([data-action="cancel"])'
+          )
+          .first();
         if ((await submitBtn.count()) > 0) {
           await clickTracked(gcPage, submitBtn, gcCounter, "submit-selected-request");
         }
@@ -1611,6 +1966,17 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           evidence: { reqMsgId, gcEval, p1Eval, fullSequenceActivations }
         };
       } finally {
+        if (reactivateCombat) {
+          reactivateCombat = false;
+          await gcPage
+            .evaluate(async fx => {
+              const combat = globalThis.game.combats.get(fx.combatId);
+              if (combat && (!combat.active || !combat.started)) {
+                await combat.update({ active: true, round: Math.max(1, Number(combat.round) || 1), turn: 0 });
+              }
+            }, fixtures)
+            .catch(() => {});
+        }
         await readDomAccounting(gcPage).catch(() => {});
         await readDomAccounting(player1Page).catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});
@@ -1713,44 +2079,103 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         // Placement measured separately before post-damage settlement boundary:
         const placementCounter = createInteractionCounter("GC1-blast-placement");
         const placeBtn = gcPage
-          .locator(`.chat-log .chat-message[data-message-id="${dmgMsgId}"] button`)
+          .locator(`#chat .chat-log .chat-message[data-message-id="${dmgMsgId}"] button`)
           .filter({ hasText: /Place Ground Zero|Blast|Ground Zero/i })
           .first();
         let placed = false;
+        let clickedResolve = false;
         if ((await placeBtn.count()) > 0) {
+          await placeBtn.scrollIntoViewIfNeeded().catch(() => {});
+          // Placement step 1: Click Place Ground Zero -> opens Place Ground Zero dialog
           await clickTracked(gcPage, placeBtn, placementCounter, "click-place-ground-zero");
-          await gcPage.waitForTimeout(450);
-          const pt = await worldPointToScreen(gcPage, setup.groundZeroWorld.x, setup.groundZeroWorld.y, { pan: true });
-          if (pt) {
-            await gcPage.mouse.click(pt.x, pt.y);
-            placementCounter.recordClick("canvas-click-ground-zero");
-            placed = true;
-            await gcPage.waitForTimeout(800);
+          await gcPage.waitForTimeout(550);
+          const gzDlg = gcPage.locator("dialog[open]").last();
+          if ((await gzDlg.count()) > 0) {
+            await gcPage.evaluate(({ x, y }) => {
+              const dlg = [...document.querySelectorAll("dialog[open]")].at(-1);
+              if (!dlg) return;
+              const col = dlg.querySelector('input[name="x"]');
+              const row = dlg.querySelector('input[name="y"]');
+              if (col) {
+                col.value = String(Math.floor(x / globalThis.canvas.grid.size));
+                col.dispatchEvent(new Event("input", { bubbles: true }));
+                col.dispatchEvent(new Event("change", { bubbles: true }));
+              }
+              if (row) {
+                row.value = String(Math.floor(y / globalThis.canvas.grid.size));
+                row.dispatchEvent(new Event("input", { bubbles: true }));
+                row.dispatchEvent(new Event("change", { bubbles: true }));
+              }
+              const atk = dlg.querySelector('input[name="attack"]');
+              if (atk && !atk.value) {
+                atk.value = "20";
+                atk.dispatchEvent(new Event("input", { bubbles: true }));
+                atk.dispatchEvent(new Event("change", { bubbles: true }));
+              }
+            }, setup.groundZeroWorld);
+            const gzSubmit = gcPage
+              .locator(
+                'dialog[open]:last-of-type footer button[data-action="ok"], dialog[open]:last-of-type footer button.sc2-primary-action, dialog[open]:last-of-type footer button[type="submit"]:not([data-action="cancel"])'
+              )
+              .first();
+            if ((await gzSubmit.count()) > 0) {
+              // Placement step 2: Check attack -> opens Confirm Ground Zero dialog
+              await clickTracked(gcPage, gzSubmit, placementCounter, "submit-ground-zero");
+              placed = true;
+              await gcPage.waitForTimeout(700);
+            }
           }
         }
 
-        // Now count GC activations from post-damage/placed -> Resolve ready targets (<= 3 GC actions)
+        // Now count GC post-placement settlement activations (Review exposure -> Resolve ready targets: <= 3 GC actions)
         const counter = createInteractionCounter("GC1-6target-blast");
         await startDomAccounting(gcPage);
-        const resolveReadyBtn = gcPage
-          .locator(`.chat-log .chat-message[data-message-id="${dmgMsgId}"] button, dialog[open] button`)
-          .filter({ hasText: /Resolve ready|Resolve blast|Settle/i })
+        const reviewExposureBtn = gcPage
+          .locator("dialog[open]:last-of-type footer button")
+          .filter({ hasText: /Review exposure/i })
           .first();
-        let clickedResolve = false;
+        if ((await reviewExposureBtn.count()) > 0) {
+          await clickTracked(gcPage, reviewExposureBtn, counter, "review-exposure");
+          await gcPage.waitForTimeout(750);
+        }
+
+        const resolveReadyBtn = gcPage
+          .locator(
+            'dialog[open]:last-of-type footer button, #chat .chat-log .chat-message[data-message-id="' +
+              dmgMsgId +
+              '"] button'
+          )
+          .filter({ hasText: /Resolve ready|Resolve blast|Confirm|Settle/i })
+          .first();
         if ((await resolveReadyBtn.count()) > 0) {
           await clickTracked(gcPage, resolveReadyBtn, counter, "resolve-ready-targets");
           clickedResolve = true;
-          await gcPage.waitForTimeout(1400);
+          await gcPage.waitForTimeout(1600);
         }
         const dom = await readDomAccounting(gcPage);
         const snap = mergeDomIntoCounter(counter, dom);
         const evalRes = evaluateInteractionBudget(snap, { maxActivations: 3, requireNoMandatoryScroll: true });
 
         if (!clickedResolve) {
+          const blastDiag = await gcPage.evaluate(
+            id => ({
+              openDialogs: [...document.querySelectorAll("dialog[open]")].map(d => ({
+                title: d.querySelector(".window-title")?.textContent?.trim(),
+                buttons: [...d.querySelectorAll("footer button")].map(b => b.textContent?.trim())
+              })),
+              notifs: [...document.querySelectorAll("#notifications .notification")]
+                .map(n => n.textContent?.trim())
+                .slice(-5),
+              cardButtons: [
+                ...document.querySelectorAll(`#chat .chat-log .chat-message[data-message-id="${id}"] button`)
+              ].map(b => b.textContent?.trim())
+            }),
+            dmgMsgId
+          );
           return {
             status: "fail",
             reason: `No 'Resolve ready targets' button rendered after placing Ground Zero (placed=${placed}).`,
-            evidence: { setup, placed, placement: placementCounter.snapshot(), evalRes }
+            evidence: { setup, placed, blastDiag, evalRes }
           };
         }
         const settledCount = await gcPage.evaluate(async id => {
@@ -1768,9 +2193,20 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
             settledCount < 1
               ? `Expected blast targets settled, observed ${settledCount}.`
               : evalRes.violations.join("; "),
-          evidence: { setup, placed, placement: placementCounter.snapshot(), settledCount, ...evalRes }
+          evidence: { setup, placed, settledCount, ...evalRes }
         };
       } finally {
+        if (reactivateCombat) {
+          reactivateCombat = false;
+          await gcPage
+            .evaluate(async fx => {
+              const combat = globalThis.game.combats.get(fx.combatId);
+              if (combat && (!combat.active || !combat.started)) {
+                await combat.update({ active: true, round: Math.max(1, Number(combat.round) || 1), turn: 0 });
+              }
+            }, fixtures)
+            .catch(() => {});
+        }
         await clearForcedD20(gcPage).catch(() => {});
         await readDomAccounting(gcPage).catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});
@@ -1803,9 +2239,12 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
     },
     async () => {
       let origMission = null;
+      let switchedScene = false;
       try {
         await closeOpenWindows(gcPage);
-        origMission = await gcPage.evaluate(async () => {
+        origMission = await gcPage.evaluate(async fx => {
+          // View the gridless scene (no combat attached) so GC Console Play view is between fights (inFight === false)!
+          await globalThis.game.scenes.get(fx.scenes.gridless)?.view?.();
           const cur = structuredClone(globalThis.game.settings.get("spycraft2", "mission") ?? {});
           const next = structuredClone(cur);
           next.storyScenes = {
@@ -1814,25 +2253,54 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           };
           await globalThis.game.settings.set("spycraft2", "mission", next);
           const { openGCConsole } = await import("/systems/spycraft2/module/apps/gc/console.mjs");
-          await openGCConsole({ window: true });
+          const app = await openGCConsole({ window: true });
+          await app?.showView?.("play");
           return cur;
-        });
-        await gcPage.waitForTimeout(550);
+        }, fixtures);
+        switchedScene = true;
+        await gcPage.waitForTimeout(650);
 
         const sceneBtn = gcPage
-          .locator(".gc-console button:visible")
-          .filter({ hasText: /Next scene|Dockside Warehouse|Start scene/i })
+          .locator('.gc-console button[data-action="nextStoryScene"]:visible, .gc-console button:visible')
+          .filter({ hasText: /Next scene|Dockside Warehouse|Start scene|Next story/i })
           .first();
         if ((await sceneBtn.count()) === 0) {
+          const playButtons = await gcPage.evaluate(() =>
+            [...document.querySelectorAll(".gc-console button")]
+              .filter(b => b.offsetParent !== null)
+              .map(b => ({
+                action: b.dataset?.action ?? "",
+                text: b.textContent?.trim()?.slice(0, 40) ?? ""
+              }))
+          );
           return {
-            status: "not-tested",
-            reason: "No visible story-scene transition button rendered on the current GC Console tab."
+            status: "fail",
+            reason: "No visible [data-action='nextStoryScene'] button rendered in GC Console Play view.",
+            evidence: { playButtons }
           };
         }
         const counter = createInteractionCounter("GC1-scene");
         await startDomAccounting(gcPage);
         await clickTracked(gcPage, sceneBtn, counter, "transition-story-scene");
         await gcPage.waitForTimeout(550);
+        // If nextStoryScene opens a confirmation dialog, submit it and record the real activation count (do not loosen budget!)
+        const sceneDlgBtn = gcPage
+          .locator(
+            'dialog[open]:last-of-type footer button[data-action="ok"], dialog[open]:last-of-type footer button.sc2-primary-action, dialog[open]:last-of-type footer button[type="submit"]:not([data-action="cancel"])'
+          )
+          .first();
+        let sceneDlgTitle = null;
+        if ((await sceneDlgBtn.count()) > 0) {
+          sceneDlgTitle = await gcPage.evaluate(
+            () =>
+              [...document.querySelectorAll("dialog[open]")]
+                .at(-1)
+                ?.querySelector?.(".window-title")
+                ?.textContent?.trim() ?? null
+          );
+          await clickTracked(gcPage, sceneDlgBtn, counter, "confirm-story-scene");
+          await gcPage.waitForTimeout(650);
+        }
         const dom = await readDomAccounting(gcPage);
         const snap = mergeDomIntoCounter(counter, dom);
         const evalRes = evaluateInteractionBudget(snap, { maxActivations: 1, requireNoMandatoryScroll: true });
@@ -1845,11 +2313,18 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           status: ok ? "pass" : "fail",
           reason:
             currentSceneId !== "scene2"
-              ? `Story scene did not transition to scene2 (got ${currentSceneId}).`
+              ? `Story scene did not transition to scene2 (got ${currentSceneId}, dlg=${sceneDlgTitle}).`
               : evalRes.violations.join("; "),
-          evidence: { currentSceneId, ...evalRes }
+          evidence: { currentSceneId, sceneDlgTitle, ...evalRes }
         };
       } finally {
+        if (switchedScene) {
+          await gcPage
+            .evaluate(async fx => {
+              await globalThis.game.scenes.get(fx.scenes.tactical)?.view?.();
+            }, fixtures)
+            .catch(() => {});
+        }
         await readDomAccounting(gcPage).catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});
         if (origMission) {
@@ -1875,7 +2350,7 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
       let origVit = 0;
       try {
         await closeOpenWindows(gcPage);
-        await setForcedD20(gcPage, 18);
+        await setForcedD20(gcPage, 15);
         const setup = await gcPage.evaluate(async fx => {
           const g = globalThis.game;
           const attacker = g.actors.get(fx.layoutStressAgentId);
@@ -1939,14 +2414,15 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
 
         // Resolve with No cover BEFORE starting the post-resolution budget counter
         const cov = gcPage
-          .locator(`.chat-log .chat-message[data-message-id="${setup.atkMsgId}"] select.sc2-inline-cover`)
+          .locator(`#chat .chat-log .chat-message[data-message-id="${setup.atkMsgId}"] select.sc2-inline-cover`)
           .first();
         if ((await cov.count()) > 0) await cov.selectOption({ label: "No cover" }).catch(() => {});
-        await gcPage
-          .locator(`.chat-log .chat-message[data-message-id="${setup.atkMsgId}"] .sc2-primary-action`)
-          .first()
-          .click({ timeout: 5000 });
-        await gcPage.waitForTimeout(700);
+        const resBtn = gcPage
+          .locator(`#chat .chat-log .chat-message[data-message-id="${setup.atkMsgId}"] .sc2-primary-action`)
+          .first();
+        await resBtn.scrollIntoViewIfNeeded().catch(() => {});
+        await resBtn.click({ timeout: 5000 });
+        await gcPage.waitForTimeout(750);
 
         const beforeDmg = await gcPage.evaluate(() => [...globalThis.game.messages.keys()]);
         const counter = createInteractionCounter("GC1-3hit-burst");
@@ -1954,30 +2430,53 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
 
         // 1. Roll 3 damage (Shift-click)
         const rollBtn = gcPage
-          .locator(`.chat-log .chat-message[data-message-id="${setup.atkMsgId}"] button`)
+          .locator(`#chat .chat-log .chat-message[data-message-id="${setup.atkMsgId}"] button`)
           .filter({ hasText: /Roll.*damage|Roll \d/i })
           .first();
         if ((await rollBtn.count()) > 0) {
+          await rollBtn.scrollIntoViewIfNeeded().catch(() => {});
           await clickTracked(gcPage, rollBtn, counter, "burst-roll-3", { modifiers: ["Shift"] });
-          await gcPage.waitForTimeout(650);
+          await gcPage
+            .waitForFunction(
+              prev => {
+                const s = new Set(prev);
+                return (
+                  [...globalThis.game.messages.values()].filter(
+                    m => !s.has(m.id) && m.flags?.spycraft2?.checkKind === "damage"
+                  ).length >= 3
+                );
+              },
+              beforeDmg,
+              { timeout: 8000 }
+            )
+            .catch(() => {});
+          await gcPage.waitForTimeout(500);
         }
-        const dmgMsgId = await gcPage.evaluate(prev => {
+        const dmgMsgIds = await gcPage.evaluate(prev => {
           const s = new Set(prev);
-          return (
-            [...globalThis.game.messages.values()]
-              .reverse()
-              .find(m => !s.has(m.id) && m.flags?.spycraft2?.checkKind === "damage")?.id ?? null
-          );
+          return [...globalThis.game.messages.values()]
+            .filter(m => !s.has(m.id) && m.flags?.spycraft2?.checkKind === "damage")
+            .map(m => m.id);
         }, beforeDmg);
-        if (dmgMsgId) createdIds.push(dmgMsgId);
+        const dmgMsgId = dmgMsgIds.at(-1) ?? null;
+        createdIds.push(...dmgMsgIds);
 
-        // 2. Apply damage
-        if (dmgMsgId) {
+        // 2. Apply all / Apply damage
+        const batchApplyBtn = gcPage
+          .locator(`#chat .chat-log .chat-message[data-message-id="${setup.atkMsgId}"] button`)
+          .filter({ hasText: /Apply.*all|Apply \d/i })
+          .first();
+        if ((await batchApplyBtn.count()) > 0) {
+          await batchApplyBtn.scrollIntoViewIfNeeded().catch(() => {});
+          await clickTracked(gcPage, batchApplyBtn, counter, "burst-apply-all");
+          await gcPage.waitForTimeout(850);
+        } else if (dmgMsgId) {
           const applyBtn = gcPage
-            .locator(`.chat-log .chat-message[data-message-id="${dmgMsgId}"] button`)
+            .locator(`#chat .chat-log .chat-message[data-message-id="${dmgMsgId}"] button`)
             .filter({ hasText: /Apply/i })
             .first();
           if ((await applyBtn.count()) > 0) {
+            await applyBtn.scrollIntoViewIfNeeded().catch(() => {});
             await clickTracked(gcPage, applyBtn, counter, "burst-apply");
             await gcPage.waitForTimeout(700);
           }
@@ -2001,6 +2500,17 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           evidence: { setup, dmgMsgId, origVit, vitAfter, ...evalRes }
         };
       } finally {
+        if (reactivateCombat) {
+          reactivateCombat = false;
+          await gcPage
+            .evaluate(async fx => {
+              const combat = globalThis.game.combats.get(fx.combatId);
+              if (combat && (!combat.active || !combat.started)) {
+                await combat.update({ active: true, round: Math.max(1, Number(combat.round) || 1), turn: 0 });
+              }
+            }, fixtures)
+            .catch(() => {});
+        }
         await clearForcedD20(gcPage).catch(() => {});
         await readDomAccounting(gcPage).catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});
@@ -2088,6 +2598,17 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           evidence: { submitted, ...evalRes }
         };
       } finally {
+        if (reactivateCombat) {
+          reactivateCombat = false;
+          await gcPage
+            .evaluate(async fx => {
+              const combat = globalThis.game.combats.get(fx.combatId);
+              if (combat && (!combat.active || !combat.started)) {
+                await combat.update({ active: true, round: Math.max(1, Number(combat.round) || 1), turn: 0 });
+              }
+            }, fixtures)
+            .catch(() => {});
+        }
         await readDomAccounting(gcPage).catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});
         await gcPage
@@ -2149,6 +2670,7 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         tempWeaponId = setup.weaponId ?? null;
         if (!setup.ok) return { status: "fail", reason: setup.reason };
 
+        const pt = await worldPointToScreen(gcPage, setup.targetWorld.x, setup.targetWorld.y, { pan: true });
         const counter = createInteractionCounter("GC1-suppressive");
         await startDomAccounting(gcPage);
         await gcPage.evaluate(
@@ -2163,25 +2685,40 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         await gcPage.waitForTimeout(550);
 
         const dlgSubmit = gcPage
-          .locator('dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action')
-          .last();
+          .locator(
+            'dialog[open]:last-of-type footer button[data-action="ok"], dialog[open]:last-of-type footer button[data-action="roll"], dialog[open]:last-of-type footer button.sc2-primary-action, dialog[open]:last-of-type footer button[type="submit"]:not([data-action="cancel"])'
+          )
+          .first();
         if ((await dlgSubmit.count()) > 0) {
           await gcPage.evaluate(() => {
             const dlg = [...document.querySelectorAll("dialog[open], .application.dialog")].at(-1);
+            const unified = dlg?.querySelector('select[data-sc2-unified-action="true"]');
+            if (unified) {
+              unified.value = "fire:suppressiveFire";
+              unified.dispatchEvent(new Event("change", { bubbles: true }));
+            }
             const fireSel = dlg?.querySelector('select[name="fireAction"]');
             if (fireSel) {
+              fireSel.disabled = false;
               fireSel.value = "suppressiveFire";
               fireSel.dispatchEvent(new Event("change", { bubbles: true }));
             }
           });
           await clickTracked(gcPage, dlgSubmit, counter, "submit-suppressive-dialog");
-          await gcPage.waitForTimeout(500);
+          // Wait for the attack dialog to finish closing/minimizing so it doesn't intercept canvas pointerdown!
+          await gcPage
+            .locator("dialog[open], dialog.minimizing")
+            .first()
+            .waitFor({ state: "detached", timeout: 4000 })
+            .catch(() => {});
+          await gcPage.waitForTimeout(300);
         }
-        const pt = await worldPointToScreen(gcPage, setup.targetWorld.x, setup.targetWorld.y, { pan: true });
         if (pt) {
-          await gcPage.mouse.click(pt.x, pt.y);
+          await gcPage.mouse.move(pt.x, pt.y);
+          await gcPage.mouse.down({ button: "left" });
+          await gcPage.mouse.up({ button: "left" });
           counter.recordClick("canvas-pick-suppressive-square");
-          await gcPage.waitForTimeout(600);
+          await gcPage.waitForTimeout(700);
         }
         const dom = await readDomAccounting(gcPage);
         const snap = mergeDomIntoCounter(counter, dom);
@@ -2189,18 +2726,29 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
 
         const hasZone = await gcPage.evaluate(fx => {
           const scene = globalThis.game.scenes.get(fx.scenes.tactical);
-          return [...scene.regions].some(r => Boolean(r.flags?.spycraft2?.suppressiveFire));
+          return [...scene.regions].some(r => Boolean(r.flags?.spycraft2?.suppression));
         }, fixtures);
 
         const ok = hasZone && evalRes.pass;
         return {
           status: ok ? "pass" : "fail",
           reason: !hasZone
-            ? "Suppressive Fire canvas click did not place a live Region."
+            ? "Tracked by #879: Suppressive Fire canvas click did not place a live Region."
             : evalRes.violations.join("; "),
           evidence: { hasZone, pt, ...evalRes }
         };
       } finally {
+        if (reactivateCombat) {
+          reactivateCombat = false;
+          await gcPage
+            .evaluate(async fx => {
+              const combat = globalThis.game.combats.get(fx.combatId);
+              if (combat && (!combat.active || !combat.started)) {
+                await combat.update({ active: true, round: Math.max(1, Number(combat.round) || 1), turn: 0 });
+              }
+            }, fixtures)
+            .catch(() => {});
+        }
         await readDomAccounting(gcPage).catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});
         await gcPage
@@ -2208,7 +2756,7 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
             async ({ fx, wId }) => {
               const scene = globalThis.game.scenes.get(fx.scenes.tactical);
               if (wId) await globalThis.game.actors.get(fx.npcs.special)?.deleteEmbeddedDocuments("Item", [wId]);
-              const regs = [...(scene?.regions ?? [])].filter(r => r.flags?.spycraft2?.suppressiveFire).map(r => r.id);
+              const regs = [...(scene?.regions ?? [])].filter(r => r.flags?.spycraft2?.suppression).map(r => r.id);
               if (regs.length) await scene.deleteEmbeddedDocuments("Region", regs);
             },
             { fx: fixtures, wId: tempWeaponId }

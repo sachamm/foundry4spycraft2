@@ -161,6 +161,46 @@ export async function clearForcedD20(page) {
 }
 
 /**
+ * Restore all fixture actors and scene tokens to healthy, non-incapacitated baseline state
+ * so no earlier check (e.g., Blast damage) can leave an actor dead/unconscious for later rows.
+ */
+export async function resetFixtureHealth(page, fixtures) {
+  await page.evaluate(async fx => {
+    const g = globalThis.game;
+    const clearStatuses = new Set(["dead", "dying", "unconscious", "stunned", "sprawled", "prone"]);
+    const restoreActor = async actor => {
+      if (!actor) return;
+      const patch = {};
+      if (actor.system?.vitality?.max != null) patch["system.vitality.value"] = actor.system.vitality.max;
+      if (actor.system?.wounds?.max != null) patch["system.wounds.value"] = actor.system.wounds.max;
+      if (actor.type === "npc") {
+        patch["system.defense.misc"] = 0;
+        if (actor.system?.damageTrack) {
+          patch["system.damageTrack.accumulated"] = 0;
+          patch["system.damageTrack.failures"] = 0;
+          patch["system.damageTrack.state"] = "active";
+        }
+      }
+      if (Object.keys(patch).length) await actor.update(patch).catch(() => {});
+      const toDelete = [...(actor.effects ?? [])]
+        .filter(e => [...(e.statuses ?? [])].some(s => clearStatuses.has(s)))
+        .map(e => e.id);
+      if (toDelete.length) await actor.deleteEmbeddedDocuments("ActiveEffect", toDelete).catch(() => {});
+    };
+
+    const actorIds = [fx.p1SampleId, fx.p2SampleId, fx.layoutStressAgentId, ...Object.values(fx.npcs ?? {})].filter(
+      Boolean
+    );
+    for (const id of actorIds) await restoreActor(g.actors.get(id));
+
+    const scene = g.scenes.get(fx.scenes?.tactical);
+    for (const tok of scene?.tokens ?? []) {
+      if (!tok.actorLink && tok.actor) await restoreActor(tok.actor);
+    }
+  }, fixtures);
+}
+
+/**
  * Pan canvas to (worldX, worldY) and convert world pixel coordinates to viewport screen coordinates
  * via canvas.stage.worldTransform so Playwright can perform real canvas pointer clicks/drags.
  */
@@ -227,9 +267,14 @@ export async function detectTourOrModalOverlap(page) {
   });
 }
 
-/** Close all open Actor sheets, DialogV2 windows, and popouts. */
+/** Close all open Actor sheets, DialogV2 windows, popovers, and popouts. */
 export async function closeOpenWindows(page) {
   await page.evaluate(async () => {
+    for (const el of document.querySelectorAll("[popover]")) {
+      try {
+        el.hidePopover?.();
+      } catch {}
+    }
     const DialogV2 = globalThis.foundry?.applications?.api?.DialogV2;
     for (const app of [...(globalThis.foundry?.applications?.instances?.values?.() ?? [])]) {
       const id = String(app?.id ?? "");

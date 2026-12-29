@@ -20,6 +20,7 @@ import {
   closeOpenWindows,
   dismissWelcomeTourAndModals,
   expandSidebar,
+  resetFixtureHealth,
   setForcedD20,
   unpauseGame
 } from "../session.mjs";
@@ -229,11 +230,14 @@ export async function runGate2PrivacyChecks({
   const player1Page = player1Client.page;
   const player2Page = player2Client.page;
 
-  // Ensure Welcome Tour / setup modals are dismissed and game is unpaused even when running --gate=2 standalone.
+  // Ensure Welcome Tour / setup modals are dismissed, sidebar chat is expanded, and game is unpaused even when running --gate=2 standalone.
   await unpauseGame(gcPage);
   await dismissWelcomeTourAndModals(gcPage);
   await dismissWelcomeTourAndModals(player1Page);
   await dismissWelcomeTourAndModals(player2Page);
+  await expandSidebar(gcPage, "chat");
+  await expandSidebar(player1Page, "chat");
+  await expandSidebar(player2Page, "chat");
 
   // 1. Document core Foundry platform baseline limitations separately.
   await runCheck(
@@ -1383,27 +1387,52 @@ export async function runGate2PrivacyChecks({
         };
 
         const cases = {
-          moved: await runBlastCase({ mode: "moved" }),
+          moved: await (async () => {
+            await setForcedD20(gcPage, 18);
+            try {
+              return await runBlastCase({ mode: "moved" });
+            } finally {
+              await clearForcedD20(gcPage).catch(() => {});
+            }
+          })(),
           damaged: await runBlastCase({ mode: "damaged" }),
           stoppedByCover: await runBlastCase({ mode: "stopped-by-cover", requireZeroFrames: true }),
           savedNoChange: await runBlastCase({ mode: "saved-no-change", requireZeroFrames: true })
         };
 
-        const failedModes = Object.entries(cases)
-          .filter(([, c]) => !c.ok)
+        const privacyFailedModes = Object.entries(cases)
+          .filter(
+            ([, c]) =>
+              !c.p1WireCheck?.pass ||
+              !c.p2WireCheck?.pass ||
+              (c.p1SurfaceLeaks?.length ?? 0) > 0 ||
+              (c.p2SurfaceLeaks?.length ?? 0) > 0 ||
+              (c.p1ConsoleLeaks?.length ?? 0) > 0 ||
+              (c.p2ConsoleLeaks?.length ?? 0) > 0
+          )
           .map(([k]) => k);
+        const preconditionFailedModes = Object.entries(cases)
+          .filter(([k, c]) => !c.ok && !privacyFailedModes.includes(k))
+          .map(([k]) => k);
+        const reasonParts = [];
+        if (privacyFailedModes.length) reasonParts.push(`Privacy leak in case(s): ${privacyFailedModes.join(", ")}.`);
+        if (preconditionFailedModes.length)
+          reasonParts.push(`Precondition failed (0 privacy leaks) in case(s): ${preconditionFailedModes.join(", ")}.`);
         return {
-          status: failedModes.length === 0 ? "pass" : "fail",
-          reason: failedModes.length === 0 ? "" : `Hidden Blast privacy failed in case(s): ${failedModes.join(", ")}.`,
+          status: reasonParts.length === 0 ? "pass" : "fail",
+          reason: reasonParts.join(" "),
           evidence: {
             negativeControlCaughtTaintedLock: !negResult.pass,
             hiddenBlastCanary,
             hiddenTokId,
             blastWeaponName: init.blastWeaponName,
+            privacyFailedModes,
+            preconditionFailedModes,
             cases
           }
         };
       } finally {
+        await clearForcedD20(gcPage).catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});
         await gcPage
           .evaluate(
@@ -1421,6 +1450,7 @@ export async function runGate2PrivacyChecks({
             { fx: fixtures, tId: hiddenTokId, wId: blastWeaponId, fId: flashWeaponId, mIds: createdMsgIds }
           )
           .catch(() => {});
+        await resetFixtureHealth(gcPage, fixtures).catch(() => {});
       }
     }
   );
@@ -1811,13 +1841,14 @@ export async function runGate2PrivacyChecks({
           await gcPage.waitForTimeout(450);
 
           const coverSel = gcPage
-            .locator(`.chat-log .chat-message[data-message-id="${atkMsgId}"] select.sc2-inline-cover`)
+            .locator(`#chat .chat-log .chat-message[data-message-id="${atkMsgId}"] select.sc2-inline-cover`)
             .first();
           if ((await coverSel.count()) > 0) await coverSel.selectOption({ label: "No cover" }).catch(() => {});
           const resolveBtn = gcPage
-            .locator(`.chat-log .chat-message[data-message-id="${atkMsgId}"] .sc2-primary-action`)
+            .locator(`#chat .chat-log .chat-message[data-message-id="${atkMsgId}"] .sc2-primary-action`)
             .first();
           if ((await resolveBtn.count()) > 0) {
+            await resolveBtn.scrollIntoViewIfNeeded().catch(() => {});
             await resolveBtn.click({ timeout: 5000 });
             await gcPage.waitForTimeout(750);
           }
@@ -1836,11 +1867,12 @@ export async function runGate2PrivacyChecks({
           // 3. Roll damage from resolved attack card
           const beforeDmg = await gcPage.evaluate(() => [...globalThis.game.messages.keys()]);
           const dmgBtn = gcPage
-            .locator(`.chat-log .chat-message[data-message-id="${atkMsgId}"] button`)
+            .locator(`#chat .chat-log .chat-message[data-message-id="${atkMsgId}"] button`)
             .filter({ hasText: /Roll.*damage|Roll \d/i })
             .first();
           let dmgMsgId = null;
           if ((await dmgBtn.count()) > 0) {
+            await dmgBtn.scrollIntoViewIfNeeded().catch(() => {});
             await dmgBtn.click({ timeout: 5000 });
             await gcPage.waitForTimeout(600);
             const dlgBtn = gcPage
@@ -1932,6 +1964,25 @@ export async function runGate2PrivacyChecks({
         };
 
         const publicPass = await runSingleAttackPass("publicroll");
+        // Reset hidden NPC health/damageTrack between passes so gmPass starts from a clean active target.
+        await gcPage.evaluate(
+          async ({ fx, tId }) => {
+            const tok = globalThis.game.scenes.get(fx.scenes.tactical)?.tokens.get(tId);
+            if (!tok?.actor) return;
+            await tok.actor.update({
+              "system.defense.misc": -15,
+              "system.damageTrack.accumulated": 0,
+              "system.damageTrack.failures": 0,
+              "system.damageTrack.state": "active"
+            });
+            const clear = [...(tok.actor.effects ?? [])]
+              .filter(e => [...(e.statuses ?? [])].some(s => ["dead", "unconscious", "dying"].includes(s)))
+              .map(e => e.id);
+            if (clear.length) await tok.actor.deleteEmbeddedDocuments("ActiveEffect", clear);
+          },
+          { fx: fixtures, tId: hiddenTokId }
+        );
+        await gcPage.waitForTimeout(300);
         const gmPass = await runSingleAttackPass("gmroll");
 
         await player1Page.waitForTimeout(500);
@@ -1961,9 +2012,9 @@ export async function runGate2PrivacyChecks({
         return {
           status: ok ? "pass" : "fail",
           reason: !preconditionsOk
-            ? `Hidden single-attack precondition failed (public=${publicPass.ok}, gm=${gmPass.ok}).`
+            ? `Precondition failed (${totalLeaks} privacy leak(s)): public=${publicPass.ok}, gm=${gmPass.ok}.`
             : totalLeaks > 0
-              ? `Hidden single-attack target name leaked (${totalLeaks} hit(s) across player chat/docs/wire/console).`
+              ? `Privacy leak: hidden single-attack target name appeared (${totalLeaks} hit(s) across player chat/docs/wire/console).`
               : "",
           evidence: {
             hiddenNameCanary,

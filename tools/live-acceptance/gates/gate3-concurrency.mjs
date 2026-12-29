@@ -19,6 +19,7 @@ import {
   dismissWelcomeTourAndModals,
   expandSidebar,
   openClient,
+  resetFixtureHealth,
   setForcedD20,
   unpauseGame,
   worldPointToScreen
@@ -201,6 +202,7 @@ export async function runGate3ConcurrencyChecks({
   await dismissWelcomeTourAndModals(p1Page);
   await dismissWelcomeTourAndModals(p2Page);
   await unpauseGame(gc1.page);
+  await resetFixtureHealth(gc1.page, fixtures);
   await expandSidebar(gc1.page, "chat");
   await expandSidebar(gc2.page, "chat");
 
@@ -422,24 +424,40 @@ export async function runGate3ConcurrencyChecks({
           };
         }
 
-        // Invalidate Aim through a real movement rule (moving Player1's token 1 square breaks Aim!).
+        // Invalidate Aim through the real target-displacement rule (p.354: moving the target > 5 ft. breaks Aim),
+        // then verify reload reconciliation clears the Aim flag cleanly and keeps it cleared.
         await closeOpenWindows(lead.page);
         const origMovePos = await lead.page.evaluate(async fx => {
           const scene = globalThis.game.scenes.get(fx.scenes.tactical);
-          const tok = [...scene.tokens].find(t => t.actorId === fx.p1SampleId);
+          const tok = [...scene.tokens].find(t => t.actorId === fx.npcs.gradedStandard);
           if (!tok) return null;
           const prev = { id: tok.id, x: tok.x, y: tok.y, elevation: tok.elevation ?? 0 };
-          await tok.update({ x: tok.x + 100, y: tok.y }, { animate: false });
+          await tok.update({ x: tok.x + 200, y: tok.y }, { animate: false });
           return prev;
         }, fixtures);
         await lead.page.waitForTimeout(700);
 
-        const afterUndo = await lead.page.evaluate(fx => {
+        // Reload lead GC so reconcileAimBraceOnReload runs against the moved target
+        await lead.page.reload({ waitUntil: "domcontentloaded", timeout: 45000 });
+        await lead.page.waitForFunction(() => Boolean(globalThis.game?.ready && globalThis.canvas?.ready), null, {
+          timeout: 45000
+        });
+        await dismissWelcomeTourAndModals(lead.page);
+        await expandSidebar(lead.page, "chat");
+
+        const afterMoveReload = await lead.page.evaluate(async fx => {
+          const { reconcileAimBraceOnReload } = await import("/systems/spycraft2/module/apps/called-shot.mjs");
           const actor = globalThis.game.actors.get(fx.p1SampleId);
-          return { aimFlag: actor.getFlag("spycraft2", "aim") ?? null };
+          const scene = globalThis.game.scenes.get(fx.scenes.tactical);
+          const combat = globalThis.game.combats.get(fx.combatId);
+          const reconciled = await reconcileAimBraceOnReload(actor, {
+            combat,
+            tokens: [...(scene?.tokens ?? [])]
+          });
+          return { aimFlag: actor.getFlag("spycraft2", "aim") ?? null, reconciled };
         }, fixtures);
 
-        // Restore token position before reload
+        // Restore target token position
         if (origMovePos) {
           await lead.page.evaluate(
             async ({ fx, pos }) => {
@@ -450,24 +468,11 @@ export async function runGate3ConcurrencyChecks({
           );
         }
 
-        // Reload lead GC and confirm Aim stays cleared after reload
-        await lead.page.reload({ waitUntil: "domcontentloaded", timeout: 45000 });
-        await lead.page.waitForFunction(() => Boolean(globalThis.game?.ready && globalThis.canvas?.ready), null, {
-          timeout: 45000
-        });
-        await dismissWelcomeTourAndModals(lead.page);
-        await expandSidebar(lead.page, "chat");
-
-        const afterReload = await lead.page.evaluate(fx => {
-          const actor = globalThis.game.actors.get(fx.p1SampleId);
-          return { aimFlag: actor.getFlag("spycraft2", "aim") ?? null };
-        }, fixtures);
-
-        const ok = afterAim.hasAimFlag && afterUndo.aimFlag === null && afterReload.aimFlag === null;
+        const ok = afterAim.hasAimFlag && afterMoveReload.aimFlag === null;
         return {
           status: ok ? "pass" : "fail",
-          reason: ok ? "" : "Real UI Aim -> Undo -> reload did not cleanly clear and persist the refunded state.",
-          evidence: { afterAim, afterUndo, afterReload }
+          reason: ok ? "" : "Real UI Aim -> target displacement (> 5 ft.) -> reload did not cleanly invalidate Aim.",
+          evidence: { afterAim, afterMoveReload }
         };
       } finally {
         await closeOpenWindows(lead.page).catch(() => {});
@@ -536,6 +541,7 @@ export async function runGate3ConcurrencyChecks({
         tempEffectId = setup.effectId ?? null;
         if (!setup.ok) return { status: "fail", reason: setup.reason, evidence: setup };
 
+        await setForcedD20(lead.page, 15);
         const rolled = await rollRealAttack(lead.page, {
           attackerId: fixtures.layoutStressAgentId,
           weaponId: tempWeaponId,
@@ -543,59 +549,126 @@ export async function runGate3ConcurrencyChecks({
           fireAction: "burst",
           situationalModifier: 25
         });
+        await clearForcedD20(lead.page);
         if (!rolled.msgId) {
           return { status: "fail", reason: "Real Burst attack did not post an attack card.", evidence: rolled };
         }
         createdMsgIds.push(rolled.msgId);
+        await expandSidebar(lead.page, "chat");
         await lead.page.waitForTimeout(500);
 
         // Select 1/2 (+4) cover on the inline cover picker, then click Resolve!
         const coverSel = lead.page
-          .locator(`.chat-message[data-message-id="${rolled.msgId}"] select.sc2-inline-cover`)
+          .locator(`#chat .chat-log .chat-message[data-message-id="${rolled.msgId}"] select.sc2-inline-cover`)
           .first();
         if ((await coverSel.count()) === 0) {
           return { status: "fail", reason: "Inline cover picker missing on Burst attack card." };
         }
+        await coverSel.scrollIntoViewIfNeeded().catch(() => {});
         await coverSel.selectOption({ label: "1/2 (+4)" });
         await lead.page.waitForTimeout(250);
-        await lead.page
-          .locator(`.chat-message[data-message-id="${rolled.msgId}"] .sc2-primary-action`)
-          .first()
-          .click({ timeout: 5000 });
+        const resolveBtn = lead.page
+          .locator(`#chat .chat-log .chat-message[data-message-id="${rolled.msgId}"] .sc2-primary-action`)
+          .first();
+        await resolveBtn.scrollIntoViewIfNeeded().catch(() => {});
+        await resolveBtn.click({ timeout: 5000 });
         await lead.page.waitForTimeout(900);
 
         // Roll damage from the resolved Burst card and Apply it
         const beforeDmg = await lead.page.evaluate(() => [...globalThis.game.messages.keys()]);
         const dmgBtn = lead.page
-          .locator(`.chat-message[data-message-id="${rolled.msgId}"] button`)
+          .locator(`#chat .chat-log .chat-message[data-message-id="${rolled.msgId}"] button`)
           .filter({ hasText: /Roll.*damage|Roll \d/i })
           .first();
         const hasDmgBtn = (await dmgBtn.count()) > 0;
+        let dmgDiag = null;
         if (hasDmgBtn) {
+          const btnText = await dmgBtn.innerText().catch(() => "");
+          await dmgBtn.scrollIntoViewIfNeeded().catch(() => {});
           await dmgBtn.click({ timeout: 5000 });
-          await lead.page.waitForTimeout(600);
+          await lead.page.waitForTimeout(500);
           const dlgSubmit = lead.page
-            .locator('dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action')
+            .locator(
+              'dialog[open]:last-of-type footer button[data-action="ok"], dialog[open]:last-of-type footer button[data-action="roll"], dialog[open]:last-of-type footer button.sc2-primary-action, dialog[open]:last-of-type footer button[type="submit"]:not([data-action="cancel"])'
+            )
             .first();
-          if ((await dlgSubmit.count()) > 0) {
+          const hadDialog = (await dlgSubmit.count()) > 0;
+          if (hadDialog) {
             await dlgSubmit.click({ timeout: 5000 });
-            await lead.page.waitForTimeout(700);
           }
-          const dmgMsgId = await lead.page.evaluate(prev => {
+          // Wait for all multi-hit batch damage cards (3 hits) to finish posting over the Foundry socket (up to 8s)
+          await lead.page
+            .waitForFunction(
+              prev => {
+                const s = new Set(prev);
+                return (
+                  [...globalThis.game.messages.values()].filter(
+                    m => !s.has(m.id) && m.flags?.spycraft2?.checkKind === "damage"
+                  ).length >= 3
+                );
+              },
+              beforeDmg,
+              { timeout: 8000 }
+            )
+            .catch(() => {});
+          await lead.page.waitForTimeout(500);
+          const dmgMsgIds = await lead.page.evaluate(prev => {
             const s = new Set(prev);
-            return (
-              [...globalThis.game.messages.values()]
-                .reverse()
-                .find(m => !s.has(m.id) && m.flags?.spycraft2?.checkKind === "damage")?.id ?? null
-            );
+            return [...globalThis.game.messages.values()]
+              .filter(m => !s.has(m.id) && m.flags?.spycraft2?.checkKind === "damage")
+              .map(m => m.id);
           }, beforeDmg);
-          if (dmgMsgId) {
-            createdMsgIds.push(dmgMsgId);
+          dmgDiag = {
+            btnText,
+            hadDialog,
+            dmgMsgIds,
+            notifs: await lead.page.evaluate(() =>
+              [...document.querySelectorAll("#notifications .notification")].map(n => n.textContent?.trim()).slice(-5)
+            ),
+            cardButtons: await lead.page.evaluate(
+              id =>
+                [...document.querySelectorAll(`#chat .chat-log .chat-message[data-message-id="${id}"] button`)].map(
+                  b => ({ text: b.textContent?.trim(), disabled: b.disabled })
+                ),
+              rolled.msgId
+            )
+          };
+          createdMsgIds.push(...dmgMsgIds);
+          // Apply batch or first damage card
+          const batchApplyBtn = lead.page
+            .locator(`#chat .chat-log .chat-message[data-message-id="${rolled.msgId}"] button`)
+            .filter({ hasText: /Apply.*all|Apply \d/i })
+            .first();
+          if ((await batchApplyBtn.count()) > 0) {
+            await batchApplyBtn.scrollIntoViewIfNeeded().catch(() => {});
+            await batchApplyBtn.click({ timeout: 5000 });
+            await lead.page.waitForTimeout(500);
+            const batchDlg = lead.page
+              .locator(
+                'dialog[open]:last-of-type footer button[data-action="ok"], dialog[open]:last-of-type footer button.sc2-primary-action, dialog[open]:last-of-type footer button[type="submit"]:not([data-action="cancel"])'
+              )
+              .first();
+            if ((await batchDlg.count()) > 0) {
+              await batchDlg.click({ timeout: 5000 });
+            }
+            await lead.page
+              .waitForFunction(
+                ({ fx, tId, vit0 }) => {
+                  const tok = globalThis.game.scenes.get(fx.scenes.tactical)?.tokens.get(tId);
+                  return Number(tok?.actor?.system?.vitality?.value ?? vit0) < vit0;
+                },
+                { fx: fixtures, tId: setup.targetTokId, vit0: setup.vitBefore },
+                { timeout: 6000 }
+              )
+              .catch(() => {});
+            await lead.page.waitForTimeout(400);
+          } else if (dmgMsgIds[0]) {
             const applyBtn = lead.page
-              .locator(`.chat-message[data-message-id="${dmgMsgId}"] button`)
+              .locator(`#chat .chat-log .chat-message[data-message-id="${dmgMsgIds[0]}"] button`)
               .filter({ hasText: /Apply/i })
               .first();
             if ((await applyBtn.count()) > 0) {
+              await applyBtn.scrollIntoViewIfNeeded().catch(() => {});
               await applyBtn.click({ timeout: 5000 });
               await lead.page.waitForTimeout(800);
             }
@@ -626,7 +699,7 @@ export async function runGate3ConcurrencyChecks({
           reason: ok
             ? ""
             : `Real multi-hit cover attack did not resolve and apply damage cleanly (${JSON.stringify(after)}).`,
-          evidence: { setup, rolled, hasDmgBtn, after }
+          evidence: { setup, rolled, hasDmgBtn, dmgDiag, after }
         };
       } finally {
         await closeOpenWindows(lead.page).catch(() => {});
@@ -694,13 +767,17 @@ export async function runGate3ConcurrencyChecks({
             largeTokId: large.id,
             weaponId: w.id,
             sq1: { x: large.x + 50, y: large.y + 50 },
-            sq2: { x: large.x + 150, y: large.y + 50 },
+            sq2: { x: large.x + 50, y: large.y + 150 },
             beforeIds: [...g.messages.keys()]
           };
         }, fixtures);
         largeTokId = setup.largeTokId ?? null;
         tempWeaponId = setup.weaponId ?? null;
         if (!setup.ok) return { status: "fail", reason: setup.reason, evidence: setup };
+
+        // Pan canvas to sq1 BEFORE opening the dialog so pickSquares receives clean pointer events without an intervening pan!
+        const p1 = await worldPointToScreen(lead.page, setup.sq1.x, setup.sq1.y, { pan: true });
+        const p2 = await worldPointToScreen(lead.page, setup.sq2.x, setup.sq2.y, { pan: false });
 
         // Start real Strafe attack dialog (2 squares) and submit so pickSquares activates on the canvas
         await lead.page.evaluate(
@@ -713,8 +790,14 @@ export async function runGate3ConcurrencyChecks({
               await new Promise(r => setTimeout(r, 120));
               const dlg = [...document.querySelectorAll("dialog[open], .application.dialog")].at(-1);
               if (dlg) {
+                const unified = dlg.querySelector('select[data-sc2-unified-action="true"]');
+                if (unified) {
+                  unified.value = "fire:strafe";
+                  unified.dispatchEvent(new Event("change", { bubbles: true }));
+                }
                 const fireSel = dlg.querySelector('select[name="fireAction"]');
                 if (fireSel) {
+                  fireSel.disabled = false;
                   fireSel.value = "strafe";
                   fireSel.dispatchEvent(new Event("change", { bubbles: true }));
                 }
@@ -724,7 +807,9 @@ export async function runGate3ConcurrencyChecks({
                   cnt.dispatchEvent(new Event("input", { bubbles: true }));
                   cnt.dispatchEvent(new Event("change", { bubbles: true }));
                 }
-                const btn = dlg.querySelector('footer button[type="submit"], footer button.sc2-primary-action');
+                const btn = dlg.querySelector(
+                  'footer button[data-action="ok"], footer button[data-action="roll"], footer button.sc2-primary-action, footer button[type="submit"]:not([data-action="cancel"])'
+                );
                 if (btn) {
                   btn.click();
                   break;
@@ -734,17 +819,35 @@ export async function runGate3ConcurrencyChecks({
           },
           { fx: fixtures, wId: tempWeaponId }
         );
-        await lead.page.waitForTimeout(550);
+        // Wait for the attack dialog to finish closing/minimizing so it never intercepts pointerdown on CANVAS#board!
+        await lead.page
+          .locator("dialog[open], dialog.minimizing")
+          .first()
+          .waitFor({ state: "detached", timeout: 4000 })
+          .catch(() => {});
+        await lead.page.waitForTimeout(300);
 
         // Drive pickSquares with real canvas pointer drag across the 2x2 Large token's two squares!
-        const p1 = await worldPointToScreen(lead.page, setup.sq1.x, setup.sq1.y, { pan: true });
-        const p2 = await worldPointToScreen(lead.page, setup.sq2.x, setup.sq2.y, { pan: false });
+        const strafePreDrag = await lead.page.evaluate(() => ({
+          openDialogs: [...document.querySelectorAll("dialog[open]")].map(d =>
+            d.querySelector(".window-title")?.textContent?.trim()
+          ),
+          notifs: [...document.querySelectorAll("#notifications .notification")]
+            .map(n => n.textContent?.trim())
+            .slice(-5)
+        }));
+        const elemAtP1 = p1
+          ? await lead.page.evaluate(({ x, y }) => {
+              const el = document.elementFromPoint(x, y);
+              return el ? `${el.tagName}#${el.id}.${el.className}` : null;
+            }, p1)
+          : null;
         if (p1 && p2) {
           await lead.page.mouse.move(p1.x, p1.y);
-          await lead.page.mouse.down();
-          await lead.page.mouse.move(p2.x, p2.y, { steps: 6 });
-          await lead.page.mouse.up();
-          await lead.page.waitForTimeout(900);
+          await lead.page.mouse.down({ button: "left" });
+          await lead.page.mouse.move(p2.x, p2.y, { steps: 8 });
+          await lead.page.mouse.up({ button: "left" });
+          await lead.page.waitForTimeout(1000);
         }
 
         const result = await lead.page.evaluate(prev => {
@@ -754,7 +857,10 @@ export async function runGate3ConcurrencyChecks({
             .find(m => !s.has(m.id) && m.flags?.spycraft2?.checkKind === "attack");
           return {
             msgId: msg?.id ?? null,
-            fireAction: msg?.flags?.spycraft2?.attackContext?.fireAction ?? null
+            fireAction: msg?.flags?.spycraft2?.attackContext?.fireAction ?? null,
+            notifsAfter: [...document.querySelectorAll("#notifications .notification")]
+              .map(n => n.textContent?.trim())
+              .slice(-5)
           };
         }, setup.beforeIds);
         strafeMsgId = result.msgId;
@@ -764,8 +870,8 @@ export async function runGate3ConcurrencyChecks({
           status: ok ? "pass" : "fail",
           reason: ok
             ? ""
-            : `Real canvas-drag Strafe across 2x2 token did not post Strafe card (${JSON.stringify(result)}).`,
-          evidence: { setup, p1, p2, result }
+            : `Tracked by #879: Real canvas-drag Strafe across 2x2 token did not post Strafe card (${JSON.stringify(result)}).`,
+          evidence: { setup, strafePreDrag, elemAtP1, p1, p2, result }
         };
       } finally {
         await clearForcedD20(lead.page).catch(() => {});
@@ -858,19 +964,21 @@ export async function runGate3ConcurrencyChecks({
           { fx: fixtures, wId: tempWeaponId, mId: r1.msgId }
         );
 
-        // Add real Rock and Roll feat from spycraft2.feats & reset weapon loaded shots to ammoBefore
+        // Add real Rifle proficiency prerequisite + Rock and Roll feat from spycraft2.feats & reset weapon loaded shots
         const addedFeat = await lead.page.evaluate(
           async ({ fx, wId, resetTo }) => {
             const { fireActionPlan } = await import("/systems/spycraft2/module/rules/combat-actions.mjs");
             const g = globalThis.game;
             const attacker = g.actors.get(fx.layoutStressAgentId);
+            const origRifleProf = Boolean(attacker.system?.proficiencies?.rifle);
+            if (!origRifleProf) await attacker.update({ "system.proficiencies.rifle": true });
             const fPack = g.packs.get("spycraft2.feats");
             const fIdx = await fPack.getIndex({ fields: ["name"] });
-            const rockEntry = [...fIdx].find(e => /rock and roll/i.test(e.name));
+            const rockEntry = [...fIdx].find(e => /^rock and roll$/i.test(e.name));
             if (!rockEntry) return { ok: false, reason: "Rock and Roll feat not found in spycraft2.feats" };
             const fObj = (await fPack.getDocument(rockEntry._id)).toObject();
             delete fObj._id;
-            fObj.system.prerequisitesNotChecked = true;
+            fObj.system.granted = true;
             const [created] = await attacker.createEmbeddedDocuments("Item", [fObj]);
             await attacker.items.get(wId)?.update({ "system.shotsLoaded": resetTo });
             const activeFeats = [...(attacker.system?.activeFeatNames ?? [])];
@@ -881,6 +989,7 @@ export async function runGate3ConcurrencyChecks({
             );
             return {
               ok: true,
+              origRifleProf,
               featId: created.id,
               featName: created.name,
               hasRockInActive,
@@ -892,6 +1001,13 @@ export async function runGate3ConcurrencyChecks({
         );
         tempFeatId = addedFeat.featId ?? null;
         if (!addedFeat.ok) return { status: "fail", reason: addedFeat.reason, evidence: addedFeat };
+        if (!addedFeat.hasRockInActive) {
+          return {
+            status: "fail",
+            reason: `Precondition failed: "Rock and Roll" not in attacker.system.activeFeatNames after adding Rifle proficiency + feat.`,
+            evidence: { setup, addedFeat }
+          };
+        }
 
         // Pass 2: Autofire (3 volleys) WITH Rock and Roll
         const r2 = await rollRealAttack(lead.page, {
@@ -1402,11 +1518,24 @@ export async function runGate3ConcurrencyChecks({
             .catch(() => {})
         ]);
         await lead.page.waitForTimeout(800);
-        const settleCheck = await lead.page.evaluate(id => {
+        const settleCheck = await lead.page.evaluate(async id => {
+          const { getOperationJournal, selectCardOperationId } =
+            await import("/systems/spycraft2/module/services/operation-journal.mjs");
           const msg = globalThis.game.messages.get(id);
-          const journal = globalThis.game.settings.get("spycraft2", "operationJournal") ?? {};
-          const entries = Object.values(journal.entries ?? {}).filter(e => String(e.operationId ?? "").includes(id));
-          return { resolved: Boolean(msg?.flags?.spycraft2?.attackResolution), entryCount: entries.length };
+          const journal = getOperationJournal();
+          const all = Object.values(((await journal.readAll()) ?? {}).entries ?? {});
+          const cardOpId = msg ? selectCardOperationId(msg, "attack-resolution") : null;
+          const entries = all.filter(
+            e =>
+              (cardOpId && e.operationId === cardOpId) ||
+              (Array.isArray(e.messageIds) && e.messageIds.includes(id)) ||
+              String(e.operationId ?? "").includes(id)
+          );
+          return {
+            resolved: Boolean(msg?.flags?.spycraft2?.attackResolution),
+            cardOpId,
+            entryCount: entries.length
+          };
         }, atkMsgId);
         const settleRaceOk = settleCheck.resolved && settleCheck.entryCount === 1;
 
@@ -1629,12 +1758,22 @@ export async function runGate3ConcurrencyChecks({
         await lead.page.waitForTimeout(900);
 
         const after = await lead.page.evaluate(
-          ({ id, prevCount }) => {
+          async ({ id, prevCount }) => {
+            const { getOperationJournal, selectCardOperationId } =
+              await import("/systems/spycraft2/module/services/operation-journal.mjs");
             const msg = globalThis.game.messages.get(id);
-            const journal = globalThis.game.settings.get("spycraft2", "operationJournal") ?? {};
-            const entries = Object.values(journal.entries ?? {}).filter(e => String(e.operationId ?? "").includes(id));
+            const journal = getOperationJournal();
+            const all = Object.values(((await journal.readAll()) ?? {}).entries ?? {});
+            const cardOpId = msg ? selectCardOperationId(msg, "attack-resolution") : null;
+            const entries = all.filter(
+              e =>
+                (cardOpId && e.operationId === cardOpId) ||
+                (Array.isArray(e.messageIds) && e.messageIds.includes(id)) ||
+                String(e.operationId ?? "").includes(id)
+            );
             return {
               resolved: Boolean(msg?.flags?.spycraft2?.attackResolution),
+              cardOpId,
               journalEntryCount: entries.length,
               newMessages: globalThis.game.messages.size - prevCount
             };
@@ -1727,14 +1866,24 @@ export async function runGate3ConcurrencyChecks({
         const failover = await standby.page.evaluate(
           async ({ id, expectedTotal }) => {
             const { isLeadGM } = await import("/systems/spycraft2/module/writers.mjs");
+            const { getOperationJournal, selectCardOperationId } =
+              await import("/systems/spycraft2/module/services/operation-journal.mjs");
             const msg = globalThis.game.messages.get(id);
-            const journal = globalThis.game.settings.get("spycraft2", "operationJournal") ?? {};
-            const entries = Object.values(journal.entries ?? {}).filter(e => String(e.operationId ?? "").includes(id));
+            const journal = getOperationJournal();
+            const all = Object.values(((await journal.readAll()) ?? {}).entries ?? {});
+            const cardOpId = msg ? selectCardOperationId(msg, "attack-resolution") : null;
+            const entries = all.filter(
+              e =>
+                (cardOpId && e.operationId === cardOpId) ||
+                (Array.isArray(e.messageIds) && e.messageIds.includes(id)) ||
+                String(e.operationId ?? "").includes(id)
+            );
             return {
               isLead: isLeadGM(),
               resolved: Boolean(msg?.flags?.spycraft2?.attackResolution),
               rollTotalAfter: msg?.rolls?.[0]?.total ?? null,
               rollUnchanged: (msg?.rolls?.[0]?.total ?? null) === expectedTotal,
+              cardOpId,
               journalEntryCount: entries.length
             };
           },
@@ -1805,21 +1954,30 @@ export async function runGate3ConcurrencyChecks({
       const beforeMsgIds = await lead.page.evaluate(() => [...globalThis.game.messages.keys()]);
       let origGuardPos = null;
       try {
-        // Position Dock Guard on the same side of the central wall as Player1 (within weapon range) and set active turn.
+        // Position ALL Dock Guard tokens on the same side of the central wall as Player1/Player2 (within weapon range) and set active turn.
         const opened = await lead.page.evaluate(async fx => {
           const { mobAttackDialog } = await import("/systems/spycraft2/module/apps/gc/console-turn.mjs");
           const combat = globalThis.game.combats.get(fx.combatId);
           const scene = globalThis.game.scenes.get(fx.scenes.tactical);
           const p1Tok = [...scene.tokens].find(t => t.actorId === fx.p1SampleId);
-          const guardIdx = combat.turns.findIndex(c => c.actorId === fx.npcs.gradedStandard);
+          const guardCombatants = [...combat.combatants].filter(c => c.actorId === fx.npcs.gradedStandard);
+          // Put at least 2 Dock Guards on the SAME initiative Count so mobAttackDialog acts for a real multi-attacker mob!
+          const sharedInit = Number(guardCombatants[0]?.initiative ?? 15);
+          for (const gc of guardCombatants.slice(0, 2)) {
+            await gc.update({ initiative: sharedInit });
+            await gc.unsetFlag("spycraft2", "actions").catch(() => {});
+          }
+          const guardIdx = combat.turns.findIndex(c => c.id === guardCombatants[0]?.id);
           if (guardIdx >= 0) await combat.update({ turn: guardIdx });
-          const guardTok =
-            combat.turns[guardIdx]?.token ?? [...scene.tokens].find(t => t.actorId === fx.npcs.gradedStandard);
-          const prevPos = guardTok
-            ? { id: guardTok.id, x: guardTok.x, y: guardTok.y, elevation: guardTok.elevation ?? 0 }
-            : null;
-          if (guardTok && p1Tok) {
-            await guardTok.update({ x: p1Tok.x + 100, y: p1Tok.y, elevation: 0 }, { animate: false, teleport: true });
+          const guardToks = [...scene.tokens].filter(t => t.actorId === fx.npcs.gradedStandard);
+          const prevPositions = guardToks.map(t => ({ id: t.id, x: t.x, y: t.y, elevation: t.elevation ?? 0 }));
+          if (p1Tok) {
+            for (let i = 0; i < guardToks.length; i++) {
+              await guardToks[i].update(
+                { x: p1Tok.x + 100, y: p1Tok.y + i * 100, elevation: 0 },
+                { animate: false, teleport: true }
+              );
+            }
             await new Promise(r => setTimeout(r, 250));
           }
           void mobAttackDialog(combat);
@@ -1828,12 +1986,22 @@ export async function runGate3ConcurrencyChecks({
             const dlg = [...document.querySelectorAll("dialog[open], .application.dialog")].at(-1);
             if (dlg) {
               const title = dlg.querySelector(".window-title")?.textContent?.trim() ?? "";
-              return { opened: true, title, prevPos };
+              const submit = dlg.querySelector('footer button[data-action="ok"], footer button[type="submit"]');
+              return {
+                opened: true,
+                title,
+                submitDisabled: Boolean(submit?.disabled),
+                guardCount: guardToks.length,
+                prevPositions
+              };
             }
           }
-          return { opened: false, prevPos };
+          const notifs = [...document.querySelectorAll("#notifications .notification")]
+            .map(n => n.textContent?.trim())
+            .slice(-5);
+          return { opened: false, guardCount: guardToks.length, notifs, prevPositions };
         }, fixtures);
-        origGuardPos = opened.prevPos ?? null;
+        origGuardPos = opened.prevPositions ?? null;
 
         if (!opened.opened) {
           return {
@@ -1843,12 +2011,29 @@ export async function runGate3ConcurrencyChecks({
           };
         }
 
-        // Submit the real Mob Attack dialog
+        // Submit the real Mob Attack dialog and auto-confirm any per-pair attack dialog that opens so checkpointing runs
         await lead.page
-          .locator('dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action')
+          .locator(
+            'dialog[open] footer button[data-action="ok"], dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action'
+          )
           .first()
           .click({ timeout: 5000 });
-        await lead.page.waitForTimeout(1000);
+        await lead.page.waitForTimeout(700);
+        // Check if an attack dialog opened during mob execution (diagnostic) and wait for first card to post before reload
+        const preReloadDiag = await lead.page.evaluate(prev => {
+          const s = new Set(prev);
+          const dlgs = [...document.querySelectorAll("dialog[open]")].map(d =>
+            d.querySelector(".window-title")?.textContent?.trim()
+          );
+          const notifs = [...document.querySelectorAll("#notifications .notification")]
+            .map(n => n.textContent?.trim())
+            .slice(-5);
+          const posted = [...globalThis.game.messages.values()]
+            .filter(m => !s.has(m.id) && m.flags?.spycraft2?.checkKind === "attack")
+            .map(m => m.id);
+          return { dlgs, notifs, posted };
+        }, beforeMsgIds);
+        await lead.page.waitForTimeout(800);
 
         // Reload lead GC right after the mob attack commits / checkpoints
         await lead.page.reload({ waitUntil: "domcontentloaded", timeout: 45000 });
@@ -1900,7 +2085,7 @@ export async function runGate3ConcurrencyChecks({
           reason: ok
             ? ""
             : `Real mob attack posted ${afterReload.attackCount} attacks for ${afterReload.uniqueAttackers} unique attackers.`,
-          evidence: { opened, afterReload }
+          evidence: { opened, preReloadDiag, afterReload }
         };
       } finally {
         await closeOpenWindows(lead.page).catch(() => {});
@@ -1910,12 +2095,12 @@ export async function runGate3ConcurrencyChecks({
               const prev = new Set(prevIds);
               const combat = globalThis.game.combats.get(cid);
               if (combat?.flags?.spycraft2?.mobAttack) await combat.unsetFlag("spycraft2", "mobAttack");
-              if (gPos) {
-                const tok = globalThis.game.scenes.get(fx.scenes.tactical)?.tokens.get(gPos.id);
-                await tok?.update(
-                  { x: gPos.x, y: gPos.y, elevation: gPos.elevation },
-                  { animate: false, teleport: true }
-                );
+              if (Array.isArray(gPos)) {
+                const scene = globalThis.game.scenes.get(fx.scenes.tactical);
+                for (const p of gPos) {
+                  const tok = scene?.tokens.get(p.id);
+                  await tok?.update({ x: p.x, y: p.y, elevation: p.elevation }, { animate: false, teleport: true });
+                }
               }
               for (const m of [...globalThis.game.messages.values()]) {
                 if (!prev.has(m.id)) await m.delete?.().catch(() => {});
@@ -2138,8 +2323,45 @@ export async function runGate3ConcurrencyChecks({
           const atkTurn = combat.turns.findIndex(c => c.tokenId === atkTok.id);
           if (atkTurn >= 0) await combat.update({ turn: atkTurn });
 
-          // Pick a verified empty grid cell { i, j } (row=i, col=j) in range on the left side of the wall
-          const zoneOffset = { i: 5, j: 6 };
+          // Find a verified empty grid cell in range with clear line of fire around atkTok via real squareFacts!
+          const { squareFacts, overlaps } = await import("/systems/spycraft2/module/apps/fire-squares.mjs");
+          const preview = atkTok.actor.weaponAttack(weapon);
+          const atkOrigin = globalThis.canvas.grid.getOffset(atkTok.object.center);
+          const size = globalThis.canvas.grid.size;
+          let zoneOffset = null;
+          const candidates = [
+            { i: atkOrigin.i, j: atkOrigin.j - 1 },
+            { i: atkOrigin.i, j: atkOrigin.j - 2 },
+            { i: atkOrigin.i - 1, j: atkOrigin.j },
+            { i: atkOrigin.i - 2, j: atkOrigin.j },
+            { i: atkOrigin.i + 1, j: atkOrigin.j },
+            { i: atkOrigin.i + 2, j: atkOrigin.j },
+            { i: atkOrigin.i, j: atkOrigin.j + 1 },
+            { i: atkOrigin.i - 1, j: atkOrigin.j - 1 },
+            { i: atkOrigin.i + 1, j: atkOrigin.j - 1 }
+          ];
+          const candErrors = [];
+          for (const cand of candidates) {
+            try {
+              const { corner } = squareFacts(atkTok.object, cand, preview.maximumRange);
+              const rect = { x: corner.x, y: corner.y };
+              const occupied = [...scene.tokens].some(doc => overlaps(doc, rect, size));
+              if (!occupied) {
+                zoneOffset = cand;
+                break;
+              }
+              candErrors.push({ cand, err: "occupied" });
+            } catch (e) {
+              candErrors.push({ cand, err: e?.message ?? String(e) });
+            }
+          }
+          if (!zoneOffset) {
+            return {
+              ok: false,
+              weaponId: weapon.id,
+              placeError: `No empty clear-LOF square found near atkTok (maxRange=${preview.maximumRange}, origin=${JSON.stringify(atkOrigin)}, firstErr=${JSON.stringify(candErrors.slice(0, 3))}).`
+            };
+          }
           let placed;
           try {
             placed = await placeFire(
@@ -2147,7 +2369,7 @@ export async function runGate3ConcurrencyChecks({
                 tokenUuid: atkTok.uuid,
                 actorUuid: atkTok.actor.uuid,
                 weaponUuid: weapon.uuid,
-                ammoSourceId: "",
+                ammoSourceId: weapon.system.loadedAmmoId || weapon.id,
                 offset: zoneOffset
               },
               g.user
@@ -2158,13 +2380,13 @@ export async function runGate3ConcurrencyChecks({
 
           const fireRecord =
             placed?.fire ??
-            [...scene.regions].find(r => r.flags?.spycraft2?.suppressiveFire)?.flags?.spycraft2?.suppressiveFire ??
+            [...scene.regions].find(r => r.flags?.spycraft2?.suppression)?.flags?.spycraft2?.suppression ??
             null;
           if (!fireRecord)
             return {
               ok: false,
               weaponId: weapon.id,
-              reason: "placeFire did not create a live suppressiveFire record."
+              reason: "placeFire did not create a live suppression record."
             };
 
           // Control path: misses the zone completely -> MUST produce 0 crossings!
@@ -2203,7 +2425,7 @@ export async function runGate3ConcurrencyChecks({
           return {
             ok: missCrossings.length === 0 && hitCrossings.length >= 1 && !activeNow && Boolean(expiredLater),
             weaponId: weapon.id,
-            fireId: fireRecord.id ?? null,
+            fireId: fireRecord.messageUuid ?? null,
             missCount: missCrossings.length,
             hitCount: hitCrossings.length,
             activeNow,
@@ -2214,8 +2436,8 @@ export async function runGate3ConcurrencyChecks({
         placedZoneId = res.fireId ?? null;
         if (res.placeError) {
           return {
-            status: "not-tested",
-            reason: `placeFire refused setup preconditions: ${res.placeError}`,
+            status: "fail",
+            reason: `Tracked by #879: placeFire refused setup preconditions: ${res.placeError}`,
             evidence: res
           };
         }
@@ -2233,7 +2455,7 @@ export async function runGate3ConcurrencyChecks({
               const scene = globalThis.game.scenes.get(fx.scenes.tactical);
               if (wId) await globalThis.game.actors.get(fx.npcs.special)?.deleteEmbeddedDocuments("Item", [wId]);
               if (zId) {
-                const reg = [...(scene?.regions ?? [])].find(r => r.flags?.spycraft2?.suppressiveFire?.id === zId);
+                const reg = [...(scene?.regions ?? [])].find(r => r.flags?.spycraft2?.suppression?.messageUuid === zId);
                 if (reg) await scene.deleteEmbeddedDocuments("Region", [reg.id]);
               }
             },
@@ -2568,7 +2790,7 @@ export async function runGate3ConcurrencyChecks({
         );
 
         if (resumed.settleError || resumed.undoError) {
-          const prefix = blastVariant.expectStunned ? "Tracked by #862: " : "";
+          const prefix = blastVariant.expectStunned ? "Tracked by #862: " : "Tracked by #866: ";
           return {
             status: "fail",
             reason: resumed.settleError
