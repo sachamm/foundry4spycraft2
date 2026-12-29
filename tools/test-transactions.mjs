@@ -7,6 +7,7 @@ import {
   RESOURCE_LOCK_ID,
   RULE_RESOURCE_LOCK_ID,
   GC_RESOURCE_LOCK_ID,
+  JOURNAL_RESOURCE_LOCK_ID,
   refreshRuleStateMessage,
   ResourceBusyError,
   isResourceLock,
@@ -1139,6 +1140,18 @@ test("competing Generous requests refresh the same skill card before another don
     queueCardResources([a], () => order.push("reservation"), { messages: [new Message()] })
   ]);
   assert.deepEqual(order, ["boost", "reservation"]);
+  assert.equal(records.get(a.uuid).items.length, 0);
+  reset();
+});
+
+test("recoverGCBookkeeping clears a stuck journal lock on the previous controller as well as the GC pool lock", async () => {
+  const { a } = nativeGC();
+  await game.settings.set("spycraft2", "usagePeriods", { session: "s" });
+  await initializeGCDice({ playersPresent: 0, caliber: 1 });
+  const stuck = { ...lock("other-client"), _id: JOURNAL_RESOURCE_LOCK_ID, id: JOURNAL_RESOURCE_LOCK_ID };
+  records.get(a.uuid).items.push(stuck);
+  a.items.set(JOURNAL_RESOURCE_LOCK_ID, stuck);
+  await recoverGCBookkeeping({ confirmed: true });
   assert.equal(records.get(a.uuid).items.length, 0);
   reset();
 });
