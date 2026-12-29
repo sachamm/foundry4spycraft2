@@ -1902,7 +1902,7 @@ export async function runGate3ConcurrencyChecks({
           await lead.page.waitForTimeout(200);
         }
 
-        const beforeMsgCount = await lead.page.evaluate(() => globalThis.game.messages.size);
+        const beforeMsgIds = await lead.page.evaluate(() => [...globalThis.game.messages.keys()]);
         const resolveBtn = lead.page
           .locator(`.chat-message[data-message-id="${msgId}"] button.sc2-primary-action`)
           .filter({ hasText: /Resolve/i })
@@ -1917,7 +1917,7 @@ export async function runGate3ConcurrencyChecks({
         await lead.page.waitForTimeout(900);
 
         const after = await lead.page.evaluate(
-          async ({ id, prevCount }) => {
+          async ({ id, prevIds }) => {
             const { getOperationJournal, selectCardOperationId } =
               await import("/systems/spycraft2/module/services/operation-journal.mjs");
             const msg = globalThis.game.messages.get(id);
@@ -1930,22 +1930,37 @@ export async function runGate3ConcurrencyChecks({
                 (Array.isArray(e.messageIds) && e.messageIds.includes(id)) ||
                 String(e.operationId ?? "").includes(id)
             );
+            const prevSet = new Set(prevIds);
+            const addedMsgs = [...globalThis.game.messages.values()]
+              .filter(m => !prevSet.has(m.id))
+              .map(m => ({
+                id: m.id,
+                flavor: m.flavor ?? "",
+                content: String(m.content ?? "").slice(0, 120),
+                flagKeys: Object.keys(m.flags?.spycraft2 ?? {})
+              }));
             return {
               resolved: Boolean(msg?.flags?.spycraft2?.attackResolution),
+              hit: Boolean(msg?.flags?.spycraft2?.attackResolution?.hit),
               cardOpId,
               journalEntryCount: entries.length,
-              newMessages: globalThis.game.messages.size - prevCount
+              newMessages: addedMsgs.length,
+              addedMsgs
             };
           },
-          { id: msgId, prevCount: beforeMsgCount }
+          { id: msgId, prevIds: beforeMsgIds }
         );
 
-        const ok = after.resolved && after.journalEntryCount === 1 && after.newMessages === 0;
+        const nonUndoMsgs = after.addedMsgs.filter(m => !m.flagKeys.includes("undo"));
+        const undoMsgs = after.addedMsgs.filter(m => m.flagKeys.includes("undo"));
+        // A hit against a flat-footed target legitimately posts 1 Undo note ("Hit ends ... flat-footedness");
+        // idempotency requires strictly 1 journal entry, 0 non-undo messages, and at most 1 Undo note.
+        const ok = after.resolved && after.journalEntryCount === 1 && nonUndoMsgs.length === 0 && undoMsgs.length <= 1;
         return {
           status: ok ? "pass" : "fail",
           reason: ok
             ? ""
-            : `Rapid double-click resolved=${after.resolved}, journalEntryCount=${after.journalEntryCount} (expected 1), newMessages=${after.newMessages} (expected 0).`,
+            : `Rapid double-click resolved=${after.resolved}, journalEntryCount=${after.journalEntryCount} (expected 1), nonUndoMsgs=${nonUndoMsgs.length} (expected 0), undoMsgs=${undoMsgs.length} (expected <= 1).`,
           evidence: { msgId, after }
         };
       } finally {
