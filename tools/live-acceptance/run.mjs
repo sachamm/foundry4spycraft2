@@ -282,6 +282,20 @@ async function main() {
       await player2Client?.context.close().catch(() => {});
       await player1Client.context.close().catch(() => {});
       await gcClient.context.close().catch(() => {});
+
+      // Any Spycraft-originated page or console error in any gate (1-4) fails the run explicitly.
+      const sc2PageErrs = (report.pageErrors ?? []).filter(e => e.spycraftOriginated);
+      const sc2ConsoleErrs = (report.consoleErrors ?? []).filter(e => e.spycraftOriginated);
+      if (sc2PageErrs.length > 0 || sc2ConsoleErrs.length > 0) {
+        addCheck(report, {
+          gate: opts.gates.at(-1) ?? 1,
+          id: "zero-spycraft-errors-all-gates",
+          title: "Zero Spycraft-originated page or console errors across all executed gates",
+          status: "fail",
+          reason: `Observed ${sc2PageErrs.length} Spycraft page error(s) and ${sc2ConsoleErrs.length} Spycraft console error(s) across executed gates.`,
+          evidence: { spycraftPageErrors: sc2PageErrs, spycraftConsoleErrors: sc2ConsoleErrs }
+        });
+      }
     }
   } catch (err) {
     console.error(`Live acceptance fatal error: ${err.message}`);

@@ -66,7 +66,18 @@ export function createReport({ meta = {}, gatesRequested = [] } = {}) {
 /** Record one check result with strict validation. */
 export function addCheck(
   report,
-  { gate, id, title, status, evidence = null, reason = "", screenshot = null, durationMs = 0 }
+  {
+    gate,
+    id,
+    title,
+    status,
+    evidence = null,
+    reason = "",
+    screenshot = null,
+    durationMs = 0,
+    startedAt = null,
+    finishedAt = null
+  }
 ) {
   if (!CHECK_STATUSES.includes(status)) {
     throw new Error(`Invalid check status "${status}" for "${id}". Expected pass, fail, or not-tested.`);
@@ -84,6 +95,9 @@ export function addCheck(
   if (status === "fail" && !cleanReason && !evidence) {
     throw new Error(`Check "${id}" marked fail must include a reason or evidence.`);
   }
+  const dur = Number.isFinite(durationMs) ? Math.round(durationMs) : 0;
+  const endMs = finishedAt ? new Date(finishedAt).getTime() : Date.now();
+  const startMs = startedAt ? new Date(startedAt).getTime() : Math.max(0, endMs - dur);
   const entry = {
     gate: Number(gate),
     id,
@@ -91,7 +105,9 @@ export function addCheck(
     status,
     reason: cleanReason || null,
     screenshot: screenshot ? String(screenshot).replace(/\\/g, "/") : null,
-    durationMs: Number.isFinite(durationMs) ? Math.round(durationMs) : 0,
+    startedAt: new Date(startMs).toISOString(),
+    finishedAt: new Date(endMs).toISOString(),
+    durationMs: dur,
     evidence: evidence === null || evidence === undefined ? null : sanitizeEvidence(evidence)
   };
   report.checks.push(entry);

@@ -1773,13 +1773,17 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
             await clickTracked(gcPage, applyBtn, counter, "hit-apply-damage");
             await gcPage
               .waitForFunction(
-                ({ fx, tid, vit0 }) =>
-                  Number(
-                    globalThis.game.scenes.get(fx.scenes.tactical)?.tokens.get(tid)?.actor?.system?.vitality?.value ??
-                      vit0
-                  ) < vit0,
-                { fx: fixtures, tid: setup.targetTokId, vit0: origVit },
-                { timeout: 5000 }
+                ({ fx, tid, vit0, dId }) => {
+                  const vitDropped =
+                    Number(
+                      globalThis.game.scenes.get(fx.scenes.tactical)?.tokens.get(tid)?.actor?.system?.vitality?.value ??
+                        vit0
+                    ) < vit0;
+                  const applied = globalThis.game.messages.get(dId)?.flags?.spycraft2?.damageAppliedBy;
+                  return vitDropped && Boolean(applied && Object.keys(applied).length > 0);
+                },
+                { fx: fixtures, tid: setup.targetTokId, vit0: origVit, dId: dmgMsgId },
+                { timeout: 8000 }
               )
               .catch(() => {});
           }
@@ -2660,10 +2664,17 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           await clickTracked(gcPage, batchApplyBtn, counter, "burst-apply-all");
           await gcPage
             .waitForFunction(
-              ({ fx, vit0 }) =>
-                Number(globalThis.game.actors.get(fx.npcs.special)?.system?.vitality?.value ?? vit0) < vit0,
-              { fx: fixtures, vit0: origVit },
-              { timeout: 6000 }
+              ({ fx, vit0, dIds }) => {
+                const vitDropped =
+                  Number(globalThis.game.actors.get(fx.npcs.special)?.system?.vitality?.value ?? vit0) < vit0;
+                const allMarked = dIds.every(id => {
+                  const applied = globalThis.game.messages.get(id)?.flags?.spycraft2?.damageAppliedBy;
+                  return Boolean(applied && Object.keys(applied).length > 0);
+                });
+                return vitDropped && allMarked;
+              },
+              { fx: fixtures, vit0: origVit, dIds: dmgMsgIds },
+              { timeout: 10000 }
             )
             .catch(() => {});
           await gcPage.waitForTimeout(300);

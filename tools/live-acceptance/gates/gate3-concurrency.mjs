@@ -657,12 +657,18 @@ export async function runGate3ConcurrencyChecks({
             }
             await lead.page
               .waitForFunction(
-                ({ fx, tId, vit0 }) => {
+                ({ fx, tId, vit0, dIds }) => {
                   const tok = globalThis.game.scenes.get(fx.scenes.tactical)?.tokens.get(tId);
-                  return Number(tok?.actor?.system?.vitality?.value ?? vit0) < vit0;
+                  const vitDropped = Number(tok?.actor?.system?.vitality?.value ?? vit0) < vit0;
+                  const allMarked = dIds.every(id => {
+                    const m = globalThis.game.messages.get(id);
+                    const applied = m?.flags?.spycraft2?.damageAppliedBy;
+                    return applied && Object.keys(applied).length > 0;
+                  });
+                  return vitDropped && allMarked;
                 },
-                { fx: fixtures, tId: setup.targetTokId, vit0: setup.vitBefore },
-                { timeout: 6000 }
+                { fx: fixtures, tId: setup.targetTokId, vit0: setup.vitBefore, dIds: dmgMsgIds },
+                { timeout: 10000 }
               )
               .catch(() => {});
             await lead.page.waitForTimeout(400);
