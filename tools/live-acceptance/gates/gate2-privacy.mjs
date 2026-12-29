@@ -569,14 +569,15 @@ export async function runGate2PrivacyChecks({
           async ({ fx, canary, val }) => {
             const g = globalThis.game;
             const npc = g.actors.get(fx.npcs.gradedStandard);
-            const beforeBab = Number(npc.system?.bab ?? 0);
+            const beforeDexMod = Number(npc.system?.abilities?.dex?.mod ?? 0);
+            const beforeWisMod = Number(npc.system?.abilities?.wis?.mod ?? 0);
             const [createdEffect] = await npc.createEmbeddedDocuments("ActiveEffect", [
               {
                 name: canary,
                 disabled: false,
                 changes: [
-                  { key: "system.bab", mode: 2, value: String(val), priority: 20 },
-                  { key: "system.abilities.dex.value", mode: 2, value: "6", priority: 20 }
+                  { key: "system.abilities.dex.value", mode: 2, value: String(val * 2), priority: 20 },
+                  { key: "system.abilities.wis.value", mode: 2, value: String(val * 2), priority: 20 }
                 ]
               }
             ]);
@@ -659,8 +660,10 @@ export async function runGate2PrivacyChecks({
 
             return {
               effectId: createdEffect?.id ?? null,
-              beforeBab,
-              afterBab: Number(npc.system?.bab ?? 0),
+              beforeDexMod,
+              afterDexMod: Number(npc.system?.abilities?.dex?.mod ?? 0),
+              beforeWisMod,
+              afterWisMod: Number(npc.system?.abilities?.wis?.mod ?? 0),
               atkMsgId: atkMsg?.id ?? null,
               npcSkillMsgId: npcSkillMsg?.id ?? null,
               p1SkillMsgId: p1SkillMsg?.id ?? null,
@@ -688,40 +691,45 @@ export async function runGate2PrivacyChecks({
         await player1Page.waitForTimeout(600);
         await player2Page.waitForTimeout(600);
 
-        // Positive control: GC's rendered attack card / breakdown MUST reflect the +7 ActiveEffect itself,
-        // AND GC's NPC skill card MUST carry a non-empty breakdown so the skill privacy path is live!
+        // Positive control: GC's rendered attack card AND NPC skill card breakdowns MUST reflect the +7 ActiveEffect itself!
         const gcPositive = await gcPage.evaluate(
-          ({ atkId, skillId, baseBab, delta }) => {
+          ({ atkId, skillId, baseDexMod, baseWisMod, delta }) => {
             const msg = globalThis.game.messages.get(atkId);
             const breakdown = msg?.flags?.spycraft2?.breakdown ?? [];
             const breakdownJson = JSON.stringify(breakdown);
-            const babPart = breakdown.find(p => /base attack/i.test(p.label ?? ""));
-            const babValue = Number(babPart?.value ?? NaN);
+            const dexPart = breakdown.find(p => /^dex/i.test(p.label ?? ""));
+            const dexValue = Number(dexPart?.value ?? NaN);
             const skillMsg = globalThis.game.messages.get(skillId);
             const skillBreakdown = skillMsg?.flags?.spycraft2?.breakdown ?? [];
-            const skillCard = document.querySelector(`.chat-message[data-message-id="${skillId}"]`);
-            const skillTips = [...(skillCard?.querySelectorAll("[data-tooltip]") ?? [])]
-              .map(el => el.getAttribute("data-tooltip") ?? "")
-              .join("\n");
-            const hasSkillBreakdownOnGc =
-              skillBreakdown.length > 0 || /\bSkill bonus\b|\b(STR|DEX|CON|INT|WIS|CHA)\b/i.test(skillTips);
+            const wisPart = skillBreakdown.find(p => /^wis/i.test(p.label ?? ""));
+            const wisValue = Number(wisPart?.value ?? NaN);
             return {
-              hasBreakdownOnGc: breakdown.length > 0 && Number.isFinite(babValue) && babValue >= baseBab + delta,
-              hasSkillBreakdownOnGc,
-              baseBab,
-              expectedMinBab: baseBab + delta,
-              observedBabValue: Number.isFinite(babValue) ? babValue : null,
+              hasBreakdownOnGc: breakdown.length > 0 && Number.isFinite(dexValue) && dexValue >= baseDexMod + delta,
+              hasSkillBreakdownOnGc:
+                skillBreakdown.length > 0 && Number.isFinite(wisValue) && wisValue >= baseWisMod + delta,
+              baseDexMod,
+              expectedMinDex: baseDexMod + delta,
+              observedDexValue: Number.isFinite(dexValue) ? dexValue : null,
+              baseWisMod,
+              expectedMinWis: baseWisMod + delta,
+              observedWisValue: Number.isFinite(wisValue) ? wisValue : null,
               breakdownSnippet: breakdownJson.slice(0, 240),
               skillBreakdownSnippet: JSON.stringify(skillBreakdown).slice(0, 240)
             };
           },
-          { atkId: setup.atkMsgId, skillId: setup.npcSkillMsgId, baseBab: setup.beforeBab, delta: bonusValue }
+          {
+            atkId: setup.atkMsgId,
+            skillId: setup.npcSkillMsgId,
+            baseDexMod: setup.beforeDexMod,
+            baseWisMod: setup.beforeWisMod,
+            delta: bonusValue
+          }
         );
 
         if (!gcPositive.hasBreakdownOnGc || !gcPositive.hasSkillBreakdownOnGc) {
           return {
             status: "fail",
-            reason: `Positive control failed: GC attack/skill breakdown incomplete (attackOk=${gcPositive.hasBreakdownOnGc}, skillOk=${gcPositive.hasSkillBreakdownOnGc}, baseBab=${gcPositive.baseBab}, observedBab=${gcPositive.observedBabValue}).`,
+            reason: `Positive control failed: GC attack/skill breakdown did not reflect the +${bonusValue} ActiveEffect (attackOk=${gcPositive.hasBreakdownOnGc} dex=${gcPositive.observedDexValue}/${gcPositive.expectedMinDex}, skillOk=${gcPositive.hasSkillBreakdownOnGc} wis=${gcPositive.observedWisValue}/${gcPositive.expectedMinWis}).`,
             evidence: { setup, gcPositive }
           };
         }
@@ -1564,7 +1572,8 @@ export async function runGate2PrivacyChecks({
         }, fixtures);
 
         // Advance combat to Round 2 (stepping real turns) so neither attacker nor Bracken is flat-footed
-        // (flat-footed is in NON_ENGAGING_CONDITIONS and prevents flanking).
+        // (flat-footed is in NON_ENGAGING_CONDITIONS and prevents flanking), then place Player1's agent
+        // on the active turn so the real attack options dialog (not the off-turn guard) opens.
         await gcPage.evaluate(async fx => {
           const combat = globalThis.game.combats.get(fx.combatId);
           if (combat && combat.round < 2) {
@@ -1572,6 +1581,12 @@ export async function runGate2PrivacyChecks({
             for (let i = 0; i < total + 2; i++) {
               if (combat.round >= 2) break;
               await combat.nextTurn();
+            }
+          }
+          if (combat) {
+            const p1Idx = combat.turns.findIndex(c => c.actorId === fx.p1SampleId);
+            if (p1Idx >= 0 && combat.turn !== p1Idx) {
+              await combat.update({ turn: p1Idx });
             }
           }
         }, fixtures);
