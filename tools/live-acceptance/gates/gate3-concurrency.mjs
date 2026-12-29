@@ -660,14 +660,23 @@ export async function runGate3ConcurrencyChecks({
             )
           };
           createdMsgIds.push(...dmgMsgIds);
-          // Apply batch or first damage card
+          if (dmgMsgIds.length < 2) {
+            return {
+              status: "fail",
+              reason: `Precondition not observed: expected >= 2 damage cards for multi-hit Burst, got ${dmgMsgIds.length}.`,
+              evidence: { setup, rolled, dmgDiag }
+            };
+          }
+          // Apply batch or first damage card (required precondition)
           const batchApplyBtn = lead.page
             .locator(`#chat .chat-log .chat-message[data-message-id="${rolled.msgId}"] button`)
             .filter({ hasText: /Apply.*all|Apply \d/i })
             .first();
+          let applyClicked = false;
           if ((await batchApplyBtn.count()) > 0) {
             await batchApplyBtn.scrollIntoViewIfNeeded().catch(() => {});
             await batchApplyBtn.click({ timeout: 5000 });
+            applyClicked = true;
             await lead.page.waitForTimeout(500);
             const batchDlg = lead.page
               .locator(
@@ -702,8 +711,16 @@ export async function runGate3ConcurrencyChecks({
             if ((await applyBtn.count()) > 0) {
               await applyBtn.scrollIntoViewIfNeeded().catch(() => {});
               await applyBtn.click({ timeout: 5000 });
+              applyClicked = true;
               await lead.page.waitForTimeout(800);
             }
+          }
+          if (!applyClicked) {
+            return {
+              status: "fail",
+              reason: "Precondition not observed: neither batch Apply nor per-card Apply button rendered.",
+              evidence: { setup, rolled, dmgDiag }
+            };
           }
         }
 
@@ -1607,6 +1624,9 @@ export async function runGate3ConcurrencyChecks({
           targetTokenId: tgtTokId
         });
         atkMsgId = rolled.msgId;
+        if (!atkMsgId) {
+          return { status: "fail", reason: "Precondition not observed: 2-GC settle race attack card did not post." };
+        }
         await lead.page.waitForTimeout(500);
         await standby.page.waitForTimeout(500);
 
@@ -1662,6 +1682,9 @@ export async function runGate3ConcurrencyChecks({
           return { origVit, vitAfterSpend: Number(actor.system?.vitality?.value ?? 0), msgId: msg?.id ?? null };
         }, fixtures);
         undoMsgId = undoSeed.msgId;
+        if (!undoMsgId) {
+          return { status: "fail", reason: "Precondition not observed: 2-GC Undo race card did not post." };
+        }
         await lead.page.waitForTimeout(450);
         await standby.page.waitForTimeout(450);
 
@@ -1681,7 +1704,7 @@ export async function runGate3ConcurrencyChecks({
         ]);
         await lead.page.waitForTimeout(700);
 
-        const [vit1, vit2] = await Promise.all([
+        const [vit1, vit2, undoDone] = await Promise.all([
           lead.page.evaluate(
             fx => Number(globalThis.game.actors.get(fx.layoutStressAgentId)?.system?.vitality?.value ?? 0),
             fixtures
@@ -1689,9 +1712,10 @@ export async function runGate3ConcurrencyChecks({
           standby.page.evaluate(
             fx => Number(globalThis.game.actors.get(fx.layoutStressAgentId)?.system?.vitality?.value ?? 0),
             fixtures
-          )
+          ),
+          lead.page.evaluate(id => globalThis.game.messages.get(id)?.flags?.spycraft2?.undo?.done === true, undoMsgId)
         ]);
-        const undoRaceOk = vit1 === undoSeed.origVit && vit2 === undoSeed.origVit;
+        const undoRaceOk = undoDone && vit1 === undoSeed.origVit && vit2 === undoSeed.origVit;
 
         const ok = singleLead && turnRaceOk && settleRaceOk && undoRaceOk;
         return {
