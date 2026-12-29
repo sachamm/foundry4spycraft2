@@ -628,11 +628,18 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
       options.ask !== true && !check.attackResolution && !declared && targeted
         ? readableTarget(fromUuidSync(targeted))
         : null;
-    if (quick) input = { targetUuid: quick.actor.uuid, defense: "" };
+    if (quick) input = { ...input, targetUuid: quick.actor.uuid, defense: "" };
   }
   if (input.defense === undefined && input.targetUuid === undefined) {
     const choices = targetChoices({ exclude: attacker.uuid, offScene: "fallback", include: [declared] }),
       selected = (declared !== attacker.uuid && declared) || choices.selected;
+    const presetCover =
+      input.cover !== undefined &&
+      input.cover !== "" &&
+      input.cover !== null &&
+      Number.isSafeInteger(Number(input.cover))
+        ? Math.max(0, Math.min(4, Number(input.cover)))
+        : null;
     const reachLine = uuid => {
       if (check.attackContext?.ranged !== false) return "";
       const feet =
@@ -710,7 +717,7 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
               : ""
           ),
           raw(
-            `<input type="hidden" name="coverLive" value="" /><input type="hidden" name="coverEdited" value="" /><input type="hidden" name="coverMap" value="`
+            `<input type="hidden" name="coverLive" value="" /><input type="hidden" name="coverEdited" value="${presetCover !== null ? "1" : ""}" /><input type="hidden" name="coverMap" value="`
           ),
           raw(Number.isSafeInteger(mapCover) ? Math.min(4, mapCover) : ""),
           raw(`" />`),
@@ -733,9 +740,9 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
             )}</select></label>`
           ),
           raw(
-            `<label>${loc`Cover between attacker and target`} <span class="hint sc2-cover-note" aria-live="polite">${Number.isSafeInteger(mapCover) ? (mapCover >= 4 ? loc`(the map shows total cover)` : loc`(measured from the map)`) : ""}</span> <select name="cover">${COVER_GRADES.map(
+            `<label>${loc`Cover between attacker and target`} <span class="hint sc2-cover-note" aria-live="polite">${presetCover !== null ? loc`(set by hand)` : Number.isSafeInteger(mapCover) ? (mapCover >= 4 ? loc`(the map shows total cover)` : loc`(measured from the map)`) : ""}</span> <select name="cover">${COVER_GRADES.map(
               (label, grade) =>
-                `<option value="${grade}"${grade === Math.min(4, mapCover ?? 0) ? " selected" : ""}>${esc(label)}${grade ? ` (+${2 * grade})` : ""}</option>`
+                `<option value="${grade}"${grade === (presetCover !== null ? presetCover : Math.min(4, mapCover ?? 0)) ? " selected" : ""}>${esc(label)}${grade ? ` (+${2 * grade})` : ""}</option>`
             ).join("")}</select></label>`
           ),
           {
@@ -852,6 +859,7 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
       ? check.attackContext.environment.regionCover
       : 0;
   const reportedDef = check.incomingDefense?.targetUuid === target?.uuid ? check.incomingDefense : null;
+  const reportedCover = reportedCoverContext(reportedDef);
   const effectiveCoverInput = input.cover ?? attackCoverOverride;
   const explicitCoverGrade =
     effectiveCoverInput !== undefined && effectiveCoverInput !== "" && effectiveCoverInput !== null
@@ -877,8 +885,8 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
     if (hasReportedComponents) {
       // Preserve the unreduced reported personal/scenery components even when attacker reductions lowered reportedDef.cover,
       // so resolveCoverPlan applies attacker reductions once rather than twice.
-      personalCover = Number.isSafeInteger(reportedDef.personalCover) ? reportedDef.personalCover : 0;
-      reportedSceneryCover = Number.isSafeInteger(reportedDef.sceneryCover) ? reportedDef.sceneryCover : 0;
+      personalCover = reportedCover?.personalCover ?? 0;
+      reportedSceneryCover = reportedCover?.sceneryCover ?? 0;
     } else {
       personalCover = 0;
       sceneryOverride = explicitCoverGrade;
@@ -887,11 +895,34 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
       }
     }
   } else if (reportedDef) {
-    personalCover = Number.isSafeInteger(reportedDef.personalCover) ? reportedDef.personalCover : 0;
-    if (Number.isSafeInteger(reportedDef.sceneryCover)) reportedSceneryCover = reportedDef.sceneryCover;
+    personalCover = reportedCover?.personalCover ?? 0;
+    if (Number.isSafeInteger(reportedCover?.sceneryCover)) reportedSceneryCover = reportedCover.sceneryCover;
   }
   const attackerWeapon = check.weaponUuid ? fromUuidSync(check.weaponUuid) : null;
-  const plannedCover = resolveCoverPlan({
+  const carryReportedSpecial =
+    Boolean(reportedCover?.hasSpecial) &&
+    (Number.isSafeInteger(input.personalCover) ||
+      Number.isSafeInteger(input.sceneryCover) ||
+      input.cover === undefined ||
+      explicitCoverGrade === reportedDef?.cover);
+  const humanShieldDefense = Number.isSafeInteger(input.humanShieldDefense)
+    ? input.humanShieldDefense
+    : carryReportedSpecial
+      ? reportedCover.humanShieldDefense
+      : 0;
+  const homeTurfCover =
+    typeof input.homeTurfCover === "boolean"
+      ? input.homeTurfCover
+      : carryReportedSpecial && reportedCover.homeTurfCover;
+  const homeTurfCoverSource =
+    typeof input.homeTurfCoverSource === "string"
+      ? input.homeTurfCoverSource
+      : (reportedCover?.homeTurfCoverSource ?? "scenery");
+  const partialSubmersionCover =
+    typeof input.partialSubmersionCover === "boolean"
+      ? input.partialSubmersionCover
+      : carryReportedSpecial && reportedCover.partialSubmersionCover;
+  const plannedCover = planInlineCover({
     personalCover,
     sceneryWallCover: Math.max(Number.isSafeInteger(measured) ? measured : 0, reportedSceneryCover),
     sceneryRegionCover: regionCover,
@@ -903,7 +934,10 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
     target,
     distanceFeet: check.attackContext?.distanceFeet ?? check.attackContext?.geometry?.distanceFeet,
     opponentConfirmed: input.opponentConfirmed !== false,
-    humanShieldDefense: Number.isSafeInteger(input.humanShieldDefense) ? input.humanShieldDefense : 0
+    humanShieldDefense,
+    homeTurfCover,
+    homeTurfCoverSource,
+    partialSubmersionCover
   });
   if (plannedCover.blocked) return refuse(plannedCover.reason);
   const cover =
@@ -1430,6 +1464,7 @@ export async function settleAttackResolution(
   if (npcDefenseReviewId)
     await message.update(Object.fromEntries([deletionEntry("flags.spycraft2.npcDefensePending")]));
   if (completingCover) await message.update({ "flags.spycraft2.coverInterception.state": "complete" });
+  clearInlineCoverPick(message);
   return resolution;
 }
 
@@ -1543,6 +1578,214 @@ export function coverOnResolution(value) {
   const grade = Number(value);
   if (!Number.isSafeInteger(grade) || grade < 1 || grade > 4) return null;
   return { grade, label: COVER_GRADES[grade], bonus: 2 * grade };
+}
+
+/**
+ * Client-local GC inline Cover picks (in memory on this client only — never persisted to flags or sockets).
+ * Survives card redraws (e.g. boosts/modifiers) for the same unresolved attack and target, and drops automatically
+ * if the target, declared attack, or resolution state changes.
+ */
+const inlineCoverPicks = new Map();
+const COVER_OVERRIDE_GRADES = { none: 0, quarter: 1, half: 2, threeQuarters: 3, total: 4 };
+
+function inlineCoverMessageKey(message) {
+  return message?.uuid || message?.id || "";
+}
+
+function inlineCoverAttackKey(check) {
+  return [
+    check?.actorUuid ?? "",
+    check?.attackContext?.operationId ?? "",
+    check?.weaponUuid ?? "",
+    Number.isFinite(check?.rawTotal) ? check.rawTotal : ""
+  ].join("|");
+}
+
+export function getInlineCoverPick(message, check = message?.flags?.spycraft2, targetUuid = "") {
+  const key = inlineCoverMessageKey(message);
+  if (!key) return null;
+  const entry = inlineCoverPicks.get(key);
+  if (!entry) return null;
+  if (
+    !check ||
+    check.resolved ||
+    check.superseded ||
+    check.attackResolution ||
+    entry.targetUuid !== String(targetUuid ?? "") ||
+    entry.attackKey !== inlineCoverAttackKey(check)
+  ) {
+    inlineCoverPicks.delete(key);
+    return null;
+  }
+  return entry.grade;
+}
+
+export function setInlineCoverPick(message, grade, { check = message?.flags?.spycraft2, targetUuid = "" } = {}) {
+  const key = inlineCoverMessageKey(message);
+  if (!key) return null;
+  if (grade === null || grade === undefined || grade === "") {
+    inlineCoverPicks.delete(key);
+    return null;
+  }
+  const parsed = Number(grade);
+  if (!Number.isSafeInteger(parsed) || parsed < 0 || parsed > 4) {
+    inlineCoverPicks.delete(key);
+    return null;
+  }
+  inlineCoverPicks.set(key, {
+    grade: parsed,
+    targetUuid: String(targetUuid ?? ""),
+    attackKey: inlineCoverAttackKey(check)
+  });
+  return parsed;
+}
+
+export function clearInlineCoverPick(message) {
+  const key = inlineCoverMessageKey(message);
+  if (key) inlineCoverPicks.delete(key);
+}
+
+export function clearInlineCoverPicks() {
+  inlineCoverPicks.clear();
+}
+
+let untargetedRedrawTimer = null;
+/**
+ * Redraw unresolved attack cards with no declared target on the GC's client when their own targeting changes,
+ * so the inline Cover picker reflects the newly targeted token before the GC presses Resolve.
+ */
+export function scheduleUntargetedAttackRedraw(user = globalThis.game?.user, { delayMs = 50 } = {}) {
+  if (!globalThis.game?.user?.isGM) return false;
+  if (user?.id && globalThis.game.user.id && user.id !== globalThis.game.user.id) return false;
+  const run = () => {
+    untargetedRedrawTimer = null;
+    const messages = globalThis.game?.messages;
+    const list =
+      typeof messages?.values === "function" ? [...messages.values()] : Array.isArray(messages) ? messages : [];
+    for (const msg of list) {
+      const check = msg?.flags?.spycraft2;
+      if (
+        check?.checkKind === "attack" &&
+        !check.resolved &&
+        !check.superseded &&
+        !check.attackResolution &&
+        !check.attackContext?.targetActorUuid &&
+        check.attackContext?.fireAction?.action !== "strafe"
+      ) {
+        redrawDrawnCard(msg);
+      }
+    }
+  };
+  if (delayMs <= 0) {
+    if (untargetedRedrawTimer) {
+      clearTimeout(untargetedRedrawTimer);
+      untargetedRedrawTimer = null;
+    }
+    run();
+    return true;
+  }
+  if (untargetedRedrawTimer) clearTimeout(untargetedRedrawTimer);
+  untargetedRedrawTimer = setTimeout(run, delayMs);
+  return true;
+}
+
+globalThis.Hooks?.on?.("targetToken", user => {
+  scheduleUntargetedAttackRedraw(user);
+});
+
+function reportedCoverContext(reported) {
+  if (!reported || typeof reported !== "object") return null;
+  const hasTerrain = reported.homeTurfCover === true || reported.partialSubmersionCover === true;
+  const personalCover = Number.isSafeInteger(reported.rawPersonalCover)
+    ? reported.rawPersonalCover
+    : Number.isSafeInteger(reported.personalCover)
+      ? reported.personalCover
+      : 0;
+  const sceneryCover = Number.isSafeInteger(reported.rawSceneryCover)
+    ? reported.rawSceneryCover
+    : Number.isSafeInteger(reported.sceneryCover)
+      ? reported.sceneryCover
+      : Number.isSafeInteger(reported.cover)
+        ? Math.max(0, reported.cover - personalCover)
+        : 0;
+  const humanShieldDefense = Number.isSafeInteger(reported.humanShieldDefense) ? reported.humanShieldDefense : 0;
+  return {
+    personalCover,
+    sceneryCover,
+    humanShieldDefense,
+    homeTurfCover: reported.homeTurfCover === true,
+    homeTurfCoverSource: reported.homeTurfCoverSource ?? "scenery",
+    partialSubmersionCover: reported.partialSubmersionCover === true,
+    hasTerrain,
+    hasSpecial: personalCover > 0 || humanShieldDefense > 0 || hasTerrain
+  };
+}
+
+function measureAttackCover(message, check, attacker, target) {
+  const regionCover = Number.isSafeInteger(check?.attackContext?.environment?.regionCover)
+    ? Math.max(0, Math.min(4, check.attackContext.environment.regionCover))
+    : 0;
+  const overrideKey = check?.attackContext?.coverOverride;
+  if (typeof overrideKey === "string" && Object.hasOwn(COVER_OVERRIDE_GRADES, overrideKey)) {
+    const grade = COVER_OVERRIDE_GRADES[overrideKey];
+    return { grade, coverUnknown: false, regionCover };
+  }
+  if (!target) return { grade: regionCover, coverUnknown: regionCover < 4, regionCover };
+  try {
+    const checked = coverCheck(attacker, target, {
+      tokenId: message?.speaker?.token,
+      attackerTokenUuid: check?.attackContext?.attacker?.tokenUuid ?? "",
+      targetTokenUuid: check?.attackContext?.target?.tokenUuid ?? ""
+    });
+    if (checked.status === "known") {
+      return { grade: Math.max(0, checked.grade, regionCover), coverUnknown: false, regionCover };
+    }
+    if (checked.reason === "map-unavailable" && !globalThis.canvas?.scene) {
+      const grade = Math.max(0, coverBetween(attacker, target, { tokenId: message?.speaker?.token }) ?? 0, regionCover);
+      const coverUnknown = check?.attackContext?.geometry?.cover?.status === "unknown" && grade < 4;
+      return { grade, coverUnknown, regionCover };
+    }
+    return { grade: regionCover, coverUnknown: regionCover < 4, regionCover };
+  } catch {
+    return { grade: regionCover, coverUnknown: regionCover < 4, regionCover };
+  }
+}
+
+/**
+ * Run `resolveCoverPlan()` while clamping carried `humanShieldDefense` to the remaining cover Defense if
+ * attacker reductions lowered total cover below the reported human-shield component.
+ */
+function planInlineCover(options = {}) {
+  const personal = Number.isSafeInteger(options.personalCover) ? Math.max(0, Math.min(4, options.personalCover)) : 0;
+  const scenery = Number.isSafeInteger(options.sceneryCover)
+    ? Math.max(0, Math.min(4, options.sceneryCover))
+    : Math.max(
+        Number.isSafeInteger(options.sceneryWallCover) ? options.sceneryWallCover : 0,
+        Number.isSafeInteger(options.sceneryRegionCover) ? options.sceneryRegionCover : 0
+      );
+  const homeTurfSource = options.homeTurfCoverSource ?? "scenery";
+  const normalized = {
+    ...options,
+    homeTurfCover: options.homeTurfCover === true && (homeTurfSource === "personal" ? personal > 0 : scenery > 0),
+    partialSubmersionCover: options.partialSubmersionCover === true && scenery > 0
+  };
+  const shield = Number.isSafeInteger(normalized.humanShieldDefense) ? normalized.humanShieldDefense : 0;
+  if (shield <= 0) return resolveCoverPlan(normalized);
+  const probe = resolveCoverPlan({ ...normalized, humanShieldDefense: 0 });
+  if (probe.blocked || !probe.plan) return probe;
+  const clamped = Math.min(shield, probe.plan.listedDefenseBonus, 2 * probe.plan.personalCover);
+  return resolveCoverPlan({ ...normalized, humanShieldDefense: clamped });
+}
+
+function inlineCoverOptions(includeUnknown = false) {
+  return [
+    ...(includeUnknown ? [{ value: "", label: loc`Cover?` }] : []),
+    { value: "0", label: loc`No cover` },
+    { value: "1", label: loc`1/4 (+2)` },
+    { value: "2", label: loc`1/2 (+4)` },
+    { value: "3", label: loc`3/4 (+6)` },
+    { value: "4", label: loc`Total` }
+  ];
 }
 
 /**
@@ -2383,98 +2626,232 @@ rollPipeline.register({
       const known = !check.attackResolution ? declaredTarget(check) : null;
       const hidden = !check.attackResolution && !known ? hiddenDeclaredTarget(check) : null;
       const reported = check.incomingDefense;
+      const attackerWeapon = check.weaponUuid ? fromUuidSync(check.weaponUuid) : null;
+      const isGM = user?.isGM === true;
       if (known && reported?.targetUuid === known.actor.uuid && Number.isSafeInteger(reported.total)) {
         // The target's player checked Defense against this attack, cover included: that is what it is resolved against.
-        const coverBonus =
-          reported.cover > 0
+        const reportedInput = checkedDefenseInput(check, known.actor.uuid);
+        const reportedCoverBonus =
+          reportedInput?.coverBonus ??
+          (reported.cover > 0
             ? Number.isSafeInteger(reported.coverBonus)
               ? reported.coverBonus
               : (coverOnResolution(reported.cover)?.bonus ?? 0)
-            : 0;
-        const label =
-          reported.cover >= 4
-            ? loc`Resolve vs checked Defense ${reported.total} (total cover)`
-            : loc`Resolve vs checked Defense ${reported.total}${standingAgainst(check, reported.total, actor, coverBonus ? reported.total - coverBonus : null)}`;
+            : 0);
+        const reportedSensoryBonus = reportedInput?.sensoryDefense ?? 0;
+        const baseDefense = reportedInput ? reportedInput.defense : reported.total - reportedCoverBonus;
+        const reportedCtx = reportedCoverContext(reported);
+        const presetGrade = reportedCtx?.sceneryCover ?? reported.cover ?? 0;
+        const pickedGrade = isGM ? getInlineCoverPick(message, check, known.actor.uuid) : null;
+        const activeGrade = pickedGrade !== null ? pickedGrade : presetGrade;
+        const reportedButtonState = (grade, explicit = false) => {
+          const isUnchanged = !explicit && grade === presetGrade;
+          let effectiveGrade;
+          let effectiveBonus;
+          if (isUnchanged && !reportedCtx?.hasSpecial) {
+            effectiveGrade = reported.cover ?? 0;
+            effectiveBonus = reportedCoverBonus;
+          } else {
+            const planned = planInlineCover({
+              personalCover: reportedCtx?.hasSpecial ? reportedCtx.personalCover : 0,
+              sceneryCover: grade,
+              coverStatus: "overridden",
+              ranged: check.attackContext?.ranged === true,
+              attacker: actor,
+              attackerWeapon,
+              target: known.actor,
+              distanceFeet: check.attackContext?.distanceFeet ?? check.attackContext?.geometry?.distanceFeet,
+              opponentConfirmed: true,
+              humanShieldDefense: reportedCtx?.hasSpecial ? reportedCtx.humanShieldDefense : 0,
+              homeTurfCover: reportedCtx?.hasSpecial ? reportedCtx.homeTurfCover : false,
+              homeTurfCoverSource: reportedCtx?.homeTurfCoverSource ?? "scenery",
+              partialSubmersionCover: reportedCtx?.hasSpecial ? reportedCtx.partialSubmersionCover : false
+            });
+            effectiveGrade = planned.plan?.grade ?? 0;
+            effectiveBonus = planned.plan?.defenseBonus ?? 0;
+            if (isUnchanged && effectiveGrade <= (reported.cover ?? 0)) {
+              effectiveBonus = Math.min(effectiveBonus, reportedCoverBonus);
+            }
+          }
+          const finalDefense = baseDefense + effectiveBonus + reportedSensoryBonus;
+          const label =
+            effectiveGrade >= 4
+              ? loc`Resolve vs checked Defense ${finalDefense} (total cover)`
+              : loc`Resolve vs checked Defense ${finalDefense}${standingAgainst(check, finalDefense, actor, effectiveBonus ? finalDefense - effectiveBonus : null)}`;
+          const hint = isUnchanged
+            ? loc`${tokenName(known.actor)}'s player checked Defense ${reported.total} against this attack, cover included`
+            : loc`Resolve against ${tokenName(known.actor)}'s checked Defense ${finalDefense} with chosen cover`;
+          return { label, hint, emphasis: "primary" };
+        };
+        const initialState = reportedButtonState(activeGrade, pickedGrade !== null);
         controls.push({
-          label,
-          hint: loc`${tokenName(known.actor)}'s player checked Defense ${reported.total} against this attack, cover included`,
+          ...initialState,
           placement: "card",
-          emphasis: "primary",
-          run: () =>
-            resolveAttack(message, {
+          ...(isGM
+            ? {
+                inlineCover: {
+                  ariaLabel: loc`Cover`,
+                  tooltip: loc`Cover before attacker reductions`,
+                  value: String(activeGrade),
+                  options: inlineCoverOptions(false),
+                  onChange: rawValue => {
+                    const nextGrade = setInlineCoverPick(message, rawValue, { check, targetUuid: known.actor.uuid });
+                    return reportedButtonState(nextGrade ?? presetGrade, nextGrade !== null);
+                  }
+                }
+              }
+            : {}),
+          run: () => {
+            const liveCheck = message.flags?.spycraft2;
+            if (liveCheck?.attackResolution || liveCheck?.resolved) {
+              return refuse(loc`This attack has already been resolved. Review the current card.`);
+            }
+            const livePick = isGM ? getInlineCoverPick(message, liveCheck, known.actor.uuid) : null;
+            const unchanged = livePick === null;
+            const chosen = unchanged ? presetGrade : livePick;
+            const sensoryOpt =
+              reportedInput && Number.isSafeInteger(reportedInput.sensoryDefense)
+                ? { sensoryDefense: reportedInput.sensoryDefense }
+                : {};
+            if (reportedCtx?.hasSpecial) {
+              return resolveAttack(message, {
+                targetUuid: known.actor.uuid,
+                defense: baseDefense,
+                baseFromReportedDefense: true,
+                ...sensoryOpt,
+                personalCover: reportedCtx.personalCover,
+                sceneryCover: chosen,
+                humanShieldDefense: reportedCtx.humanShieldDefense,
+                homeTurfCover: reportedCtx.homeTurfCover,
+                homeTurfCoverSource: reportedCtx.homeTurfCoverSource,
+                partialSubmersionCover: reportedCtx.partialSubmersionCover,
+                ...(unchanged ? { coverBonus: reportedCoverBonus } : {})
+              });
+            }
+            if (unchanged) {
+              return resolveAttack(message, {
+                targetUuid: known.actor.uuid,
+                defense: baseDefense,
+                baseFromReportedDefense: true,
+                ...sensoryOpt,
+                cover: reported.cover,
+                coverBonus: reportedCoverBonus
+              });
+            }
+            return resolveAttack(message, {
               targetUuid: known.actor.uuid,
-              defense: reported.total - coverBonus,
-              cover: reported.cover,
-              coverBonus
-            })
+              defense: baseDefense,
+              baseFromReportedDefense: true,
+              ...sensoryOpt,
+              personalCover: 0,
+              sceneryCover: chosen
+            });
+          }
         });
       } else if (known) {
         // The press counts the cover the map shows between the two tokens, so the label must count it too.
-        let grade;
-        let coverUnknown = false;
-        const regionCover = Number.isSafeInteger(check.attackContext?.environment?.regionCover)
-          ? check.attackContext.environment.regionCover
-          : 0;
-        try {
-          const checked = coverCheck(actor, known.actor, {
-            tokenId: message.speaker?.token,
-            attackerTokenUuid: check.attackContext?.attacker?.tokenUuid ?? "",
-            targetTokenUuid: check.attackContext?.target?.tokenUuid ?? ""
-          });
-          if (checked.status === "known") {
-            grade = Math.max(0, checked.grade, regionCover);
-          } else if (checked.reason === "map-unavailable" && !globalThis.canvas?.scene) {
-            grade = Math.max(
-              0,
-              coverBetween(actor, known.actor, { tokenId: message.speaker?.token }) ?? 0,
-              regionCover
-            );
-            coverUnknown = check.attackContext?.geometry?.cover?.status === "unknown" && grade < 4;
-          } else {
-            grade = Math.max(0, regionCover);
-            coverUnknown = grade < 4;
-          }
-        } catch {
-          grade = Math.max(0, regionCover);
-          coverUnknown = grade < 4;
-        }
+        const measured = measureAttackCover(message, check, actor, known.actor);
+        const pickedGrade = isGM ? getInlineCoverPick(message, check, known.actor.uuid) : null;
+        const waitingDefense = check.defenseResponsePending?.state === "waiting";
         // An agent whose player is here answers with their own Defense check first: the GC's key waits for it.
         const players = typeof game.users?.[Symbol.iterator] === "function" ? [...game.users] : [];
         const playerFirst =
-          !!game.user?.isGM &&
+          isGM &&
           known.actor.type === "agent" &&
-          players.some(user => user.active && !user.isGM && known.actor.testUserPermission?.(user, "OWNER"));
-        const bonus = grade > 0 ? (coverOnResolution(grade)?.bonus ?? 0) : 0,
-          against = known.defense + bonus,
-          label = coverUnknown
-            ? loc`Resolve vs Defense ${known.defense} (cover unmeasured)`
-            : grade >= 4
+          players.some(u => u.active && !u.isGM && known.actor.testUserPermission?.(u, "OWNER"));
+        const knownButtonState = grade => {
+          const isUnknown = grade === null;
+          if (isUnknown) {
+            return {
+              label: loc`Resolve vs Defense ${known.defense} (cover unmeasured)`,
+              disabled: waitingDefense
+                ? loc`The target's player must send this attack's checked Defense first.`
+                : isGM
+                  ? loc`Cover could not be measured from the map. Choose a cover grade to resolve.`
+                  : loc`Cover could not be measured from the map. Use Cover, other target or Defense… to confirm.`,
+              hint: loc`Map cover is unknown; confirm cover before resolving against ${tokenName(known.actor)}`,
+              emphasis: undefined
+            };
+          }
+          const planned = planInlineCover({
+            personalCover: 0,
+            sceneryCover: grade,
+            coverStatus: "overridden",
+            ranged: check.attackContext?.ranged === true,
+            attacker: actor,
+            attackerWeapon,
+            target: known.actor,
+            distanceFeet: check.attackContext?.distanceFeet ?? check.attackContext?.geometry?.distanceFeet,
+            opponentConfirmed: true
+          });
+          const effectiveGrade = planned.plan?.grade ?? 0;
+          const bonus = planned.plan?.defenseBonus ?? 0;
+          const against = known.defense + bonus;
+          const label =
+            effectiveGrade >= 4
               ? loc`Resolve vs Defense ${known.defense} + total cover`
               : bonus
                 ? loc`Resolve vs Defense ${known.defense} +${bonus} cover${standingAgainst(check, against, actor, known.defense)}`
                 : loc`Resolve vs Defense ${known.defense}${standingAgainst(check, against, actor)}`;
-        controls.push({
-          // The viewer can already read this Defense, so the button says how the roll stands against it.
-          label,
-          ...(check.defenseResponsePending?.state === "waiting"
-            ? { disabled: loc`The target's player must send this attack's checked Defense first.` }
-            : coverUnknown
-              ? {
-                  disabled: loc`Cover could not be measured from the map. Use Cover, other target or Defense… to confirm.`
-                }
-              : {}),
-          hint: coverUnknown
-            ? loc`Map cover is unknown; confirm cover in the dialog before resolving against ${tokenName(known.actor)}`
-            : grade >= 4
+          const hint =
+            effectiveGrade >= 4
               ? loc`Resolve this attack against ${tokenName(known.actor)}, Defense ${known.defense}: total cover`
               : bonus
                 ? loc`Resolve this attack against ${tokenName(known.actor)}, Defense ${known.defense} +${bonus} cover${standingAgainst(check, against, actor, known.defense)}`
-                : loc`Resolve this attack against ${tokenName(known.actor)}, Defense ${known.defense}${standingAgainst(check, against, actor)}`,
+                : loc`Resolve this attack against ${tokenName(known.actor)}, Defense ${known.defense}${standingAgainst(check, against, actor)}`;
+          return {
+            label,
+            hint,
+            ...(waitingDefense
+              ? { disabled: loc`The target's player must send this attack's checked Defense first.` }
+              : {}),
+            emphasis: waitingDefense ? undefined : "primary"
+          };
+        };
+        const activeGrade = pickedGrade !== null ? pickedGrade : measured.coverUnknown ? null : measured.grade;
+        const initialState = knownButtonState(activeGrade);
+        controls.push({
+          ...initialState,
           placement: "card",
-          ...(coverUnknown ? {} : { emphasis: "primary" }),
           ...(playerFirst ? { playerFirst: true } : {}),
           playerFirstActor: known.actor.type === "agent" ? known.actor.uuid : null,
-          run: () => resolveAttack(message, { targetUuid: known.actor.uuid, defense: "" })
+          ...(isGM
+            ? {
+                inlineCover: {
+                  ariaLabel: loc`Cover`,
+                  tooltip: loc`Cover before attacker reductions`,
+                  value: activeGrade === null ? "" : String(activeGrade),
+                  options: inlineCoverOptions(measured.coverUnknown),
+                  onChange: rawValue => {
+                    const nextGrade = setInlineCoverPick(message, rawValue, { check, targetUuid: known.actor.uuid });
+                    return knownButtonState(
+                      nextGrade !== null ? nextGrade : measured.coverUnknown ? null : measured.grade
+                    );
+                  }
+                }
+              }
+            : {}),
+          run: () => {
+            const liveCheck = message.flags?.spycraft2;
+            if (liveCheck?.attackResolution || liveCheck?.resolved) {
+              return refuse(loc`This attack has already been resolved. Review the current card.`);
+            }
+            const livePick = isGM ? getInlineCoverPick(message, liveCheck, known.actor.uuid) : null;
+            if (livePick === null) {
+              const fresh = measureAttackCover(message, liveCheck, actor, known.actor);
+              if (fresh.grade !== measured.grade || fresh.coverUnknown !== measured.coverUnknown) {
+                redrawDrawnCard(message);
+                return refuse(
+                  loc`Cover changed since this card was drawn. Review the updated card and press Resolve again.`
+                );
+              }
+              if (fresh.coverUnknown) {
+                return refuse(loc`Cover could not be measured from the map. Choose a cover grade to resolve.`);
+              }
+              return resolveAttack(message, { targetUuid: known.actor.uuid, defense: "" });
+            }
+            return resolveAttack(message, { targetUuid: known.actor.uuid, defense: "", cover: livePick });
+          }
         });
       } else if (hidden) {
         // A target this player sees but whose Defense the GC keeps hidden: one press settles it against that Defense
@@ -2525,13 +2902,32 @@ rollPipeline.register({
         });
       // Once an attack is settled, only the GC corrects it: a player re-resolving against a Defense of their own choosing
       // would overrule the GC's call.
-      if (!check.attackResolution || game.user?.isGM)
+      if (!check.attackResolution || game.user?.isGM) {
+        const untargetedPrimary = !check.attackResolution && !known && !hidden;
+        const untargetedTarget =
+          untargetedPrimary && isGM
+            ? (() => {
+                const sel = targetChoices({ exclude: actor.uuid, offScene: "fallback" }).selected;
+                return sel ? fromUuidSync(sel) : null;
+              })()
+            : null;
+        const untargetedMeasured =
+          untargetedPrimary && isGM ? measureAttackCover(message, check, actor, untargetedTarget) : null;
+        const untargetedPick =
+          untargetedPrimary && isGM ? getInlineCoverPick(message, check, untargetedTarget?.uuid ?? "") : null;
+        const untargetedActive =
+          untargetedPick !== null
+            ? untargetedPick
+            : untargetedMeasured?.coverUnknown
+              ? null
+              : (untargetedMeasured?.grade ?? 0);
         controls.push({
           label: check.attackResolution
             ? loc`Correct the result…`
             : known || hidden
               ? loc`Cover, other target or Defense…`
               : loc`Resolve against Defense`,
+          ...(!check.attackResolution && (known || hidden) ? { key: "resolveDialog" } : {}),
           ...(check.attackResolution
             ? { hint: loc`Settle this attack again, with other cover, another target or a Defense you enter` }
             : known || hidden
@@ -2540,9 +2936,61 @@ rollPipeline.register({
           placement: "card",
           // Resolving again is a correction, not the next step: it stays available but quiet.
           ...(check.attackResolution ? { emphasis: "quiet" } : known || hidden ? {} : { emphasis: "primary" }),
+          ...(untargetedPrimary && isGM
+            ? {
+                inlineCover: {
+                  ariaLabel: loc`Cover`,
+                  tooltip: loc`Cover before attacker reductions`,
+                  value: untargetedActive === null ? "" : String(untargetedActive),
+                  options: inlineCoverOptions(untargetedMeasured?.coverUnknown === true),
+                  onChange: rawValue => {
+                    setInlineCoverPick(message, rawValue, { check, targetUuid: untargetedTarget?.uuid ?? "" });
+                    return null;
+                  }
+                }
+              }
+            : {}),
           // With no target on the card, the first press settles against the one targeted token, if there is one.
-          run: () => resolveAttack(message, check.attackResolution || known || hidden ? { ask: true } : {})
+          run: () => {
+            if (untargetedPrimary && isGM) {
+              const liveCheck = message.flags?.spycraft2;
+              if (liveCheck?.attackResolution || liveCheck?.resolved) {
+                return refuse(loc`This attack has already been resolved. Review the current card.`);
+              }
+              const drawnTargetUuid = untargetedTarget?.uuid ?? "";
+              const liveTargetUuid = targetChoices({ exclude: actor.uuid, offScene: "fallback" }).selected || "";
+              const liveTarget = liveTargetUuid ? fromUuidSync(liveTargetUuid) : null;
+              const hadPickForOldTarget =
+                drawnTargetUuid !== liveTargetUuid && getInlineCoverPick(message, liveCheck, drawnTargetUuid) !== null;
+              const livePick = getInlineCoverPick(message, liveCheck, liveTargetUuid);
+              if (hadPickForOldTarget) {
+                redrawDrawnCard(message);
+                return refuse(
+                  loc`Target selection changed since this card was drawn. Review the updated card and press Resolve again.`
+                );
+              }
+              if (livePick !== null) {
+                return resolveAttack(message, { cover: livePick });
+              }
+              if (liveTarget) {
+                const fresh = measureAttackCover(message, liveCheck, actor, liveTarget);
+                if (fresh.coverUnknown) {
+                  if (!untargetedMeasured?.coverUnknown || liveTargetUuid !== drawnTargetUuid) redrawDrawnCard(message);
+                  return refuse(loc`Cover could not be measured from the map. Choose a cover grade to resolve.`);
+                }
+                if (untargetedMeasured?.coverUnknown || fresh.grade !== untargetedMeasured?.grade) {
+                  redrawDrawnCard(message);
+                  return refuse(
+                    loc`Cover changed since this card was drawn. Review the updated card and press Resolve again.`
+                  );
+                }
+              }
+              return resolveAttack(message, {});
+            }
+            return resolveAttack(message, check.attackResolution || known || hidden ? { ask: true } : {});
+          }
         });
+      }
     }
     const resolution = check.attackResolution,
       weapon = check.weaponUuid ? fromUuidSync(check.weaponUuid) : null;
