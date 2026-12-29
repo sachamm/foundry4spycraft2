@@ -13,7 +13,16 @@
  */
 import { matchesOnlyFilter } from "../lib/cli.mjs";
 import { addCheck } from "../lib/report.mjs";
-import { closeOpenWindows, dismissWelcomeTourAndModals, expandSidebar, openClient, unpauseGame } from "../session.mjs";
+import {
+  clearForcedD20,
+  closeOpenWindows,
+  dismissWelcomeTourAndModals,
+  expandSidebar,
+  openClient,
+  setForcedD20,
+  unpauseGame,
+  worldPointToScreen
+} from "../session.mjs";
 import { FIXTURE_NAMES } from "../fixtures.mjs";
 
 async function runCheck(report, only, meta, fn) {
@@ -413,28 +422,33 @@ export async function runGate3ConcurrencyChecks({
           };
         }
 
-        // Refund Aim via real Undo card if posted, otherwise by toggling Aim off on the Play sheet (real UI refund!).
-        if (undoMsgId) {
-          await closeOpenWindows(lead.page);
-          const undoBtn = lead.page
-            .locator(`.chat-message[data-message-id="${undoMsgId}"] button`)
-            .filter({ hasText: /Undo/i })
-            .first();
-          await undoBtn.click({ timeout: 5000 });
-          await lead.page.waitForTimeout(800);
-        } else {
-          const toggleAimBtn = lead.page.locator('.spycraft2.sheet.agent [data-action="takeAim"]').first();
-          if ((await toggleAimBtn.count()) > 0) {
-            await toggleAimBtn.click({ timeout: 5000 });
-            await lead.page.waitForTimeout(700);
-          }
-          await closeOpenWindows(lead.page);
-        }
+        // Invalidate Aim through a real movement rule (moving Player1's token 1 square breaks Aim!).
+        await closeOpenWindows(lead.page);
+        const origMovePos = await lead.page.evaluate(async fx => {
+          const scene = globalThis.game.scenes.get(fx.scenes.tactical);
+          const tok = [...scene.tokens].find(t => t.actorId === fx.p1SampleId);
+          if (!tok) return null;
+          const prev = { id: tok.id, x: tok.x, y: tok.y, elevation: tok.elevation ?? 0 };
+          await tok.update({ x: tok.x + 100, y: tok.y }, { animate: false });
+          return prev;
+        }, fixtures);
+        await lead.page.waitForTimeout(700);
 
         const afterUndo = await lead.page.evaluate(fx => {
           const actor = globalThis.game.actors.get(fx.p1SampleId);
           return { aimFlag: actor.getFlag("spycraft2", "aim") ?? null };
         }, fixtures);
+
+        // Restore token position before reload
+        if (origMovePos) {
+          await lead.page.evaluate(
+            async ({ fx, pos }) => {
+              const tok = globalThis.game.scenes.get(fx.scenes.tactical)?.tokens.get(pos.id);
+              await tok?.update({ x: pos.x, y: pos.y, elevation: pos.elevation }, { animate: false, teleport: true });
+            },
+            { fx: fixtures, pos: origMovePos }
+          );
+        }
 
         // Reload lead GC and confirm Aim stays cleared after reload
         await lead.page.reload({ waitUntil: "domcontentloaded", timeout: 45000 });
@@ -631,22 +645,146 @@ export async function runGate3ConcurrencyChecks({
     }
   );
 
-  // 4. Large-target Strafe (interactive canvas square-chain picking)
+  // 4. Large-target Strafe: real 2x2 Large token + real canvas pointer drag across its squares via worldPointToScreen
   await runCheck(
     report,
     only,
     {
       id: "g3-large-target-strafe",
-      title: "Large-target (2x2) Strafe resolves per-square hits cleanly via live UI"
+      title: "Large-target (2x2) Strafe drives real canvas square-chain picker and posts Strafe card"
     },
     async () => {
-      // Strafe requires interactive canvas square-chain selection on the tactical map; verify the 2x2 Large token
-      // is placeable and honestly record not-tested for the interactive canvas chain picker if no form control exists.
-      return {
-        status: "not-tested",
-        reason:
-          "Strafe square-chain targeting requires interactive canvas tile picking across the 2x2 Large token's squares; not reliably drivable via form controls without simulating internal chain state."
-      };
+      let largeTokId = null;
+      let tempWeaponId = null;
+      let strafeMsgId = null;
+      try {
+        await closeOpenWindows(lead.page);
+        await setForcedD20(lead.page, 16);
+        const setup = await lead.page.evaluate(async fx => {
+          const g = globalThis.game;
+          const scene = g.scenes.get(fx.scenes.tactical);
+          const attacker = g.actors.get(fx.layoutStressAgentId);
+          const atkTok = [...scene.tokens].find(t => t.actorId === fx.layoutStressAgentId);
+          if (!attacker || !atkTok) return { ok: false, reason: "Missing layoutStressAgent token." };
+          const [large] = await scene.createEmbeddedDocuments("Token", [
+            {
+              actorId: fx.npcs.ungradedStandard,
+              actorLink: false,
+              name: "Gate 3 Large Target (2x2)",
+              x: atkTok.x + 200,
+              y: atkTok.y,
+              width: 2,
+              height: 2,
+              elevation: 0,
+              disposition: globalThis.CONST.TOKEN_DISPOSITIONS.HOSTILE
+            }
+          ]);
+          const pack = g.packs.get("spycraft2.weapons");
+          const idx = await pack.getIndex({ fields: ["name"] });
+          const entry = [...idx].find(e => /Steyr AUG 5\.56mm NATO/i.test(e.name));
+          if (!entry) return { ok: false, largeTokId: large.id, reason: "Steyr AUG not found." };
+          const wObj = (await pack.getDocument(entry._id)).toObject();
+          delete wObj._id;
+          wObj.system.equipped = true;
+          wObj.system.carried = true;
+          wObj.system.shotsLoaded = 30;
+          const [w] = await attacker.createEmbeddedDocuments("Item", [wObj]);
+          return {
+            ok: true,
+            largeTokId: large.id,
+            weaponId: w.id,
+            sq1: { x: large.x + 50, y: large.y + 50 },
+            sq2: { x: large.x + 150, y: large.y + 50 },
+            beforeIds: [...g.messages.keys()]
+          };
+        }, fixtures);
+        largeTokId = setup.largeTokId ?? null;
+        tempWeaponId = setup.weaponId ?? null;
+        if (!setup.ok) return { status: "fail", reason: setup.reason, evidence: setup };
+
+        // Start real Strafe attack dialog (2 squares) and submit so pickSquares activates on the canvas
+        await lead.page.evaluate(
+          async ({ fx, wId }) => {
+            const g = globalThis.game;
+            const attacker = g.actors.get(fx.layoutStressAgentId);
+            const w = attacker.items.get(wId);
+            void attacker.rollAttack(w, { askContext: true });
+            for (let i = 0; i < 25; i++) {
+              await new Promise(r => setTimeout(r, 120));
+              const dlg = [...document.querySelectorAll("dialog[open], .application.dialog")].at(-1);
+              if (dlg) {
+                const fireSel = dlg.querySelector('select[name="fireAction"]');
+                if (fireSel) {
+                  fireSel.value = "strafe";
+                  fireSel.dispatchEvent(new Event("change", { bubbles: true }));
+                }
+                const cnt = dlg.querySelector('input[name="fireCount"]');
+                if (cnt) {
+                  cnt.value = "2";
+                  cnt.dispatchEvent(new Event("input", { bubbles: true }));
+                  cnt.dispatchEvent(new Event("change", { bubbles: true }));
+                }
+                const btn = dlg.querySelector('footer button[type="submit"], footer button.sc2-primary-action');
+                if (btn) {
+                  btn.click();
+                  break;
+                }
+              }
+            }
+          },
+          { fx: fixtures, wId: tempWeaponId }
+        );
+        await lead.page.waitForTimeout(550);
+
+        // Drive pickSquares with real canvas pointer drag across the 2x2 Large token's two squares!
+        const p1 = await worldPointToScreen(lead.page, setup.sq1.x, setup.sq1.y, { pan: true });
+        const p2 = await worldPointToScreen(lead.page, setup.sq2.x, setup.sq2.y, { pan: false });
+        if (p1 && p2) {
+          await lead.page.mouse.move(p1.x, p1.y);
+          await lead.page.mouse.down();
+          await lead.page.mouse.move(p2.x, p2.y, { steps: 6 });
+          await lead.page.mouse.up();
+          await lead.page.waitForTimeout(900);
+        }
+
+        const result = await lead.page.evaluate(prev => {
+          const s = new Set(prev);
+          const msg = [...globalThis.game.messages.values()]
+            .reverse()
+            .find(m => !s.has(m.id) && m.flags?.spycraft2?.checkKind === "attack");
+          return {
+            msgId: msg?.id ?? null,
+            fireAction: msg?.flags?.spycraft2?.attackContext?.fireAction ?? null
+          };
+        }, setup.beforeIds);
+        strafeMsgId = result.msgId;
+
+        const ok = Boolean(strafeMsgId) && result.fireAction?.action === "strafe";
+        return {
+          status: ok ? "pass" : "fail",
+          reason: ok
+            ? ""
+            : `Real canvas-drag Strafe across 2x2 token did not post Strafe card (${JSON.stringify(result)}).`,
+          evidence: { setup, p1, p2, result }
+        };
+      } finally {
+        await clearForcedD20(lead.page).catch(() => {});
+        await closeOpenWindows(lead.page).catch(() => {});
+        await lead.page
+          .evaluate(
+            async ({ fx, lId, wId, mId }) => {
+              if (mId)
+                await globalThis.game.messages
+                  .get(mId)
+                  ?.delete?.()
+                  .catch(() => {});
+              if (lId) await globalThis.game.scenes.get(fx.scenes.tactical)?.deleteEmbeddedDocuments("Token", [lId]);
+              if (wId) await globalThis.game.actors.get(fx.layoutStressAgentId)?.deleteEmbeddedDocuments("Item", [wId]);
+            },
+            { fx: fixtures, lId: largeTokId, wId: tempWeaponId, mId: strafeMsgId }
+          )
+          .catch(() => {});
+      }
     }
   );
 
@@ -723,6 +861,7 @@ export async function runGate3ConcurrencyChecks({
         // Add real Rock and Roll feat from spycraft2.feats & reset weapon loaded shots to ammoBefore
         const addedFeat = await lead.page.evaluate(
           async ({ fx, wId, resetTo }) => {
+            const { fireActionPlan } = await import("/systems/spycraft2/module/rules/combat-actions.mjs");
             const g = globalThis.game;
             const attacker = g.actors.get(fx.layoutStressAgentId);
             const fPack = g.packs.get("spycraft2.feats");
@@ -734,7 +873,20 @@ export async function runGate3ConcurrencyChecks({
             fObj.system.prerequisitesNotChecked = true;
             const [created] = await attacker.createEmbeddedDocuments("Item", [fObj]);
             await attacker.items.get(wId)?.update({ "system.shotsLoaded": resetTo });
-            return { ok: true, featId: created.id, featName: created.name };
+            const activeFeats = [...(attacker.system?.activeFeatNames ?? [])];
+            const hasRockInActive = activeFeats.includes("Rock and Roll");
+            const directPlan = fireActionPlan(
+              { firearm: true, modes: ["single", "burst", "auto"], shotsRemaining: resetTo, feats: activeFeats },
+              { action: "autofire", count: 3 }
+            );
+            return {
+              ok: true,
+              featId: created.id,
+              featName: created.name,
+              hasRockInActive,
+              activeFeatsSample: activeFeats.filter(n => /rock|auto/i.test(n)),
+              directPlanShots: directPlan?.shots ?? null
+            };
           },
           { fx: fixtures, wId: tempWeaponId, resetTo: setup.ammoBefore }
         );
@@ -782,7 +934,7 @@ export async function runGate3ConcurrencyChecks({
           reason: ok
             ? ""
             : `Expected Rock and Roll autofire to spend fewer shots (without=${pass1.shotsRecorded}/spent=${spent1}, with=${pass2.shotsRecorded}/spent=${spent2}).`,
-          evidence: { setup, pass1, pass2, spent1, spent2 }
+          evidence: { setup, addedFeat, pass1, pass2, spent1, spent2 }
         };
       } finally {
         await closeOpenWindows(lead.page).catch(() => {});

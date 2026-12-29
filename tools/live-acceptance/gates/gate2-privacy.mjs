@@ -1811,10 +1811,12 @@ export async function runGate2PrivacyChecks({
           await gcPage.waitForTimeout(450);
 
           const coverSel = gcPage
-            .locator(`.chat-message[data-message-id="${atkMsgId}"] select.sc2-inline-cover`)
+            .locator(`.chat-log .chat-message[data-message-id="${atkMsgId}"] select.sc2-inline-cover`)
             .first();
           if ((await coverSel.count()) > 0) await coverSel.selectOption({ label: "No cover" }).catch(() => {});
-          const resolveBtn = gcPage.locator(`.chat-message[data-message-id="${atkMsgId}"] .sc2-primary-action`).first();
+          const resolveBtn = gcPage
+            .locator(`.chat-log .chat-message[data-message-id="${atkMsgId}"] .sc2-primary-action`)
+            .first();
           if ((await resolveBtn.count()) > 0) {
             await resolveBtn.click({ timeout: 5000 });
             await gcPage.waitForTimeout(750);
@@ -1834,7 +1836,7 @@ export async function runGate2PrivacyChecks({
           // 3. Roll damage from resolved attack card
           const beforeDmg = await gcPage.evaluate(() => [...globalThis.game.messages.keys()]);
           const dmgBtn = gcPage
-            .locator(`.chat-message[data-message-id="${atkMsgId}"] button`)
+            .locator(`.chat-log .chat-message[data-message-id="${atkMsgId}"] button`)
             .filter({ hasText: /Roll.*damage|Roll \d/i })
             .first();
           let dmgMsgId = null;
@@ -2008,6 +2010,131 @@ export async function runGate2PrivacyChecks({
               prevRollMode: origRollMode,
               mIds: createdMsgIds
             }
+          )
+          .catch(() => {});
+      }
+    }
+  );
+
+  // 8. Shared operation journal privacy (#859 — pending PR #865):
+  //    Shared operationJournal world setting must keep neutral operation state only and never
+  //    expose hidden target UUIDs, names, or private adjudication payloads to player clients.
+  await runCheck(
+    report,
+    only,
+    {
+      id: "g2-operation-journal-privacy",
+      title: "Shared operation journal keeps operation state only without hidden target IDs or private data (#859)"
+    },
+    async () => {
+      let hiddenTokId = null;
+      let origHidden = false;
+      let atkMsgId = null;
+      try {
+        await closeOpenWindows(gcPage);
+        await setForcedD20(gcPage, 15);
+        const prep = await gcPage.evaluate(async fx => {
+          const g = globalThis.game;
+          const scene = g.scenes.get(fx.scenes.tactical);
+          const tok = [...scene.tokens].find(t => t.actorId === fx.npcs.ungradedStandard);
+          if (!tok) return { ok: false, reason: "Missing ungradedStandard token." };
+          const prevHidden = Boolean(tok.hidden);
+          await tok.update({ hidden: true });
+          const attacker = g.actors.get(fx.npcs.special);
+          const weapon =
+            attacker.items.find(i => i.type === "weapon" && i.system?.equipped) ??
+            attacker.items.find(i => i.type === "weapon");
+          const prev = new Set([...g.messages.keys()]);
+          void attacker.rollAttack(weapon, {
+            target: tok.uuid,
+            targetActorUuid: tok.actor.uuid,
+            situationalModifier: 25
+          });
+          let msg = null;
+          for (let i = 0; i < 30; i++) {
+            await new Promise(r => setTimeout(r, 120));
+            msg = [...g.messages.values()]
+              .reverse()
+              .find(m => !prev.has(m.id) && m.flags?.spycraft2?.checkKind === "attack");
+            if (msg) break;
+          }
+          return {
+            ok: Boolean(msg),
+            tokId: tok.id,
+            tokenUuid: tok.uuid,
+            actorUuid: tok.actor.uuid,
+            prevHidden,
+            atkMsgId: msg?.id ?? null
+          };
+        }, fixtures);
+        hiddenTokId = prep.tokId ?? null;
+        const hiddenActorUuid = prep.actorUuid ?? null;
+        origHidden = prep.prevHidden ?? false;
+        atkMsgId = prep.atkMsgId ?? null;
+        if (!prep.ok || !atkMsgId) {
+          return { status: "fail", reason: prep.reason ?? "Attack against hidden NPC did not post." };
+        }
+
+        const cov = gcPage
+          .locator(`.chat-log .chat-message[data-message-id="${atkMsgId}"] select.sc2-inline-cover`)
+          .first();
+        if ((await cov.count()) > 0) await cov.selectOption({ label: "No cover" }).catch(() => {});
+        const resBtn = gcPage
+          .locator(`.chat-log .chat-message[data-message-id="${atkMsgId}"] .sc2-primary-action`)
+          .first();
+        if ((await resBtn.count()) > 0) {
+          await resBtn.click({ timeout: 5000 });
+          await gcPage.waitForTimeout(800);
+        }
+        await player1Page.waitForTimeout(450);
+        await player2Page.waitForTimeout(450);
+
+        const secrets = [
+          { label: "HiddenTokenId", value: hiddenTokId },
+          { label: "HiddenActorUuid", value: hiddenActorUuid }
+        ].filter(s => s.value);
+
+        const inspectJournal = page =>
+          page.evaluate(() => {
+            const j = globalThis.game.settings.get("spycraft2", "operationJournal") ?? null;
+            return {
+              entryCount: Object.keys(j?.entries ?? {}).length,
+              serialized: JSON.stringify(j)
+            };
+          });
+        const [p1Journal, p2Journal] = await Promise.all([inspectJournal(player1Page), inspectJournal(player2Page)]);
+        const p1Hits = scanForForbiddenSecrets(p1Journal.serialized, secrets);
+        const p2Hits = scanForForbiddenSecrets(p2Journal.serialized, secrets);
+        const totalLeaks = p1Hits.length + p2Hits.length;
+
+        return {
+          status: totalLeaks === 0 ? "pass" : "fail",
+          reason:
+            totalLeaks === 0
+              ? ""
+              : `Tracked by #859: shared operationJournal exposed hidden target identifier(s) to players (p1=${p1Hits.length}, p2=${p2Hits.length}).`,
+          evidence: {
+            hiddenTokId,
+            p1EntryCount: p1Journal.entryCount,
+            p2EntryCount: p2Journal.entryCount,
+            p1LeakCount: p1Hits.length,
+            p2LeakCount: p2Hits.length
+          }
+        };
+      } finally {
+        await clearForcedD20(gcPage).catch(() => {});
+        await gcPage
+          .evaluate(
+            async ({ fx, tId, prevHidden, mId }) => {
+              if (mId)
+                await globalThis.game.messages
+                  .get(mId)
+                  ?.delete?.()
+                  .catch(() => {});
+              const tok = tId ? globalThis.game.scenes.get(fx.scenes.tactical)?.tokens.get(tId) : null;
+              if (tok) await tok.update({ hidden: prevHidden });
+            },
+            { fx: fixtures, tId: hiddenTokId, prevHidden: origHidden, mId: atkMsgId }
           )
           .catch(() => {});
       }

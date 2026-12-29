@@ -135,6 +135,7 @@ export async function unpauseGame(page) {
 
 /**
  * Deterministically force Foundry's CONFIG.Dice.randomUniform so a d20 roll lands on `face` (1..20).
+ * Foundry v14's Die#roll maps u inversely (u near 0 -> 20, u near 1 -> 1).
  * Always pair with clearForcedD20(page) in a finally block.
  */
 export async function setForcedD20(page, face) {
@@ -144,7 +145,7 @@ export async function setForcedD20(page, face) {
     if (!globalThis.__sc2OrigRandomUniform) {
       globalThis.__sc2OrigRandomUniform = diceCfg.randomUniform;
     }
-    const u = Math.max(0.001, Math.min(0.999, (Number(targetFace) - 0.5) / 20));
+    const u = Math.max(0.001, Math.min(0.999, (20 - Number(targetFace) + 0.5) / 20));
     diceCfg.randomUniform = () => u;
   }, face);
 }
@@ -157,6 +158,38 @@ export async function clearForcedD20(page) {
       globalThis.__sc2OrigRandomUniform = null;
     }
   });
+}
+
+/**
+ * Pan canvas to (worldX, worldY) and convert world pixel coordinates to viewport screen coordinates
+ * via canvas.stage.worldTransform so Playwright can perform real canvas pointer clicks/drags.
+ */
+export async function worldPointToScreen(page, worldX, worldY, { pan = true } = {}) {
+  if (pan) {
+    await page.evaluate(
+      async ({ x, y }) => {
+        await globalThis.canvas?.animatePan?.({ x, y, scale: 1, duration: 100 });
+      },
+      { x: worldX, y: worldY }
+    );
+    await page.waitForTimeout(150);
+  }
+  return page.evaluate(
+    ({ x, y }) => {
+      const stage = globalThis.canvas?.stage;
+      const view = globalThis.canvas?.app?.canvas ?? globalThis.canvas?.app?.view;
+      if (!stage || !view) return null;
+      const r = view.getBoundingClientRect();
+      const pt = stage.worldTransform.apply({ x, y });
+      const sx = globalThis.canvas.app.screen?.width || r.width;
+      const sy = globalThis.canvas.app.screen?.height || r.height;
+      return {
+        x: r.left + (pt.x * r.width) / sx,
+        y: r.top + (pt.y * r.height) / sy
+      };
+    },
+    { x: worldX, y: worldY }
+  );
 }
 
 /** Dismiss any active Foundry Welcome Tour and UserConfig setup modals. */
