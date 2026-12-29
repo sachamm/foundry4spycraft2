@@ -1541,6 +1541,7 @@ export async function runGate2PrivacyChecks({
       let flankerTokId;
       let attackMsgId = null;
       let origState = null;
+      let createdMeleeId = null;
 
       try {
         // Capture original combat round/turn and token states before mutating so finally restores exact originals.
@@ -1607,11 +1608,39 @@ export async function runGate2PrivacyChecks({
             if (partnerTok) {
               await partnerTok.update({ name: canary, x: 900, y: 600, elevation: 0, hidden: false });
             }
-            return { flankerTokId: partnerTok?.id ?? null };
+            const p1Actor = g.actors.get(fx.p1SampleId);
+            const existingMelee = p1Actor?.items?.find(
+              i =>
+                i.type === "weapon" &&
+                ["blunt", "edged", "unarmed"].includes(String(i.system?.proficiency ?? "").toLowerCase())
+            );
+            let meleeWeaponId = existingMelee?.id ?? null;
+            let newMeleeId = null;
+            if (!meleeWeaponId && p1Actor) {
+              const [created] = await p1Actor.createEmbeddedDocuments("Item", [
+                {
+                  name: "Tactical Combat Knife",
+                  type: "weapon",
+                  system: {
+                    proficiency: "edged",
+                    damage: "1d4",
+                    threat: 19,
+                    error: 1,
+                    rangeIncrement: 0,
+                    equipped: true
+                  }
+                }
+              ]);
+              meleeWeaponId = created?.id ?? null;
+              newMeleeId = meleeWeaponId;
+            }
+            return { flankerTokId: partnerTok?.id ?? null, meleeWeaponId, createdMeleeId: newMeleeId };
           },
           { fx: fixtures, canary: flankerCanary }
         );
         flankerTokId = setup.flankerTokId;
+        const meleeWeaponId = setup.meleeWeaponId;
+        createdMeleeId = setup.createdMeleeId;
 
         const openAttackDialogOnP1 = async () => {
           await closeOpenWindows(player1Page);
@@ -1627,10 +1656,12 @@ export async function runGate2PrivacyChecks({
             await attacker.sheet.render({ force: true });
           }, fixtures);
           await player1Page.waitForTimeout(500);
-          // Pick a melee weapon if available (flanking applies to melee attacks!)
+          // Click the specific melee weapon's Attack button by item ID (flanking applies to melee attacks!).
           const meleeBtn = player1Page
-            .locator('.spycraft2.sheet.agent .dashboard-weapons [data-action="rollAttack"]')
-            .last();
+            .locator(
+              `.spycraft2.sheet.agent .dashboard-weapons [data-item-id="${meleeWeaponId}"] [data-action="rollAttack"]`
+            )
+            .first();
           await meleeBtn.click({ timeout: 5000 });
           await player1Page
             .locator("dialog[open], .application.dialog")
@@ -1790,9 +1821,15 @@ export async function runGate2PrivacyChecks({
         await closeOpenWindows(player1Page).catch(() => {});
         await gcPage
           .evaluate(
-            async ({ fx, orig, mId }) => {
+            async ({ fx, orig, mId, wId }) => {
               const g = globalThis.game;
               const scene = g.scenes.get(fx.scenes.tactical);
+              if (wId) {
+                await g.actors
+                  .get(fx.p1SampleId)
+                  ?.deleteEmbeddedDocuments("Item", [wId])
+                  .catch(() => {});
+              }
               const partnerActor = g.actors.get(fx.npcs.partner);
               if (partnerActor?.statuses?.has?.("invisible")) {
                 await partnerActor.toggleStatusEffect("invisible", { active: false });
@@ -1833,7 +1870,7 @@ export async function runGate2PrivacyChecks({
                 await combat.update({ round: orig.combatRound, turn: orig.combatTurn });
               }
             },
-            { fx: fixtures, orig: origState, mId: attackMsgId }
+            { fx: fixtures, orig: origState, mId: attackMsgId, wId: createdMeleeId }
           )
           .catch(() => {});
         await resetFixtureHealth(gcPage, fixtures).catch(() => {});
