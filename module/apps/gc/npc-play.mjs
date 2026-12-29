@@ -642,9 +642,9 @@ export async function npcDamageSaveWithUndo(actor, input = null) {
     loc`Damage save: ${targetHidden ? loc`the target` : (actor?.name ?? "")}`,
     () => npcDamageSave(actor, input),
     result => ({
-      resultCards: result?.saveMessageId ? [{ messageId: result.saveMessageId, actorUuid: actor.uuid }] : [],
-      ...(targetHidden ? { targetNameHidden: true, labelTemplate: loc`Damage save: ${TARGET_NAME_SLOT}` } : {})
-    })
+      resultCards: result?.saveMessageId ? [{ messageId: result.saveMessageId, actorUuid: actor.uuid }] : []
+    }),
+    targetHidden ? { targetNameHidden: true, labelTemplate: loc`Damage save: ${TARGET_NAME_SLOT}` } : {}
   );
 }
 

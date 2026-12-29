@@ -1486,7 +1486,7 @@ export async function settleAttackResolution(
   if (outcome.hit && (target?.statuses?.has("flat-footed") || target?.statuses?.has("flatFooted")))
     try {
       if (target.isOwner) {
-        const targetHidden = isTargetGCHidden(target);
+        const targetHidden = resolution?.targetNameHidden === true || isTargetGCHidden(target);
         await withUndo(
           [target],
           loc`Hit ends ${targetHidden ? loc`the target` : tokenName(target)}'s flat-footedness`,

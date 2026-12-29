@@ -109,7 +109,7 @@ const { SpycraftActor } = await import("../module/documents/actor.mjs");
 await import("../module/apps/actor-prompts/index.mjs");
 const { rollReportedSave, settleAttackResolution } = await import("../module/apps/damage-application.mjs");
 const { deliverFlatFootedEnd } = await import("../module/apps/flat-footed-delivery.mjs");
-const { applyUndo } = await import("../module/apps/undo.mjs");
+const { applyUndo, withUndo } = await import("../module/apps/undo.mjs");
 const { hazardSaveResolvers } = await import("../module/apps/hazards.mjs");
 const { applyElectricalOutcome } = await import("../module/apps/electrical-outcomes.mjs");
 
@@ -560,6 +560,32 @@ test("flat-footed end Undo notes mask hidden targets on both direct and queued d
     assert.equal(visUndo.flags.spycraft2.undo.targetNameHidden, undefined);
     assert.equal(visUndo.flags.spycraft2.undo.labelTemplate, undefined);
     assert.equal(visUndo.flags.spycraft2.undo.entries[0].name, "Visible Guard");
+
+    // 4) Partial failure with function `extra` still masks entries and keeps targetNameHidden + labelTemplate
+    createdMessages = [];
+    const { npc: failNpc } = makeSpecialNpc({ name: 'Sam "Ace" O\'Neil', hidden: true });
+    failNpc.toObject = () => ({ system: structuredClone(failNpc.system), flags: failNpc.flags });
+    await assert.rejects(
+      () =>
+        withUndo(
+          [failNpc],
+          "Damage save: the target",
+          async () => {
+            failNpc.system.wounds.value = 5;
+            throw new Error("midway failure");
+          },
+          res => ({ resultCards: res ? [{ messageId: res.id, actorUuid: failNpc.uuid }] : [] }),
+          { targetNameHidden: true, labelTemplate: `Damage save: ${TARGET_NAME_SLOT}` }
+        ),
+      /midway failure/
+    );
+    const failUndo = createdMessages[0];
+    assert.ok(failUndo, "partial failure still posts an Undo note");
+    assert.equal(failUndo.flags.spycraft2.undo.targetNameHidden, true);
+    assert.equal(failUndo.flags.spycraft2.undo.label, "Damage save: the target (stopped part way)");
+    assert.equal(failUndo.flags.spycraft2.undo.labelTemplate, `Damage save: ${TARGET_NAME_SLOT} (stopped part way)`);
+    assert.equal(failUndo.flags.spycraft2.undo.entries[0].name, "the target");
+    assert.ok(!JSON.stringify({ content: failUndo.content, flags: failUndo.flags }).includes("Sam"));
   } finally {
     globalThis.fromUuid = prevFromUuid;
     globalThis.CONFIG.statusEffects = prevStatusEffects;
