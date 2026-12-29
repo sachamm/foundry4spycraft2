@@ -133,6 +133,32 @@ export async function unpauseGame(page) {
   });
 }
 
+/**
+ * Deterministically force Foundry's CONFIG.Dice.randomUniform so a d20 roll lands on `face` (1..20).
+ * Always pair with clearForcedD20(page) in a finally block.
+ */
+export async function setForcedD20(page, face) {
+  await page.evaluate(targetFace => {
+    const diceCfg = globalThis.CONFIG?.Dice;
+    if (!diceCfg) return;
+    if (!globalThis.__sc2OrigRandomUniform) {
+      globalThis.__sc2OrigRandomUniform = diceCfg.randomUniform;
+    }
+    const u = Math.max(0.001, Math.min(0.999, (Number(targetFace) - 0.5) / 20));
+    diceCfg.randomUniform = () => u;
+  }, face);
+}
+
+/** Restore Foundry's original CONFIG.Dice.randomUniform. */
+export async function clearForcedD20(page) {
+  await page.evaluate(() => {
+    if (globalThis.CONFIG?.Dice && globalThis.__sc2OrigRandomUniform) {
+      globalThis.CONFIG.Dice.randomUniform = globalThis.__sc2OrigRandomUniform;
+      globalThis.__sc2OrigRandomUniform = null;
+    }
+  });
+}
+
 /** Dismiss any active Foundry Welcome Tour and UserConfig setup modals. */
 export async function dismissWelcomeTourAndModals(page) {
   await page.evaluate(async () => {

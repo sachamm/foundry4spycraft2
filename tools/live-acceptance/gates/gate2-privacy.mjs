@@ -15,7 +15,14 @@ import { parseSocketIoPacket, splitPollingFrames } from "../../bench-browser/soc
 import { matchesOnlyFilter } from "../lib/cli.mjs";
 import { scanForForbiddenSecrets, validateHiddenTokenBlastFrames } from "../lib/payload-diff.mjs";
 import { addCheck } from "../lib/report.mjs";
-import { closeOpenWindows, dismissWelcomeTourAndModals, expandSidebar, unpauseGame } from "../session.mjs";
+import {
+  clearForcedD20,
+  closeOpenWindows,
+  dismissWelcomeTourAndModals,
+  expandSidebar,
+  setForcedD20,
+  unpauseGame
+} from "../session.mjs";
 
 /**
  * Attach raw Socket.IO / WebSocket + polling frame capture to a client's CDP session.
@@ -1753,13 +1760,11 @@ export async function runGate2PrivacyChecks({
 
           const before = await gcPage.evaluate(() => [...globalThis.game.messages.keys()]);
 
-          // 1 & 2. Roll real attack against the GC-hidden NPC and Resolve (retry up to 5 times on a natural 1 miss,
-          //        recording every attempt so the check never flakes on random dice).
-          const attempts = [];
-          let atkMsgId = null;
-          let hit = false;
-          for (let tryNum = 1; tryNum <= 5; tryNum++) {
-            const tryAtkId = await gcPage.evaluate(
+          // 1 & 2. Roll real attack against the GC-hidden NPC with forced d20=15 (guaranteed hit, zero retries) and Resolve.
+          await setForcedD20(gcPage, 15);
+          let atkMsgId;
+          try {
+            atkMsgId = await gcPage.evaluate(
               async ({ fx, tId }) => {
                 const g = globalThis.game;
                 const attacker = g.actors.get(fx.npcs.special);
@@ -1798,45 +1803,32 @@ export async function runGate2PrivacyChecks({
               },
               { fx: fixtures, tId: hiddenTokId }
             );
-            if (!tryAtkId) {
-              attempts.push({ tryNum, posted: false });
-              continue;
-            }
-            passIds.push(tryAtkId);
-            await gcPage.waitForTimeout(450);
-
-            const coverSel = gcPage
-              .locator(`.chat-message[data-message-id="${tryAtkId}"] select.sc2-inline-cover`)
-              .first();
-            if ((await coverSel.count()) > 0) await coverSel.selectOption({ label: "No cover" }).catch(() => {});
-            const resolveBtn = gcPage
-              .locator(`.chat-message[data-message-id="${tryAtkId}"] .sc2-primary-action`)
-              .first();
-            if ((await resolveBtn.count()) > 0) {
-              await resolveBtn.click({ timeout: 5000 });
-              await gcPage.waitForTimeout(750);
-            }
-            const resState = await gcPage.evaluate(id => {
-              const m = globalThis.game.messages.get(id);
-              return {
-                hit: Boolean(m?.flags?.spycraft2?.attackResolution?.hit),
-                die: m?.rolls?.[0]?.dice?.[0]?.total ?? null
-              };
-            }, tryAtkId);
-            attempts.push({ tryNum, atkMsgId: tryAtkId, ...resState });
-            atkMsgId = tryAtkId;
-            if (resState.hit) {
-              hit = true;
-              break;
-            }
+          } finally {
+            await clearForcedD20(gcPage).catch(() => {});
           }
-          if (!atkMsgId || !hit) {
+          if (!atkMsgId) return { ok: false, rollMode, reason: `Attack card did not post (${rollMode}).` };
+          passIds.push(atkMsgId);
+          await gcPage.waitForTimeout(450);
+
+          const coverSel = gcPage
+            .locator(`.chat-message[data-message-id="${atkMsgId}"] select.sc2-inline-cover`)
+            .first();
+          if ((await coverSel.count()) > 0) await coverSel.selectOption({ label: "No cover" }).catch(() => {});
+          const resolveBtn = gcPage.locator(`.chat-message[data-message-id="${atkMsgId}"] .sc2-primary-action`).first();
+          if ((await resolveBtn.count()) > 0) {
+            await resolveBtn.click({ timeout: 5000 });
+            await gcPage.waitForTimeout(750);
+          }
+          const resState = await gcPage.evaluate(id => {
+            const m = globalThis.game.messages.get(id);
             return {
-              ok: false,
-              rollMode,
-              reason: `Attack did not hit after ${attempts.length} attempt(s) (${rollMode}).`,
-              attempts
+              hit: Boolean(m?.flags?.spycraft2?.attackResolution?.hit),
+              die: m?.rolls?.[0]?.dice?.[0]?.total ?? null
             };
+          }, atkMsgId);
+          const hit = resState.hit;
+          if (!hit) {
+            return { ok: false, rollMode, reason: `Forced d20=15 attack did not hit (${rollMode}).`, resState };
           }
 
           // 3. Roll damage from resolved attack card

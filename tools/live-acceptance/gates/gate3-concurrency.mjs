@@ -2308,10 +2308,18 @@ export async function runGate3ConcurrencyChecks({
           async ({ fx, mId, tid, chosen }) => {
             const { openBlast, settleTarget, undoBlast } =
               await import("/systems/spycraft2/module/apps/blast-settlement.mjs");
+            const { boxOf } = await import("/systems/spycraft2/module/apps/map.mjs");
             const scene = globalThis.game.scenes.get(fx.scenes.tactical);
             const tok = scene.tokens.get(tid);
+            const placeable = globalThis.canvas.tokens.placeables.find(t => t.id === tid);
             const msg = globalThis.game.messages.get(mId);
             const session = await openBlast(msg);
+            const storedDamageTrackBefore = structuredClone(tok.actor?.system?.damageTrack ?? null);
+            const storedDamageTrackSourceBefore = structuredClone(tok.actor?._source?.system?.damageTrack ?? null);
+            const freshNpc = globalThis.game.actors.get(fx.npcs.gradedStandard);
+            const freshNpcDamageTrack = structuredClone(freshNpc?.system?.damageTrack ?? null);
+            const freshNpcDamageTrackSource = structuredClone(freshNpc?._source?.system?.damageTrack ?? null);
+
             let entry = null;
             let settleError = null;
             try {
@@ -2337,16 +2345,50 @@ export async function runGate3ConcurrencyChecks({
               hasStunned: Boolean(tok.actor?.statuses?.has?.("stunned")),
               durationRounds: Number(stunnedEffectAfterSettle?.duration?.value ?? 0)
             };
+            const entryBeforeUndo = await session.journal.get("target-0");
+            const plan = session.data.plans?.["target-0"]?.plan ?? null;
+
+            const buildSnap = () => {
+              const values = {};
+              for (const key of Object.keys(plan?.patch ?? {})) {
+                values[key] = structuredClone(globalThis.foundry.utils.getProperty(tok.actor, key) ?? null);
+              }
+              return {
+                conditionId: plan?.conditionId,
+                uuid: tok.actor.uuid,
+                box: placeable ? boxOf(placeable) : null,
+                position: { x: tok.x, y: tok.y },
+                values,
+                effects: [...(tok.actor?.effects ?? [])].map(e => e.toObject())
+              };
+            };
+            const snapBeforeUndo = buildSnap();
 
             let undoError = null;
+            let undoStack = "";
             try {
               await undoBlast(session);
             } catch (e) {
               undoError = e?.message ?? String(e);
+              undoStack = String(e?.stack ?? "");
             }
             await new Promise(r => setTimeout(r, 300));
+            const snapAfterUndo = buildSnap();
             const posAfterUndo = { x: tok.x, y: tok.y, elevation: tok.elevation ?? 0 };
             const stunnedAfterUndo = Boolean(tok.actor?.statuses?.has?.("stunned"));
+            const journalAfterUndo = await session.journal.get("target-0");
+
+            const diffKeys = (a, b) => {
+              const diffs = [];
+              const keys = new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})]);
+              for (const k of keys) {
+                if (JSON.stringify(a?.[k]) !== JSON.stringify(b?.[k])) {
+                  diffs.push({ key: k, expected: a?.[k], actual: b?.[k] });
+                }
+              }
+              return diffs;
+            };
+
             return {
               settledState: entry?.state ?? null,
               usedEscapeDie,
@@ -2354,7 +2396,20 @@ export async function runGate3ConcurrencyChecks({
               posAfterUndo,
               stunnedAfterSettle,
               stunnedAfterUndo,
-              undoError
+              undoError,
+              undoStack,
+              undoDiag: undoError
+                ? {
+                    storedDamageTrackBefore,
+                    storedDamageTrackSourceBefore,
+                    freshNpcDamageTrack,
+                    freshNpcDamageTrackSource,
+                    journalAfterUndoState: journalAfterUndo?.state ?? null,
+                    journalAfterUndoReason: journalAfterUndo?.reason ?? null,
+                    diffAfterVsSnapBeforeUndo: diffKeys(entryBeforeUndo?.after, snapBeforeUndo),
+                    diffBeforeVsSnapAfterUndo: diffKeys(entryBeforeUndo?.before, snapAfterUndo)
+                  }
+                : null
             };
           },
           { fx: fixtures, mId: dmgMsgId, tid: targetTokId, chosen: midState.chosen }
