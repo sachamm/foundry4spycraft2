@@ -189,7 +189,22 @@ export const postDamageReport = (
     }
   });
 
-const post = postDamageReport;
+const post = (actor, lines, options = {}) => {
+  const hideTargetName = options.hideTargetName ?? isTargetGCHidden(actor);
+  if (!hideTargetName) return postDamageReport(actor, lines, { ...options, hideTargetName: false });
+  const maskedLines = [];
+  const lineTemplates = [];
+  for (const line of lines) {
+    const masked = maskTargetNameWithSlot(line, actor, { html: true });
+    maskedLines.push(masked.text);
+    lineTemplates.push(masked.template);
+  }
+  return postDamageReport(actor, maskedLines, {
+    ...options,
+    hideTargetName: true,
+    reportTemplates: reportText(lineTemplates)
+  });
+};
 
 /**
  * Characters and vehicles an attack or its damage can be settled against: targeted tokens first.
@@ -3464,7 +3479,12 @@ export async function rollReportedSave(message) {
     actor = check?.actorUuid ? fromUuidSync(check.actorUuid) : null;
   if (!save || save.rolled || !actor?.isOwner) return null;
   const { saveKey, ...hazardSave } = save;
-  const card = await actor.rollSave(saveKey, { askContext: true, hazardSave });
+  const targetHidden = check?.targetNameHidden === true || isTargetGCHidden(actor);
+  const card = await actor.rollSave(saveKey, {
+    askContext: true,
+    hazardSave,
+    ...(targetHidden ? { rollMode: "gmroll", hideSpeakerName: true } : {})
+  });
   // A cancelled dialog or a refused roll leaves the button in place.
   if (card?.flags) await markCard(message, "pendingSave.rolled");
   return card ?? null;
@@ -3494,9 +3514,7 @@ rollPipeline.register({
 /** A hit of 25 or more (p.331): a failed save means a critical injury, and –9 wounds for a hit of 50 or more. */
 hazardSaveResolvers.set("massiveDamage", async (actor, message, save, succeeded) => {
   if (succeeded)
-    return postDamageReport(actor, [
-      loc`${esc(characterName(actor))} makes the save against massive damage: no critical injury.`
-    ]);
+    return post(actor, [loc`${esc(characterName(actor))} makes the save against massive damage: no critical injury.`]);
   const lines = [loc`${esc(characterName(actor))} fails the save against massive damage.`],
     rolls = [];
   const reference = `massive-${message?.id ?? foundry.utils.randomID(8)}`,
@@ -3523,7 +3541,7 @@ hazardSaveResolvers.set("massiveDamage", async (actor, message, save, succeeded)
       ...(await woundConditions(actor, woundState(wounds, actor.system.deathThreshold)))
     );
   }
-  return postDamageReport(actor, lines, { rolls });
+  return post(actor, lines, { rolls });
 });
 
 /** A stress or subdual threshold on a character without a ledger (pp.339–340). */
@@ -3568,7 +3586,7 @@ hazardSaveResolvers.set("thresholdSave", async (actor, message, save, succeeded,
   const time = knockoutDuration(save.knockoutBase, save.dc, Number(check?.effectiveTotal));
   const unconscious = await condition(actor, "unconscious", loc`Unconscious`, conditionDuration(time));
   if (save.typedDamageType === "electrical") await applyElectricalOutcome(actor, message, { undo: false });
-  return postDamageReport(actor, [
+  return post(actor, [
     time
       ? loc`${esc(characterName(actor))} fails the save and is unconscious for ${time.count} ${countNoun(time.count, time.unit, time.unit + "s")}. The game clock ends it.`
       : loc`${esc(characterName(actor))} fails the save and is unconscious; the GC sets how long.`,

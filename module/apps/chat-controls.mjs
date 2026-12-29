@@ -8,6 +8,7 @@ import {
 } from "../documents/actor/roll-spends.mjs";
 import { ownUndoableSpends, undoOwnActionDie, undoOwnSpend } from "./owner-undo.mjs";
 import { renderDamageResults } from "../rolls/damage-results.mjs";
+import { esc } from "../html.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { canRevealHiddenTargetTo, fillTargetNameSlot, isAttackTargetHidden } from "../rules/target-visibility.mjs";
 import { resultHiddenFrom } from "../rolls/card-visibility.mjs";
@@ -1615,6 +1616,29 @@ function renderDamageReportVisibility(check, html, user) {
   }
 }
 
+function renderHiddenSpeakerAndFlavor(message, check, html, user) {
+  if (!check?.targetNameHidden || !check.actorUuid) return;
+  if (!check.npcDamageSave && check.checkKind !== "save" && check.checkKind !== "criticalInjury") return;
+  let actor;
+  try {
+    actor = globalThis.fromUuidSync?.(check.actorUuid) ?? null;
+  } catch {
+    actor = null;
+  }
+  if (!actor || !canRevealHiddenTargetTo(actor, { user })) return;
+  const name = characterName(actor);
+  if (!name) return;
+  const sender = html.querySelector?.(".message-header .message-sender");
+  if (sender) sender.textContent = name;
+  if (check.flavorTemplate) {
+    const flavor = html.querySelector?.(".flavor-text");
+    if (flavor) {
+      const filled = fillTargetNameSlot(check.flavorTemplate, esc(name), message.flavor);
+      flavor.replaceChildren(safeFlavor(filled, flavor.ownerDocument));
+    }
+  }
+}
+
 /** Add this system's buttons to a rendered chat message (the `renderChatMessageHTML` hook). */
 export function renderCheckControls(message, html) {
   let check = message.flags?.spycraft2;
@@ -1724,6 +1748,7 @@ export function renderCheckControls(message, html) {
   if (flavor) flavor.replaceChildren(safeFlavor(translated, flavor.ownerDocument));
   renderDamageResults(check, html, game.user);
   renderDamageReportVisibility(check, html, game.user);
+  renderHiddenSpeakerAndFlavor(message, check, html, game.user);
   tidyFormula(html);
   const actor = fromUuidSync(check.actorUuid);
   // The player whose agent is the target answers from the same card.

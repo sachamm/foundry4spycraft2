@@ -529,3 +529,91 @@ test("maskTargetNameWithSlot respects word boundaries and codenames", () => {
     "6 lethal damage applied to Guard 2 (Guard 2), codename Guard 2; Guardian watches"
   );
 });
+
+test("npcDamageSave posts GM-only neutral card for GC-hidden NPC, honors gcOnlyRolls, and leaves visible NPC unchanged", async () => {
+  const prevCanvas = globalThis.canvas;
+  const prevGame = globalThis.game;
+  const prevFromUuid = globalThis.fromUuidSync;
+  const prevRoll = globalThis.Roll;
+  const prevChatMessage = globalThis.ChatMessage;
+  const prevConfig = globalThis.CONFIG;
+  try {
+    const { npcDamageSave } = await import("../module/apps/gc/npc-damage-save.mjs");
+    globalThis.CONFIG = { ChatMessage: { modes: { public: {}, gm: {}, blind: {}, self: {} } } };
+    const posted = [];
+    globalThis.Roll = class FakeRoll {
+      constructor(formula) {
+        this.formula = formula;
+        this.total = 14;
+        this.dice = [{ total: 10 }];
+      }
+      async evaluate() {
+        return this;
+      }
+      async toMessage(data, options) {
+        const msg = { id: `save-${posted.length + 1}`, data, options };
+        posted.push(msg);
+        return msg;
+      }
+    };
+    globalThis.ChatMessage = {
+      getSpeaker: ({ actor }) => ({ actor: actor.id, alias: actor.name }),
+      getWhisperRecipients: () => [{ id: "gm1" }],
+      create: async data => {
+        posted.push({ id: `note-${posted.length + 1}`, data });
+        return posted.at(-1);
+      }
+    };
+
+    const runSave = async ({ hidden, gcOnlyRolls }) => {
+      const env = setupScene({ hidden, tokenVision: false, tokenVisible: !hidden, isGM: true });
+      const npc = env.targetActor;
+      npc.flags = { spycraft2: { ...(gcOnlyRolls ? { gcOnlyRolls: true } : {}) } };
+      npc.system = {
+        npcProfile: { enabled: true, kind: "standard", qualities: [] },
+        damageSave: 4,
+        damageTrack: { accumulated: 0, failures: 0, ignored: 0, state: "active", sceneEpoch: 0 }
+      };
+      npc.update = async () => {};
+      npc.toggleStatusEffect = async () => {};
+      globalThis.game.settings = { get: () => 0 };
+      globalThis.game.combats = [];
+      posted.length = 0;
+      const result = await npcDamageSave(npc, { damage: 6, kind: "lethal" });
+      return { result, call: posted[0], secretName: env.secretName };
+    };
+
+    // 1) GC-hidden standard NPC: GM-only, neutral speaker, neutral stored flavor, targetNameHidden + flavorTemplate
+    const hiddenRes = await runSave({ hidden: true, gcOnlyRolls: false });
+    assert.deepEqual(hiddenRes.call.options, { messageMode: "gm" });
+    assert.equal(hiddenRes.call.data.speaker.alias, "Damage save");
+    assert.equal(hiddenRes.call.data.speaker.actor, undefined);
+    assert.ok(!hiddenRes.call.data.flavor.includes(hiddenRes.secretName));
+    assert.match(hiddenRes.call.data.flavor, /the target/);
+    assert.equal(hiddenRes.call.data.flags.spycraft2.targetNameHidden, true);
+    assert.ok(hiddenRes.call.data.flags.spycraft2.flavorTemplate.includes(TARGET_NAME_SLOT));
+    assert.ok(!hiddenRes.call.data.flags.spycraft2.flavorTemplate.includes(hiddenRes.secretName));
+    assert.ok(hiddenRes.result.saveMessageId);
+
+    // 2) Visible standard NPC with gcOnlyRolls: GM-only, keeps speaker and name
+    const gcOnlyRes = await runSave({ hidden: false, gcOnlyRolls: true });
+    assert.deepEqual(gcOnlyRes.call.options, { messageMode: "gm" });
+    assert.equal(gcOnlyRes.call.data.speaker.alias, gcOnlyRes.secretName);
+    assert.ok(gcOnlyRes.call.data.flavor.includes(gcOnlyRes.secretName));
+    assert.equal(gcOnlyRes.call.data.flags.spycraft2.targetNameHidden, undefined);
+
+    // 3) Visible standard NPC without gcOnlyRolls: public (no options arg), exact main speaker & flavor
+    const visRes = await runSave({ hidden: false, gcOnlyRolls: false });
+    assert.equal(visRes.call.options, undefined);
+    assert.equal(visRes.call.data.speaker.alias, visRes.secretName);
+    assert.ok(visRes.call.data.flavor.includes(visRes.secretName));
+    assert.equal(visRes.call.data.flags.spycraft2.targetNameHidden, undefined);
+  } finally {
+    globalThis.canvas = prevCanvas;
+    globalThis.game = prevGame;
+    globalThis.fromUuidSync = prevFromUuid;
+    globalThis.Roll = prevRoll;
+    globalThis.ChatMessage = prevChatMessage;
+    globalThis.CONFIG = prevConfig;
+  }
+});

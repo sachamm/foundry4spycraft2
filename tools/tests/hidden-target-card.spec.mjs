@@ -451,3 +451,129 @@ test("visible target (even with token vision on) keeps its stored name permanent
   expect(afterRedraw.damageResults).toContain(`7 lethal damage applied to ${SECRET_NAME}`);
   expect(afterRedraw.undoText).toBe(`7 lethal damage applied to ${SECRET_NAME}`);
 });
+
+test("GC-hidden standard NPC Damage save: player sees no name in stored data or DOM; GC sees live name and Undo notice", async ({
+  page
+}) => {
+  const moduleUrl = await serveUiModules(page);
+  const runView = async ({ isGM, resultUndone = false }) => {
+    await page.setViewportSize({ width: 420, height: 600 });
+    await page.setContent(
+      `<style>${systemCss()}</style><body class="theme-light"><ol class="chat-log themed theme-light" style="width:292px;padding:0;margin:0;list-style:none;">
+        <li class="chat-message message" data-message-id="m-save">
+          <header class="message-header flexrow">
+            <h4 class="message-sender">Damage save</h4>
+            <span class="flavor-text"></span>
+          </header>
+          <div class="message-content">
+            <div class="dice-roll"><div class="dice-result"><div class="dice-formula">1d20 + 4</div><h4 class="dice-total">14</h4></div></div>
+          </div>
+        </li>
+      </ol></body>`
+    );
+    return page.evaluate(
+      async ({ urls, isGM: gm, resultUndone: undone, secretName }) => {
+        const target = {
+          id: "t-std",
+          uuid: "Actor.t-std",
+          documentName: "Actor",
+          type: "npc",
+          name: secretName,
+          isOwner: gm,
+          visible: true,
+          system: { codename: "" }
+        };
+        const tokenDoc = {
+          id: "tok-std",
+          uuid: "Scene.s1.Token.tok-std",
+          name: secretName,
+          actorId: target.id,
+          hidden: true,
+          actor: target,
+          object: { visible: false, document: null }
+        };
+        tokenDoc.object.document = tokenDoc;
+        target.token = tokenDoc;
+        const scene = { id: "s1", tokenVision: false, tokens: new Map([["tok-std", tokenDoc]]) };
+        window.canvas = { ready: true, visibility: { tokenVision: false }, scene };
+        window.game = {
+          user: { id: gm ? "gm1" : "p1", isGM: gm, active: true },
+          users: [
+            { id: "gm1", isGM: true },
+            { id: "p1", isGM: false }
+          ],
+          i18n: { lang: "en" },
+          settings: { get: () => false },
+          scenes: { viewed: scene, active: scene, get: () => scene },
+          messages: new Map()
+        };
+        window.fromUuidSync = uuid => (uuid === target.uuid ? target : uuid === tokenDoc.uuid ? tokenDoc : null);
+
+        const visibility = await import(urls.visibility);
+        const controls = await import(urls.controls);
+        const compact = await import(urls.compact);
+        const undo = await import(urls.undo);
+
+        const prefix = "Damage save DC 13 (6 lethal; 6 accumulated): +4 → <b>14</b>. ";
+        const suffix = " succeeds: no mechanical effect, the damage lingers.";
+        const saveMsg = {
+          id: "m-save",
+          uuid: "ChatMessage.m-save",
+          isAuthor: gm,
+          blind: false,
+          whisper: ["gm1"],
+          isContentVisible: gm,
+          speaker: { alias: "Damage save" },
+          flavor: `${prefix}the target${suffix}`,
+          rolls: [{ total: 14 }],
+          flags: {
+            spycraft2: {
+              actorUuid: target.uuid,
+              targetNameHidden: true,
+              flavorTemplate: `${prefix}${visibility.TARGET_NAME_SLOT}${suffix}`,
+              npcDamageSave: { kind: "lethal", damage: 6 },
+              ...(undone ? { resultUndone: true } : {})
+            }
+          }
+        };
+
+        const el = document.querySelector('[data-message-id="m-save"]');
+        el.querySelector(".flavor-text").innerHTML = gm ? saveMsg.flavor : "";
+        controls.renderCheckControls(saveMsg, el);
+        compact.compactChatCard(saveMsg, el);
+        undo.renderUndo(saveMsg, el);
+
+        return {
+          storedData: JSON.stringify({ speaker: saveMsg.speaker, flavor: saveMsg.flavor, flags: saveMsg.flags }),
+          sender: el.querySelector(".message-sender")?.textContent?.trim() ?? "",
+          flavor: el.querySelector(".flavor-text")?.textContent?.trim() ?? "",
+          undoneNotice: el.querySelector(".sc2-undone-result")?.textContent?.trim() ?? ""
+        };
+      },
+      {
+        urls: {
+          visibility: moduleUrl("module/rules/target-visibility.mjs"),
+          controls: moduleUrl("module/apps/chat-controls.mjs"),
+          compact: moduleUrl("module/rolls/chat-compact.mjs"),
+          undo: moduleUrl("module/apps/undo.mjs")
+        },
+        isGM,
+        resultUndone,
+        secretName: SECRET_NAME
+      }
+    );
+  };
+
+  // Player client: stored message data and DOM contain zero trace of hidden NPC name
+  const playerView = await runView({ isGM: false });
+  expect(playerView.storedData).not.toContain(SECRET_NAME);
+  expect(playerView.sender).toBe("Damage save");
+  expect(playerView.flavor).not.toContain(SECRET_NAME);
+
+  // GC client: sees live NPC name in speaker and flavor, and Undo marks "Save effects undone"
+  const gmView = await runView({ isGM: true, resultUndone: true });
+  expect(gmView.storedData).not.toContain(SECRET_NAME);
+  expect(gmView.sender).toBe(SECRET_NAME);
+  expect(gmView.flavor).toContain(`${SECRET_NAME} succeeds`);
+  expect(gmView.undoneNotice).toContain("Save effects undone");
+});
