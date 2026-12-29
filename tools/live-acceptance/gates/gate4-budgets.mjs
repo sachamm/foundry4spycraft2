@@ -144,6 +144,8 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         const beforeIds = await player1Page.evaluate(async fx => {
           const actor = globalThis.game.actors.get(fx.p1SampleId);
           await actor.sheet.render({ force: true });
+          const scroller = actor.sheet.element?.querySelector?.(".window-content");
+          if (scroller) scroller.scrollTop = 0;
           return [...globalThis.game.messages.keys()];
         }, fixtures);
         await player1Page.waitForTimeout(500);
@@ -152,21 +154,19 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         await startDomAccounting(player1Page);
 
         const skillBtn = player1Page
-          .locator(
-            '.spycraft2.sheet.agent [data-action="rollSkill"][data-skill="notice"], .spycraft2.sheet.agent [data-action="rollSkill"]'
-          )
+          .locator('.spycraft2.sheet.agent .dashboard-skills [data-action="rollSkill"]')
           .first();
         if ((await skillBtn.count()) === 0) {
           await readDomAccounting(player1Page);
-          return { status: "fail", reason: "No skill roll button found on Agent Play sheet." };
+          return { status: "fail", reason: "No trained skill roll button found on Agent Play dashboard." };
         }
         // Shift-click plain skill check (1 activation) or click + submit dialog (<= 2 activations)
         await clickTracked(player1Page, skillBtn, counter, "shift-skill-roll", { modifiers: ["Shift"] });
-        await player1Page.waitForTimeout(550);
+        await player1Page.waitForTimeout(650);
 
         const dlgSubmit = player1Page
           .locator('dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action')
-          .first();
+          .last();
         if ((await dlgSubmit.count()) > 0) {
           await clickTracked(player1Page, dlgSubmit, counter, "skill-dialog-submit");
           await player1Page.waitForTimeout(550);
@@ -213,26 +213,68 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
       let origTgt = null;
       try {
         await closeOpenWindows(player1Page);
-        // Move target adjacent via GC (Player1 lacks permission to move NPC tokens) and save original coords for cleanup.
+        // Move target adjacent via GC and lower defense temporarily so Player1's attack resolves as a hit.
         origTgt = await gcPage.evaluate(async fx => {
           const scene = globalThis.game.scenes.get(fx.scenes.tactical);
           const p1Tok = [...scene.tokens].find(t => t.actorId === fx.p1SampleId);
           const tgtTok = [...scene.tokens].find(t => t.actorId === fx.npcs.gradedStandard);
           if (!p1Tok || !tgtTok) return null;
-          const prev = { id: tgtTok.id, x: tgtTok.x, y: tgtTok.y, elevation: tgtTok.elevation ?? 0 };
+          const prev = {
+            id: tgtTok.id,
+            x: tgtTok.x,
+            y: tgtTok.y,
+            elevation: tgtTok.elevation ?? 0,
+            defMisc: Number(tgtTok.actor.system?.defense?.misc ?? 0)
+          };
           await tgtTok.update({ x: p1Tok.x + 100, y: p1Tok.y, elevation: 0 }, { animate: false, teleport: true });
+          await tgtTok.actor.update({ "system.defense.misc": -20 });
           return prev;
         }, fixtures);
         await player1Page.waitForTimeout(400);
 
-        const beforeIds = await player1Page.evaluate(async fx => {
+        // Establish previously selected target before accounting starts (per #834: "from previously selected target").
+        const warmupMsgId = await player1Page.evaluate(async fx => {
           const g = globalThis.game;
           const actor = g.actors.get(fx.p1SampleId);
           const scene = g.scenes.get(fx.scenes.tactical);
           const tgtTok = [...scene.tokens].find(t => t.actorId === fx.npcs.gradedStandard);
           const placeable = globalThis.canvas.tokens.placeables.find(t => t.id === tgtTok?.id);
           if (placeable) placeable.setTarget(true, { user: g.user, releaseOthers: true });
+          const weapon =
+            actor.items.find(i => i.type === "weapon" && i.system?.equipped) ??
+            actor.items.find(i => i.type === "weapon");
+          const before = new Set([...g.messages.keys()]);
+          if (weapon && tgtTok) {
+            void actor.rollAttack(weapon, {
+              askContext: true,
+              target: tgtTok.uuid,
+              targetActorUuid: tgtTok.actor?.uuid ?? null
+            });
+            for (let i = 0; i < 25; i++) {
+              await new Promise(r => setTimeout(r, 120));
+              const btn = document.querySelector(
+                'dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action'
+              );
+              if (btn) btn.click();
+              const m = [...g.messages.values()]
+                .reverse()
+                .find(x => !before.has(x.id) && x.flags?.spycraft2?.checkKind === "attack");
+              if (m) return m.id;
+            }
+          }
+          return null;
+        }, fixtures);
+        if (warmupMsgId) {
+          await gcPage.evaluate(id => globalThis.game.messages.get(id)?.delete?.(), warmupMsgId).catch(() => {});
+          await player1Page.waitForTimeout(300);
+        }
+
+        const beforeIds = await player1Page.evaluate(async fx => {
+          const g = globalThis.game;
+          const actor = g.actors.get(fx.p1SampleId);
           await actor.sheet.render({ force: true });
+          const scroller = actor.sheet.element?.querySelector?.(".window-content");
+          if (scroller) scroller.scrollTop = 0;
           return [...g.messages.keys()];
         }, fixtures);
         await player1Page.waitForTimeout(500);
@@ -249,14 +291,35 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           return { status: "fail", reason: "No weapon rollAttack button found on Agent Play sheet." };
         }
         await clickTracked(player1Page, atkBtn, counter, "shift-roll-attack", { modifiers: ["Shift"] });
-        await player1Page.waitForTimeout(600);
+        await player1Page.waitForTimeout(650);
+
+        // GC resolves the attack (independent participant) so Player1's quick damage answers a resolved hit without confirmDamageBeforeResolve.
+        const atkMsgId = await player1Page.evaluate(prev => {
+          const s = new Set(prev);
+          return (
+            [...globalThis.game.messages.values()]
+              .reverse()
+              .find(m => !s.has(m.id) && m.flags?.spycraft2?.checkKind === "attack")?.id ?? null
+          );
+        }, beforeIds);
+        if (atkMsgId) {
+          const gcCover = gcPage
+            .locator(`.chat-message[data-message-id="${atkMsgId}"] select.sc2-inline-cover`)
+            .first();
+          if ((await gcCover.count()) > 0) await gcCover.selectOption({ label: "No cover" }).catch(() => {});
+          const gcResolve = gcPage.locator(`.chat-message[data-message-id="${atkMsgId}"] .sc2-primary-action`).first();
+          if ((await gcResolve.count()) > 0) {
+            await gcResolve.click({ timeout: 5000 });
+            await player1Page.waitForTimeout(600);
+          }
+        }
 
         const dmgBtn = player1Page
           .locator('.spycraft2.sheet.agent .dashboard-weapons [data-action="rollDamage"]')
           .first();
         if ((await dmgBtn.count()) > 0) {
           await clickTracked(player1Page, dmgBtn, counter, "shift-roll-damage", { modifiers: ["Shift"] });
-          await player1Page.waitForTimeout(600);
+          await player1Page.waitForTimeout(650);
         }
 
         const dom = await readDomAccounting(player1Page);
@@ -268,6 +331,7 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           const created = [...globalThis.game.messages.values()].filter(m => !s.has(m.id));
           return {
             ids: created.map(m => m.id),
+            kinds: created.map(m => ({ id: m.id, checkKind: m.flags?.spycraft2?.checkKind ?? null })),
             hasAttack: created.some(m => m.flags?.spycraft2?.checkKind === "attack"),
             hasDamage: created.some(m => m.flags?.spycraft2?.checkKind === "damage")
           };
@@ -296,6 +360,7 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
                   { x: prev.x, y: prev.y, elevation: prev.elevation },
                   { animate: false, teleport: true }
                 );
+                await tok?.actor?.update({ "system.defense.misc": prev.defMisc ?? 0 });
               },
               { fx: fixtures, prev: origTgt }
             )
@@ -425,7 +490,7 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           const g = globalThis.game;
           const actor = g.actors.get(fx.p1SampleId);
           const before = new Set([...g.messages.keys()]);
-          void actor.rollSkill("notice", { dialog: false, skipDialog: true });
+          void actor.rollSkill("notice", null, { quick: true });
           for (let i = 0; i < 25; i++) {
             await new Promise(r => setTimeout(r, 150));
             const dlgBtn = document.querySelector(
@@ -441,18 +506,45 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         }, fixtures);
 
         if (!msgId) return { status: "fail", reason: "Skill card did not post for action-die boost test." };
-        await player1Page.waitForTimeout(550);
+        await expandSidebar(player1Page, "chat");
+        await player1Page
+          .locator(`.chat-log .chat-message[data-message-id="${msgId}"]`)
+          .first()
+          .waitFor({ state: "attached", timeout: 4000 })
+          .catch(() => {});
+        await player1Page.waitForTimeout(350);
 
         const diceBefore = await player1Page.evaluate(
           fx => Number(globalThis.game.actors.get(fx.p1SampleId)?.system?.actionDice?.value ?? 0),
           fixtures
         );
         const boostBtn = player1Page
-          .locator(`.chat-message[data-message-id="${msgId}"] button`)
+          .locator(
+            `.chat-log .chat-message[data-message-id="${msgId}"] button[data-roll-control="quickBoostControl"], .chat-log .chat-message[data-message-id="${msgId}"] button`
+          )
           .filter({ hasText: /\b\d+\s+die\b|action die/i })
           .first();
         if ((await boostBtn.count()) === 0) {
-          return { status: "fail", reason: "No 1-activation action-die boost button found on Player1 skill card." };
+          const cardDiag = await player1Page.evaluate(
+            ({ fx, id }) => {
+              const el = document.querySelector(`.chat-log .chat-message[data-message-id="${id}"]`);
+              const actor = globalThis.game.actors.get(fx.p1SampleId);
+              return {
+                foundInChatLog: Boolean(el),
+                actionDice: actor?.system?.actionDice ?? null,
+                buttons: [...(el?.querySelectorAll?.("button") ?? [])].map(b => ({
+                  control: b.dataset?.rollControl ?? "",
+                  text: b.textContent?.trim() ?? ""
+                }))
+              };
+            },
+            { fx: fixtures, id: msgId }
+          );
+          return {
+            status: "fail",
+            reason: "No 1-activation action-die boost button found on Player1 skill card.",
+            evidence: { msgId, cardDiag }
+          };
         }
 
         const counter = createInteractionCounter("Player1");

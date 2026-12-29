@@ -1678,4 +1678,316 @@ export async function runGate2PrivacyChecks({
       }
     }
   );
+
+  // 7. Hidden single-attack target privacy (#851 / PR #853 + #857):
+  //    Public AND GM-only single attacks against a GC-hidden NPC, through Resolve, damage,
+  //    damage save, and Undo. Scans both players' chat DOM, message documents, console, and
+  //    raw wire frames for the hidden NPC's unique canary name.
+  await runCheck(
+    report,
+    only,
+    {
+      id: "g2-hidden-single-attack-privacy",
+      title: "Hidden single-attack target name never leaks across public/GM rolls, Resolve, damage, save, or Undo"
+    },
+    async () => {
+      const hiddenNameCanary = `SC2_CANARY_HIDDEN_SINGLE_${Date.now()}`;
+      let hiddenTokId = null;
+      let origName = null;
+      let origHidden = false;
+      let origRollMode = null;
+      const createdMsgIds = [];
+
+      try {
+        await closeOpenWindows(gcPage);
+        await closeOpenWindows(player1Page);
+        await closeOpenWindows(player2Page);
+
+        // Prepare GC-hidden unlinked NPC with unique canary name and low defense so attacks hit reliably.
+        const prep = await gcPage.evaluate(
+          async ({ fx, canary }) => {
+            const g = globalThis.game;
+            const scene = g.scenes.get(fx.scenes.tactical);
+            const tok = [...scene.tokens].find(t => t.actorId === fx.npcs.ungradedStandard);
+            if (!tok) return { ok: false, reason: "Missing ungradedStandard token." };
+            const prevName = tok.name;
+            const prevHidden = Boolean(tok.hidden);
+            const prevRollMode = g.settings.get("core", "rollMode");
+            await tok.update({ name: canary, hidden: true });
+            await tok.actor.update({
+              name: canary,
+              "system.defense.misc": -15,
+              "system.damageTrack.accumulated": 0,
+              "system.damageTrack.failures": 0,
+              "system.damageTrack.state": "active"
+            });
+            const combat = g.combats.get(fx.combatId);
+            const comb = [...(combat?.combatants ?? [])].find(c => c.tokenId === tok.id);
+            if (comb && !comb.hidden) await comb.update({ hidden: true });
+            return { ok: true, tokId: tok.id, prevName, prevHidden, prevRollMode };
+          },
+          { fx: fixtures, canary: hiddenNameCanary }
+        );
+        if (!prep.ok) return { status: "fail", reason: prep.reason };
+        hiddenTokId = prep.tokId;
+        origName = prep.prevName;
+        origHidden = prep.prevHidden;
+        origRollMode = prep.prevRollMode;
+
+        // Wait for rename/hide replication to settle BEFORE starting wire/console marks.
+        await gcPage.waitForTimeout(500);
+        await player1Page.waitForTimeout(400);
+        await player2Page.waitForTimeout(400);
+
+        const m1 = player1Wire.mark();
+        const m2 = player2Wire.mark();
+        const c1 = player1Client.markConsole();
+        const c2 = player2Client.markConsole();
+
+        const runSingleAttackPass = async rollMode => {
+          const passIds = [];
+          await gcPage.evaluate(async mode => {
+            await globalThis.game.settings.set("core", "rollMode", mode);
+          }, rollMode);
+          await gcPage.waitForTimeout(200);
+
+          const before = await gcPage.evaluate(() => [...globalThis.game.messages.keys()]);
+
+          // 1. Roll real attack against the GC-hidden NPC
+          const atkMsgId = await gcPage.evaluate(
+            async ({ fx, tId }) => {
+              const g = globalThis.game;
+              const attacker = g.actors.get(fx.npcs.special);
+              const weapon =
+                attacker.items.find(i => i.type === "weapon" && i.system?.equipped) ??
+                attacker.items.find(i => i.type === "weapon");
+              const scene = g.scenes.get(fx.scenes.tactical);
+              const tok = scene.tokens.get(tId);
+              const placeable = globalThis.canvas.tokens.placeables.find(p => p.id === tId);
+              if (placeable) placeable.setTarget(true, { user: g.user, releaseOthers: true });
+              const prev = new Set([...g.messages.keys()]);
+              void attacker.rollAttack(weapon, {
+                target: tok.uuid,
+                targetActorUuid: tok.actor.uuid,
+                situationalModifier: 20
+              });
+              let submitted = false;
+              for (let i = 0; i < 35; i++) {
+                await new Promise(r => setTimeout(r, 150));
+                if (!submitted) {
+                  const dlg = [...document.querySelectorAll("dialog[open], .application.dialog")].at(-1);
+                  if (dlg) {
+                    const btn = dlg.querySelector('footer button[type="submit"], footer button.sc2-primary-action');
+                    if (btn) {
+                      btn.click();
+                      submitted = true;
+                    }
+                  }
+                }
+                const m = [...g.messages.values()]
+                  .reverse()
+                  .find(x => !prev.has(x.id) && x.flags?.spycraft2?.checkKind === "attack");
+                if (m) return m.id;
+              }
+              return null;
+            },
+            { fx: fixtures, tId: hiddenTokId }
+          );
+          if (!atkMsgId) return { ok: false, rollMode, reason: `Attack card did not post (${rollMode}).` };
+          passIds.push(atkMsgId);
+          await gcPage.waitForTimeout(500);
+
+          // 2. Resolve attack on GC card
+          const coverSel = gcPage
+            .locator(`.chat-message[data-message-id="${atkMsgId}"] select.sc2-inline-cover`)
+            .first();
+          if ((await coverSel.count()) > 0) await coverSel.selectOption({ label: "No cover" }).catch(() => {});
+          const resolveBtn = gcPage.locator(`.chat-message[data-message-id="${atkMsgId}"] .sc2-primary-action`).first();
+          if ((await resolveBtn.count()) > 0) {
+            await resolveBtn.click({ timeout: 5000 });
+            await gcPage.waitForTimeout(800);
+          }
+
+          // 3. Roll damage from resolved attack card
+          const beforeDmg = await gcPage.evaluate(() => [...globalThis.game.messages.keys()]);
+          const dmgBtn = gcPage
+            .locator(`.chat-message[data-message-id="${atkMsgId}"] button`)
+            .filter({ hasText: /Roll.*damage|Roll \d/i })
+            .first();
+          let dmgMsgId = null;
+          if ((await dmgBtn.count()) > 0) {
+            await dmgBtn.click({ timeout: 5000 });
+            await gcPage.waitForTimeout(600);
+            const dlgBtn = gcPage
+              .locator('dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action')
+              .last();
+            if ((await dlgBtn.count()) > 0) {
+              await dlgBtn.click({ timeout: 5000 });
+              await gcPage.waitForTimeout(700);
+            }
+            dmgMsgId = await gcPage.evaluate(prev => {
+              const s = new Set(prev);
+              return (
+                [...globalThis.game.messages.values()]
+                  .reverse()
+                  .find(m => !s.has(m.id) && m.flags?.spycraft2?.checkKind === "damage")?.id ?? null
+              );
+            }, beforeDmg);
+          }
+          if (dmgMsgId) {
+            passIds.push(dmgMsgId);
+            // 4. Apply damage (triggers Damage Save flow for Standard NPC)
+            const applyBtn = gcPage
+              .locator(`.chat-message[data-message-id="${dmgMsgId}"] button`)
+              .filter({ hasText: /Apply|Damage save/i })
+              .first();
+            if ((await applyBtn.count()) > 0) {
+              await applyBtn.click({ timeout: 5000 });
+              await gcPage.waitForTimeout(900);
+            }
+            // If a Damage Save card or button appeared, roll/settle it
+            const saveBtn = gcPage
+              .locator(".chat-message button")
+              .filter({ hasText: /Roll Damage save|Damage save/i })
+              .last();
+            if ((await saveBtn.count()) > 0) {
+              await saveBtn.click({ timeout: 5000 }).catch(() => {});
+              await gcPage.waitForTimeout(800);
+            }
+          }
+
+          // 5. Undo any Undo card created during this pass
+          const undoMsgId = await gcPage.evaluate(prev => {
+            const s = new Set(prev);
+            return (
+              [...globalThis.game.messages.values()].reverse().find(m => !s.has(m.id) && m.flags?.spycraft2?.undo)
+                ?.id ?? null
+            );
+          }, before);
+          let undoClicked = false;
+          if (undoMsgId) {
+            const undoBtn = gcPage
+              .locator(`.chat-message[data-message-id="${undoMsgId}"] button`)
+              .filter({ hasText: /Undo/i })
+              .first();
+            if ((await undoBtn.count()) > 0) {
+              await undoBtn.click({ timeout: 5000 });
+              undoClicked = true;
+              await gcPage.waitForTimeout(800);
+            }
+          }
+
+          const allNewIds = await gcPage.evaluate(prev => {
+            const s = new Set(prev);
+            return [...globalThis.game.messages.values()].filter(m => !s.has(m.id)).map(m => m.id);
+          }, before);
+          createdMsgIds.push(...allNewIds);
+
+          const gcSeesCanary = await gcPage.evaluate(
+            ({ ids, canary }) => {
+              const msgs = ids.map(id => globalThis.game.messages.get(id)).filter(Boolean);
+              const domText = ids
+                .map(id => document.querySelector(`.chat-message[data-message-id="${id}"]`)?.textContent ?? "")
+                .join("\n");
+              return domText.includes(canary) || JSON.stringify(msgs.map(m => m.toObject())).includes(canary);
+            },
+            { ids: allNewIds, canary: hiddenNameCanary }
+          );
+
+          return {
+            ok: Boolean(atkMsgId && dmgMsgId && gcSeesCanary),
+            rollMode,
+            atkMsgId,
+            dmgMsgId,
+            undoMsgId,
+            undoClicked,
+            gcSeesCanary,
+            messageCount: allNewIds.length
+          };
+        };
+
+        const publicPass = await runSingleAttackPass("publicroll");
+        const gmPass = await runSingleAttackPass("gmroll");
+
+        await player1Page.waitForTimeout(500);
+        await player2Page.waitForTimeout(500);
+
+        const secrets = [{ label: "HiddenSingleAttackCanary", value: hiddenNameCanary }];
+        // Do NOT exclude ChatMessage, Setting, or Item frames; only unavoidable core Token/ActorDelta updates if any.
+        const excludedCoreKeys = ["modifyDocument:Token", "modifyDocument:ActorDelta"];
+        const p1Scan = scanClientForLeaks({
+          frames: player1Wire.sliceSince(m1),
+          excludedCoreKeys,
+          surface: await capturePlayerSurface(player1Page),
+          consoleEntries: player1Client.consoleSince(c1),
+          secrets
+        });
+        const p2Scan = scanClientForLeaks({
+          frames: player2Wire.sliceSince(m2),
+          excludedCoreKeys,
+          surface: await capturePlayerSurface(player2Page),
+          consoleEntries: player2Client.consoleSince(c2),
+          secrets
+        });
+
+        const totalLeaks = p1Scan.totalLeaks + p2Scan.totalLeaks;
+        const preconditionsOk = publicPass.ok && gmPass.ok;
+        const ok = preconditionsOk && totalLeaks === 0;
+        return {
+          status: ok ? "pass" : "fail",
+          reason: !preconditionsOk
+            ? `Hidden single-attack precondition failed (public=${publicPass.ok}, gm=${gmPass.ok}).`
+            : totalLeaks > 0
+              ? `Hidden single-attack target name leaked (${totalLeaks} hit(s) across player chat/docs/wire/console).`
+              : "",
+          evidence: {
+            hiddenNameCanary,
+            hiddenTokId,
+            publicPass,
+            gmPass,
+            p1Scan,
+            p2Scan
+          }
+        };
+      } finally {
+        await closeOpenWindows(gcPage).catch(() => {});
+        await gcPage
+          .evaluate(
+            async ({ fx, tId, prevName, prevHidden, prevRollMode, mIds }) => {
+              const g = globalThis.game;
+              if (prevRollMode) await g.settings.set("core", "rollMode", prevRollMode);
+              const scene = g.scenes.get(fx.scenes.tactical);
+              const tok = tId ? scene?.tokens.get(tId) : null;
+              if (tok) {
+                await tok.update({ name: prevName ?? "Ungraded Dock Thug", hidden: prevHidden });
+                await tok.actor.update({
+                  name: prevName ?? "Ungraded Dock Thug",
+                  "system.defense.misc": 0,
+                  "system.damageTrack.accumulated": 0,
+                  "system.damageTrack.failures": 0,
+                  "system.damageTrack.state": "active"
+                });
+              }
+              const combat = g.combats.get(fx.combatId);
+              const comb = [...(combat?.combatants ?? [])].find(c => c.tokenId === tId);
+              if (comb) await comb.update({ hidden: prevHidden });
+              for (const id of new Set(mIds))
+                await g.messages
+                  .get(id)
+                  ?.delete?.()
+                  .catch(() => {});
+            },
+            {
+              fx: fixtures,
+              tId: hiddenTokId,
+              prevName: origName,
+              prevHidden: origHidden,
+              prevRollMode: origRollMode,
+              mIds: createdMsgIds
+            }
+          )
+          .catch(() => {});
+      }
+    }
+  );
 }

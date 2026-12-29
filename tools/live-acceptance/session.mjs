@@ -176,6 +176,8 @@ export async function closeOpenWindows(page) {
       const id = String(app?.id ?? "");
       if (
         (DialogV2 && app instanceof DialogV2) ||
+        app?.element?.tagName === "DIALOG" ||
+        id.startsWith("dialog") ||
         app?.document?.documentName === "Actor" ||
         app?.document?.documentName === "Item" ||
         id.includes("popout")

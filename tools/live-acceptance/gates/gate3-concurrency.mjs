@@ -67,11 +67,14 @@ async function detectLeadPair(gc1, gc2) {
 
 /**
  * Helper: roll a real attack from `attackerId` with `weaponId` targeting `targetTokenId`,
- * optionally choosing fire action / volleys in the real attack dialog, and return the posted message id.
+ * optionally choosing fire action / volleys / situationalModifier in the real attack dialog, and return the posted message id.
  */
-async function rollRealAttack(page, { attackerId, weaponId, targetTokenId, fireAction = null, volleys = null }) {
+async function rollRealAttack(
+  page,
+  { attackerId, weaponId, targetTokenId, fireAction = null, volleys = null, situationalModifier = null }
+) {
   return page.evaluate(
-    async ({ aId, wId, tId, fAction, vols }) => {
+    async ({ aId, wId, tId, fAction, vols, sitMod }) => {
       const g = globalThis.game;
       const attacker = g.actors.get(aId);
       const weapon = wId
@@ -85,14 +88,17 @@ async function rollRealAttack(page, { attackerId, weaponId, targetTokenId, fireA
       if (!attacker || !weapon) return { msgId: null, reason: "Missing attacker or weapon" };
 
       const before = new Set([...g.messages.keys()]);
+      const needsDialog = Boolean(fAction || vols != null || sitMod != null);
       void attacker.rollAttack(weapon, {
+        ...(needsDialog ? { askContext: true } : {}),
         target: targetDoc?.uuid ?? null,
         targetActorUuid: targetDoc?.actor?.uuid ?? null
       });
 
       let msg = null;
       let submitted = false;
-      for (let i = 0; i < 35; i++) {
+      let fireOptions = [];
+      for (let i = 0; i < 40; i++) {
         await new Promise(r => setTimeout(r, 150));
         if (!submitted) {
           const dlg = [...document.querySelectorAll("dialog[open], .application.dialog")].at(-1);
@@ -112,9 +118,10 @@ async function rollRealAttack(page, { attackerId, weaponId, targetTokenId, fireA
             if (fAction) {
               const fireSel = dlg.querySelector('select[name="fireAction"], select[name="attackAction"]');
               if (fireSel) {
-                const opt = [...fireSel.options].find(
-                  o => o.value === fAction || new RegExp(fAction, "i").test(o.textContent)
-                );
+                fireOptions = [...fireSel.options].map(o => o.value);
+                const opt =
+                  [...fireSel.options].find(o => o.value === fAction) ??
+                  [...fireSel.options].find(o => new RegExp(fAction, "i").test(o.textContent));
                 if (opt) {
                   fireSel.value = opt.value;
                   fireSel.dispatchEvent(new Event("change", { bubbles: true }));
@@ -122,11 +129,21 @@ async function rollRealAttack(page, { attackerId, weaponId, targetTokenId, fireA
               }
             }
             if (vols != null) {
-              const volInput = dlg.querySelector('input[name="volleys"], select[name="volleys"]');
+              const volInput = dlg.querySelector(
+                'input[name="fireCount"], input[name="volleys"], select[name="volleys"]'
+              );
               if (volInput) {
                 volInput.value = String(vols);
                 volInput.dispatchEvent(new Event("input", { bubbles: true }));
                 volInput.dispatchEvent(new Event("change", { bubbles: true }));
+              }
+            }
+            if (sitMod != null) {
+              const modInput = dlg.querySelector('input[name="situationalModifier"]');
+              if (modInput) {
+                modInput.value = String(sitMod);
+                modInput.dispatchEvent(new Event("input", { bubbles: true }));
+                modInput.dispatchEvent(new Event("change", { bubbles: true }));
               }
             }
             const btn = dlg.querySelector('footer button[type="submit"], footer button.sc2-primary-action');
@@ -141,9 +158,16 @@ async function rollRealAttack(page, { attackerId, weaponId, targetTokenId, fireA
           .find(m => !before.has(m.id) && m.flags?.spycraft2?.checkKind === "attack");
         if (msg) break;
       }
-      return { msgId: msg?.id ?? null, submitted };
+      return { msgId: msg?.id ?? null, submitted, fireOptions };
     },
-    { aId: attackerId, wId: weaponId, tId: targetTokenId, fAction: fireAction, vols: volleys }
+    {
+      aId: attackerId,
+      wId: weaponId,
+      tId: targetTokenId,
+      fAction: fireAction,
+      vols: volleys,
+      sitMod: situationalModifier
+    }
   );
 }
 
@@ -425,39 +449,33 @@ export async function runGate3ConcurrencyChecks({
           const g = globalThis.game;
           const attacker = g.actors.get(fx.layoutStressAgentId);
           const scene = g.scenes.get(fx.scenes.tactical);
-          const tgtTok = [...scene.tokens].find(t => t.actorId === fx.npcs.ungradedStandard);
+          const tgtTok = [...scene.tokens].find(t => t.actorId === fx.npcs.special);
           const pack = g.packs.get("spycraft2.weapons");
-          const idx = await pack.getIndex({ fields: ["name", "system.damage"] });
+          const idx = await pack.getIndex({ fields: ["name", "system.damage", "system.ammo"] });
           const burstEntry =
-            [...idx].find(
-              e => /smg|carbine|rifle|pistol/i.test(e.name) && String(e.system?.damage ?? "").includes("d")
-            ) ?? [...idx].find(e => String(e.system?.damage ?? "").includes("d"));
+            [...idx].find(e => /Colt M16|MP5|AK-47|M4|M134/i.test(e.name)) ??
+            [...idx].find(e => /smg|carbine|rifle/i.test(e.name) && String(e.system?.damage ?? "").includes("d"));
           if (!burstEntry || !tgtTok) return { ok: false, reason: "Missing burst firearm or target token." };
           const wObj = (await pack.getDocument(burstEntry._id)).toObject();
           delete wObj._id;
           wObj.system.equipped = true;
           wObj.system.carried = true;
-          wObj.system.ammo = { ...(wObj.system.ammo ?? {}), value: 30, max: 30 };
-          wObj.system.fireMode = "burst";
-          wObj.system.fireModes = ["single", "burst", "auto"];
+          wObj.system.shotsLoaded = 30;
           const [w] = await attacker.createEmbeddedDocuments("Item", [wObj]);
-          // Boost BAB so the real Burst attack reliably scores >= 2 hits even through half cover (+4)
-          const [eff] = await attacker.createEmbeddedDocuments("ActiveEffect", [
-            { name: "Gate 3 Burst Accuracy", changes: [{ key: "system.bab", mode: 2, value: "25" }] }
-          ]);
+          const maxVit = Number(tgtTok.actor.system?.vitality?.max ?? 16);
+          const maxWnd = Number(tgtTok.actor.system?.wounds?.max ?? 14);
           await tgtTok.actor.update({
-            "system.damageTrack.accumulated": 0,
-            "system.damageTrack.failures": 0,
-            "system.damageTrack.state": "active"
+            "system.vitality.value": maxVit,
+            "system.wounds.value": maxWnd
           });
           return {
             ok: true,
             weaponId: w.id,
-            effectId: eff.id,
+            weaponName: w.name,
+            effectId: null,
             targetTokId: tgtTok.id,
-            ammoBefore: Number(w.system?.ammo?.value ?? 30),
-            accBefore: Number(tgtTok.actor.system?.damageTrack?.accumulated ?? 0),
-            failBefore: Number(tgtTok.actor.system?.damageTrack?.failures ?? 0)
+            vitBefore: maxVit,
+            wndBefore: maxWnd
           };
         }, fixtures);
         tempWeaponId = setup.weaponId ?? null;
@@ -468,7 +486,8 @@ export async function runGate3ConcurrencyChecks({
           attackerId: fixtures.layoutStressAgentId,
           weaponId: tempWeaponId,
           targetTokenId: setup.targetTokId,
-          fireAction: "burst"
+          fireAction: "burst",
+          situationalModifier: 25
         });
         if (!rolled.msgId) {
           return { status: "fail", reason: "Real Burst attack did not post an attack card.", evidence: rolled };
@@ -539,16 +558,14 @@ export async function runGate3ConcurrencyChecks({
               hit: Boolean(res?.hit),
               hits: Number(res?.hits ?? (res?.hit ? 1 : 0)),
               coverRecorded: Boolean(res?.cover),
-              accAfter: Number(tok?.actor?.system?.damageTrack?.accumulated ?? 0),
-              failAfter: Number(tok?.actor?.system?.damageTrack?.failures ?? 0),
-              trackState: tok?.actor?.system?.damageTrack?.state ?? "active"
+              vitAfter: Number(tok?.actor?.system?.vitality?.value ?? 0),
+              wndAfter: Number(tok?.actor?.system?.wounds?.value ?? 0)
             };
           },
           { fx: fixtures, mId: rolled.msgId, tId: setup.targetTokId }
         );
 
-        const targetDamaged =
-          after.accAfter > setup.accBefore || after.failAfter > setup.failBefore || after.trackState !== "active";
+        const targetDamaged = after.vitAfter < setup.vitBefore || after.wndAfter < setup.wndBefore;
         const ok = after.resolved && after.hit && after.hits >= 2 && after.coverRecorded && targetDamaged;
         return {
           status: ok ? "pass" : "fail",
@@ -607,26 +624,31 @@ export async function runGate3ConcurrencyChecks({
       const createdMsgIds = [];
       try {
         const setup = await lead.page.evaluate(async fx => {
+          const { weaponShotsLeft } = await import("/systems/spycraft2/module/apps/ammunition-use.mjs");
           const g = globalThis.game;
           const attacker = g.actors.get(fx.layoutStressAgentId);
           const scene = g.scenes.get(fx.scenes.tactical);
           const tgtTok = [...scene.tokens].find(t => t.actorId === fx.npcs.ungradedStandard);
           const wPack = g.packs.get("spycraft2.weapons");
-          const wIdx = await wPack.getIndex({ fields: ["name", "system.damage"] });
+          const wIdx = await wPack.getIndex({ fields: ["name", "system.damage", "system.ammo"] });
           const autoEntry =
-            [...wIdx].find(
-              e => /rifle|carbine|smg|pistol/i.test(e.name) && String(e.system?.damage ?? "").includes("d")
-            ) ?? [...wIdx].find(e => String(e.system?.damage ?? "").includes("d"));
+            [...wIdx].find(e => /Steyr AUG 5\.56mm NATO/i.test(e.name)) ??
+            [...wIdx].find(e => /Steyr AUG|MP5|AK-47/i.test(e.name)) ??
+            [...wIdx].find(e => /smg|carbine|rifle/i.test(e.name) && String(e.system?.damage ?? "").includes("d"));
           if (!autoEntry || !tgtTok) return { ok: false, reason: "Missing autofire weapon or target token." };
           const wObj = (await wPack.getDocument(autoEntry._id)).toObject();
           delete wObj._id;
           wObj.system.equipped = true;
           wObj.system.carried = true;
-          wObj.system.fireMode = "auto";
-          wObj.system.fireModes = ["single", "burst", "auto"];
-          wObj.system.ammo = { ...(wObj.system.ammo ?? {}), value: 30, max: 30 };
           const [w] = await attacker.createEmbeddedDocuments("Item", [wObj]);
-          return { ok: true, weaponId: w.id, weaponName: w.name, targetTokId: tgtTok.id };
+          const initialLoaded = Number(weaponShotsLeft(w) ?? 20);
+          return {
+            ok: true,
+            weaponId: w.id,
+            weaponName: w.name,
+            ammoBefore: initialLoaded,
+            targetTokId: tgtTok.id
+          };
         }, fixtures);
         tempWeaponId = setup.weaponId ?? null;
         if (!setup.ok) return { status: "fail", reason: setup.reason, evidence: setup };
@@ -643,21 +665,24 @@ export async function runGate3ConcurrencyChecks({
         await lead.page.waitForTimeout(450);
 
         const pass1 = await lead.page.evaluate(
-          ({ fx, wId, mId }) => {
+          async ({ fx, wId, mId }) => {
+            const { weaponShotsLeft } = await import("/systems/spycraft2/module/apps/ammunition-use.mjs");
             const w = globalThis.game.actors.get(fx.layoutStressAgentId)?.items.get(wId);
             const msg = mId ? globalThis.game.messages.get(mId) : null;
             return {
-              ammoAfter: Number(w?.system?.ammo?.value ?? 30),
-              shotsRecorded: Number(msg?.flags?.spycraft2?.attackContext?.fireAction?.shots ?? 0),
+              ammoAfter: Number(weaponShotsLeft(w) ?? 0),
+              shotsRecorded: Number(
+                msg?.flags?.spycraft2?.shotsFired ?? msg?.flags?.spycraft2?.attackContext?.fireAction?.shots ?? 0
+              ),
               fireAction: msg?.flags?.spycraft2?.attackContext?.fireAction ?? null
             };
           },
           { fx: fixtures, wId: tempWeaponId, mId: r1.msgId }
         );
 
-        // Add real Rock and Roll feat from spycraft2.feats & reset weapon ammo to 30
+        // Add real Rock and Roll feat from spycraft2.feats & reset weapon loaded shots to ammoBefore
         const addedFeat = await lead.page.evaluate(
-          async ({ fx, wId }) => {
+          async ({ fx, wId, resetTo }) => {
             const g = globalThis.game;
             const attacker = g.actors.get(fx.layoutStressAgentId);
             const fPack = g.packs.get("spycraft2.feats");
@@ -667,10 +692,10 @@ export async function runGate3ConcurrencyChecks({
             const fObj = (await fPack.getDocument(rockEntry._id)).toObject();
             delete fObj._id;
             const [created] = await attacker.createEmbeddedDocuments("Item", [fObj]);
-            await attacker.items.get(wId)?.update({ "system.ammo.value": 30 });
+            await attacker.items.get(wId)?.update({ "system.shotsLoaded": resetTo });
             return { ok: true, featId: created.id, featName: created.name };
           },
-          { fx: fixtures, wId: tempWeaponId }
+          { fx: fixtures, wId: tempWeaponId, resetTo: setup.ammoBefore }
         );
         tempFeatId = addedFeat.featId ?? null;
         if (!addedFeat.ok) return { status: "fail", reason: addedFeat.reason, evidence: addedFeat };
@@ -687,20 +712,23 @@ export async function runGate3ConcurrencyChecks({
         await lead.page.waitForTimeout(450);
 
         const pass2 = await lead.page.evaluate(
-          ({ fx, wId, mId }) => {
+          async ({ fx, wId, mId }) => {
+            const { weaponShotsLeft } = await import("/systems/spycraft2/module/apps/ammunition-use.mjs");
             const w = globalThis.game.actors.get(fx.layoutStressAgentId)?.items.get(wId);
             const msg = mId ? globalThis.game.messages.get(mId) : null;
             return {
-              ammoAfter: Number(w?.system?.ammo?.value ?? 30),
-              shotsRecorded: Number(msg?.flags?.spycraft2?.attackContext?.fireAction?.shots ?? 0),
+              ammoAfter: Number(weaponShotsLeft(w) ?? 0),
+              shotsRecorded: Number(
+                msg?.flags?.spycraft2?.shotsFired ?? msg?.flags?.spycraft2?.attackContext?.fireAction?.shots ?? 0
+              ),
               fireAction: msg?.flags?.spycraft2?.attackContext?.fireAction ?? null
             };
           },
           { fx: fixtures, wId: tempWeaponId, mId: r2.msgId }
         );
 
-        const spent1 = 30 - pass1.ammoAfter;
-        const spent2 = 30 - pass2.ammoAfter;
+        const spent1 = setup.ammoBefore - pass1.ammoAfter;
+        const spent2 = setup.ammoBefore - pass2.ammoAfter;
         const ok =
           Boolean(r1.msgId && r2.msgId) &&
           pass1.shotsRecorded > 0 &&
@@ -1025,8 +1053,8 @@ export async function runGate3ConcurrencyChecks({
 
           const outcome = rushOutcome({ effectiveTotal: 24 }, { effectiveTotal: 14 }, 0);
           const size = globalThis.canvas.grid.size;
-          // 1) Against the REAL wall at x=1200: wallCheck must block movement across x=1200!
-          const wallBlocked = wallCheck({ x: 1150, y: 650 }, { x: 1250, y: 650 }, "move").blocked === true;
+          // 1) Against the REAL wall at x=1200px (60 ft on 100px=5ft grid): wallCheck takes FEET!
+          const wallBlocked = wallCheck({ x: 57.5, y: 32.5 }, { x: 62.5, y: 32.5 }, "move").blocked === true;
 
           // 2) Move to open area (600,600) -> (700,600), place a REAL blocker token at (800,600), verify blocked!
           await atkTok.update({ x: 600, y: 600, elevation: 0 }, { animate: false, teleport: true });
@@ -1579,24 +1607,37 @@ export async function runGate3ConcurrencyChecks({
     },
     async () => {
       const beforeMsgIds = await lead.page.evaluate(() => [...globalThis.game.messages.keys()]);
+      let origGuardPos = null;
       try {
-        // Position combat on a Dock Guard group turn so mobAttackDialog opens for real Dock Guard mob!
+        // Position Dock Guard on the same side of the central wall as Player1 (within weapon range) and set active turn.
         const opened = await lead.page.evaluate(async fx => {
           const { mobAttackDialog } = await import("/systems/spycraft2/module/apps/gc/console-turn.mjs");
           const combat = globalThis.game.combats.get(fx.combatId);
+          const scene = globalThis.game.scenes.get(fx.scenes.tactical);
+          const p1Tok = [...scene.tokens].find(t => t.actorId === fx.p1SampleId);
           const guardIdx = combat.turns.findIndex(c => c.actorId === fx.npcs.gradedStandard);
           if (guardIdx >= 0) await combat.update({ turn: guardIdx });
+          const guardTok =
+            combat.turns[guardIdx]?.token ?? [...scene.tokens].find(t => t.actorId === fx.npcs.gradedStandard);
+          const prevPos = guardTok
+            ? { id: guardTok.id, x: guardTok.x, y: guardTok.y, elevation: guardTok.elevation ?? 0 }
+            : null;
+          if (guardTok && p1Tok) {
+            await guardTok.update({ x: p1Tok.x + 100, y: p1Tok.y, elevation: 0 }, { animate: false, teleport: true });
+            await new Promise(r => setTimeout(r, 250));
+          }
           void mobAttackDialog(combat);
           for (let i = 0; i < 20; i++) {
             await new Promise(r => setTimeout(r, 150));
             const dlg = [...document.querySelectorAll("dialog[open], .application.dialog")].at(-1);
             if (dlg) {
               const title = dlg.querySelector(".window-title")?.textContent?.trim() ?? "";
-              return { opened: true, title };
+              return { opened: true, title, prevPos };
             }
           }
-          return { opened: false };
+          return { opened: false, prevPos };
         }, fixtures);
+        origGuardPos = opened.prevPos ?? null;
 
         if (!opened.opened) {
           return {
@@ -1629,11 +1670,13 @@ export async function runGate3ConcurrencyChecks({
         }, fixtures.combatId);
         await lead.page.waitForTimeout(700);
         const resumeBtn = lead.page
-          .locator('dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action')
+          .locator(
+            'dialog[open] footer button[type="submit"], dialog[open] footer button[data-action="ok"], dialog[open] footer button.sc2-primary-action'
+          )
           .first();
         if ((await resumeBtn.count()) > 0) {
           await resumeBtn.click({ timeout: 5000 });
-          await lead.page.waitForTimeout(1000);
+          await lead.page.waitForTimeout(2500);
         }
 
         const afterReload = await lead.page.evaluate(
@@ -1667,15 +1710,22 @@ export async function runGate3ConcurrencyChecks({
         await closeOpenWindows(lead.page).catch(() => {});
         await lead.page
           .evaluate(
-            async ({ cid, prevIds }) => {
+            async ({ fx, cid, prevIds, gPos }) => {
               const prev = new Set(prevIds);
               const combat = globalThis.game.combats.get(cid);
               if (combat?.flags?.spycraft2?.mobAttack) await combat.unsetFlag("spycraft2", "mobAttack");
+              if (gPos) {
+                const tok = globalThis.game.scenes.get(fx.scenes.tactical)?.tokens.get(gPos.id);
+                await tok?.update(
+                  { x: gPos.x, y: gPos.y, elevation: gPos.elevation },
+                  { animate: false, teleport: true }
+                );
+              }
               for (const m of [...globalThis.game.messages.values()]) {
                 if (!prev.has(m.id)) await m.delete?.().catch(() => {});
               }
             },
-            { cid: fixtures.combatId, prevIds: beforeMsgIds }
+            { fx: fixtures, cid: fixtures.combatId, prevIds: beforeMsgIds, gPos: origGuardPos }
           )
           .catch(() => {});
       }
@@ -2212,18 +2262,39 @@ export async function runGate3ConcurrencyChecks({
             const posAfterSettle = { x: tok.x, y: tok.y, elevation: tok.elevation ?? 0 };
             const usedEscapeDie = session.data.plans?.["target-0"]?.plan?.saves?.[0]?.die ?? null;
 
-            await undoBlast(session);
+            let undoError = null;
+            try {
+              await undoBlast(session);
+            } catch (e) {
+              undoError = e?.message ?? String(e);
+            }
             await new Promise(r => setTimeout(r, 300));
             const posAfterUndo = { x: tok.x, y: tok.y, elevation: tok.elevation ?? 0 };
-            return { settledState: entry?.state ?? null, usedEscapeDie, posAfterSettle, posAfterUndo };
+            const journalAfter = await session.journal.get("target-0");
+            return {
+              settledState: entry?.state ?? null,
+              usedEscapeDie,
+              posAfterSettle,
+              posAfterUndo,
+              undoError,
+              journalAfter: journalAfter
+                ? {
+                    state: journalAfter.state,
+                    afterPos: journalAfter.after?.position,
+                    afterBox: journalAfter.after?.box
+                  }
+                : null
+            };
           },
           { fx: fixtures, mId: dmgMsgId, tid: targetTokId, chosen: midState.chosen }
         );
 
-        if (resumed.settleError) {
+        if (resumed.settleError || resumed.undoError) {
           return {
             status: "fail",
-            reason: `Blocked by #855 (blast move() in-place _id mutation): ${resumed.settleError}`,
+            reason: resumed.settleError
+              ? `Blast settlement failed after reload: ${resumed.settleError}`
+              : `Blast Undo failed after reload: ${resumed.undoError}`,
             evidence: { origPos, midState, resumed }
           };
         }
