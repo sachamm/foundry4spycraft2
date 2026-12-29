@@ -1035,7 +1035,9 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           for (const d of document.querySelectorAll(".gc-console details")) {
             if (d.querySelector('[data-action="clockStep"], [data-action="advanceConflict"]')) d.open = true;
           }
-          for (const el of document.querySelectorAll(".gc-console, .gc-console .window-content")) {
+          for (const el of document.querySelectorAll(
+            ".gc-console, .gc-console .window-content, .gc-console .gc-console-body"
+          )) {
             el.scrollTop = 0;
           }
         });
