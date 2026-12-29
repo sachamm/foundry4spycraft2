@@ -514,7 +514,6 @@
   min-height: var(--sc2-control-compact);
   padding: var(--sc2-space-hair) var(--sc2-space-1);
   color: var(--sc2-ink);
-  white-space: nowrap;
 }
 .gc-console-body ul.gc-combat-rows .gc-row-name {
   display: inline-flex;
@@ -750,13 +749,11 @@
 .gc-console-body .gc-row-tags {
   display: inline-flex;
   flex: 0 1 auto;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: var(--sc2-space-hair);
-  max-width: 14ch;
-  overflow: hidden;
-  white-space: nowrap;
+  min-width: 0;
 }
 .gc-console-body .gc-row-tags .tag {
   flex: 0 0 auto;

@@ -6,6 +6,7 @@ import { buildSync } from "esbuild";
 import { createEnvironment } from "../lib/hbs-harness.mjs";
 import { systemCss } from "../lib/system-css.mjs";
 import { uiModuleUrl } from "../lib/ui-test-module.mjs";
+import { combatRows } from "../../module/apps/gc/console-turn.mjs";
 
 const css = systemCss();
 const paletteBundle = buildSync({
@@ -194,6 +195,7 @@ for (const theme of ["light", "dark"]) {
       await page.setViewportSize({ width: 1366, height: 1100 });
 
       const longName = "Maximilian Bartholomew Montgomery-Vance III — Senior Field Operative";
+      const htmlName = '<img src=x onerror="alert(1)">';
       const avatar =
         "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><rect width='20' height='20' fill='%23666'/></svg>";
 
@@ -202,9 +204,8 @@ for (const theme of ["light", "dark"]) {
       combatCtx.combat.acting.id = "c2";
       combatCtx.combat.acting.name = "Bracken — Animal Partner";
       combatCtx.combat.acting.next = "Noor Al-Masri · count 27";
-      combatCtx.combat.combatants = combatCtx.combat.combatants.map((c, i) => ({
-        ...c,
-        name:
+      const sampleTurns = Array.from({ length: 12 }, (_, i) => {
+        const name =
           i === 0
             ? "Luka Petrov"
             : i === 1
@@ -215,14 +216,37 @@ for (const theme of ["light", "dark"]) {
                   ? "Hidden Sniper"
                   : i === 4
                     ? "Defeated Guard"
-                    : `Combatant ${i + 1}`,
-        img: avatar,
-        current: i === 2,
-        hidden: i === 3,
-        defeated: i === 4,
-        tags: i === 4 ? [{ text: "defeated", tone: "bad" }] : [],
-        countValue: String(30 - i),
-        count: `Count ${30 - i}`
+                    : i === 7
+                      ? htmlName
+                      : `Combatant ${i + 1}`;
+        return {
+          id: `c${i}`,
+          name,
+          img: avatar,
+          hidden: i === 3,
+          isDefeated: i === 4,
+          initiative: 30 - i,
+          flags: { spycraft2: {} },
+          actor: { id: `a${i}`, name, type: "agent", statuses: new Set(), effects: [], system: {} }
+        };
+      });
+      const builtRows = combatRows({
+        started: true,
+        round: 1,
+        turn: 2,
+        combatant: sampleTurns[2],
+        turns: sampleTurns
+      });
+      combatCtx.combat.combatants = builtRows.map((row, i) => ({
+        ...row,
+        tags:
+          i === 6
+            ? [
+                { text: "flat-footed", tone: "warn" },
+                { text: "Shaken II", tone: "warn" },
+                { text: "readied", tone: "muted" }
+              ]
+            : row.tags
       }));
 
       const combatHtml = createEnvironment().render(
@@ -323,6 +347,11 @@ for (const theme of ["light", "dark"]) {
           const longRow = rows[1];
           const longBtn = longRow.querySelector(".gc-row-button");
           const longText = longRow.querySelector(".gc-row-name-text");
+          const multiTagRow = rows[6];
+          const multiTags = [...multiTagRow.querySelectorAll(".gc-row-tags .tag")];
+          const bodyRect = body.getBoundingClientRect();
+          const htmlRowBtn = rows[7].querySelector(".gc-row-button");
+          const currentBg = getComputedStyle(rows[2]).backgroundColor;
 
           const cardBtn = document.querySelector('[data-action="cardNextStep"]').getBoundingClientRect();
           const delayBtn = document.querySelector('[data-action="actingDelay"]').getBoundingClientRect();
@@ -336,6 +365,12 @@ for (const theme of ["light", "dark"]) {
             longNameTruncated: longText.scrollWidth > longText.clientWidth,
             longNameFullText: longText.textContent,
             longNameTooltip: longBtn.dataset.tooltip,
+            htmlTooltip: htmlRowBtn.dataset.tooltip,
+            multiTagCount: multiTags.length,
+            multiTagsClipped: multiTags.some(
+              t => t.scrollWidth > t.clientWidth + 1 || t.getBoundingClientRect().right > bodyRect.right + 1
+            ),
+            currentBg,
             actionRowSameLine: Math.abs(cardBtn.top - delayBtn.top) <= 2 && Math.abs(delayBtn.top - readyBtn.top) <= 2,
             actionBtnsClipped: actionBtns.some(b => b.scrollWidth > b.clientWidth + 1),
             actionBtnsMinHeight: Math.min(...actionBtns.map(b => Math.round(b.getBoundingClientRect().height)))
@@ -361,6 +396,17 @@ for (const theme of ["light", "dark"]) {
       expect(metrics.longNameTruncated).toBe(true);
       expect(metrics.longNameFullText).toBe(longName);
       expect(metrics.longNameTooltip).toContain(longName);
+
+      // HTML-special characters in a player-controlled combatant name are escaped in data-tooltip.
+      expect(metrics.htmlTooltip).toContain("&lt;img");
+      expect(metrics.htmlTooltip).not.toContain("<img");
+
+      // Multi-tag rows keep every state tag unclipped at both 480px and 300px.
+      expect(metrics.multiTagCount).toBe(3);
+      expect(metrics.multiTagsClipped).toBe(false);
+
+      // Active-turn row highlight follows light and dark theme tokens.
+      expect(metrics.currentBg).not.toBe("rgba(0, 0, 0, 0)");
 
       // Hidden and defeated states remain rendered and marked.
       await expect(page.locator('.gc-combat-rows li[data-hidden="true"] .fa-eye-slash')).toHaveCount(1);

@@ -102,11 +102,11 @@
       {{#each combat.combatants}}<li{{#if current}} class="gc-current-turn" aria-current="true"{{/if}}{{#if defeated}}
         data-defeated="true"{{/if}}{{#if hidden}} data-hidden="true"{{/if}}>
         <button type="button" class="gc-row-button" data-action="openCombatant" data-id="{{id}}"
-          data-tooltip="{{localize 'SPYCRAFT.Console.RowHint' name=name}}"><span
+          data-tooltip="{{#if rowTip}}{{rowTip}}{{else}}{{localize 'SPYCRAFT.Console.RowHint'}}{{/if}}"><span
           class="gc-row-name">{{#if img}}<img class="gc-row-img" src="{{img}}" alt="" width="20" height="20"
             loading="lazy" />{{/if}}{{#if hidden}}<i class="fa-solid fa-eye-slash" role="img"
             aria-label="{{localize 'SPYCRAFT.Console.HiddenCombatant'}}"
-            data-tooltip="{{localize 'SPYCRAFT.Console.HiddenCombatant'}}"></i>{{/if}}<span
+            data-tooltip="{{localize 'SPYCRAFT.Console.HiddenCombatant'}}"></i> {{/if}}<span
             class="gc-row-name-text">{{name}}</span></span>{{#if tags.length}} <span class="gc-row-tags">{{#each tags}}
           <span class="tag gc-tag-{{tone}}"{{#if tip}} data-tooltip="{{tip}}"{{/if}}>{{text}}</span>{{/each}}</span>{{/if}}<span
           class="sc2-visually-hidden"> {{count}}</span></button><span

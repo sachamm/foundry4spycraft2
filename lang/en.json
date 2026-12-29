@@ -437,7 +437,7 @@
    "StartingNumber": "Starting number",
    "StartingNumberValue": "{dice}",
    "MoreMissionTools": "More mission tools",
-   "RowHint": "{name}. Selects the token and centers the map on it. Double-click or Shift-click also opens the sheet",
+   "RowHint": "Selects the token and centres the map on it. Double-click or Shift-click also opens the sheet",
    "ThreatLevel": "Threat Level",
    "Session": "Session",
    "TurnActions": "Turn actions",

@@ -731,9 +731,12 @@ export function combatRows(combat) {
     if (pending) tags.push({ text: loc`${signed(pending)} at round end`, tone: "muted" });
     if (combatant.flags?.spycraft2?.mustPress) tags.push({ text: loc`must Press`, tone: "warn" });
     const notes = tags.map(tag => tag.text);
+    const name = labels.get(combatant.id) ?? combatant.name;
     return {
       id: combatant.id,
-      name: labels.get(combatant.id) ?? combatant.name,
+      name,
+      // Escape the player-editable name before embedding it in Foundry's HTML-rendered data-tooltip.
+      rowTip: loc`${esc(name)}. Selects the token and centers the map on it. Double-click or Shift-click also opens the sheet`,
       // A video token image cannot sit in an <img>: the actor's portrait stands in.
       img:
         [combatant.img, combatant.token?.texture?.src, combatant.actor?.img].find(
