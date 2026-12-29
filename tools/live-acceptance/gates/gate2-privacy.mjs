@@ -2300,8 +2300,10 @@ export async function runGate2PrivacyChecks({
                 );
               });
               const trackChanged =
-                afterTrack.accumulated > prior.accumulated &&
-                (afterTrack.failures > prior.failures || afterTrack.state !== prior.state || hasSaveCard);
+                hasSaveCard &&
+                (afterTrack.accumulated > prior.accumulated ||
+                  afterTrack.failures > prior.failures ||
+                  afterTrack.state !== prior.state);
               return { afterTrack, hasSaveCard, trackChanged };
             },
             { fx: fixtures, tId: hiddenTokId, prevIds: beforeApplyIds, prior: beforeTrack }
