@@ -37,6 +37,7 @@ function loadTemplatePath(path) {
   const task = Promise.resolve()
     .then(() => getTemplate(path))
     .then(template => {
+      if (typeof template !== "function") throw new TypeError(loc`Could not load the ${path} roll dialog template.`);
       compiledByPath.set(path, template);
       for (const [id, templatePath] of Object.entries(ROLL_DIALOG_TEMPLATES)) {
         if (templatePath === path) compiled.set(id, template);

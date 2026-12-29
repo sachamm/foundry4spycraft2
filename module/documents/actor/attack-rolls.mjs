@@ -30,6 +30,7 @@ import { millionDollarSkillPlan } from "../../rules/sniper.mjs";
 import { queueResources } from "../../services/transactions.mjs";
 import { specialistApplies } from "../../rules/weapon-specialist.mjs";
 import { weaponDamage, cleanAndPolishedApplies } from "../../rules/gear.mjs";
+import { loadRollDialogTemplate } from "../../rolls/dialog-templates.mjs";
 import { measuredShotFields } from "../../rolls/dialogs/attack.mjs";
 import { aimMarked, attackActionCost } from "../../rules/combat-actions.mjs";
 import { limitedAttackUse } from "../../rules/limited-tricks.mjs";
@@ -156,654 +157,706 @@ export async function reviewAttackTurn(actor, options = {}) {
   return { ...options, offTurnReview: context };
 }
 
+const inFlightQuickAttacks = new Set();
+
 export const ActorAttackRolls = Base =>
   class ActorAttackRolls extends Base {
     async rollAttack(item, options = {}, commit = (_cost, post) => post()) {
-      if (actorUnableToAct(this))
-        return refuse(loc`${characterName(this)} cannot attack while unable to act. Recover from the condition first.`);
-      if (/\bTRO\b/.test(item?.system?.qualities ?? "")) {
-        const training = this.weaponAttack(item, options);
-        if (training?.trainedOnly?.trainedOnly && training.trained === false) return refuse(trainedOnlyAttackReason());
+      const quickLockKey = options?.quickEntered && !options?.askContext ? String(this.uuid ?? this.id ?? "") : "";
+      if (quickLockKey) {
+        if (inFlightQuickAttacks.has(quickLockKey)) return null;
+        inFlightQuickAttacks.add(quickLockKey);
       }
-      const errorState = weaponErrorState(item?.system);
-      if (errorState) return refuse(loc`${item.name}: ${errorState.reason}`);
-      options = await reviewAttackTurn(this, options);
-      if (!options) return null;
-      // Not blocked: drawing a weapon is the table's call. The player is reminded that it is still stowed.
-      if (this.type === "agent" && item?.type === "weapon" && item.system?.equipped === false)
-        globalThis.ui?.notifications?.info?.(
-          loc`${item.name} is not equipped. The attack goes ahead; equip it on the Gear tab if it should be in hand.`
-        );
-      await actorWorkflow("validateCheapShotTarget", this, options.cheapShot, {
-        targetUuid:
-          options.characterTarget?.actorUuid ||
-          options.targetActorUuid ||
-          options.finalAttack?.opponentUuid ||
-          options.finalAttack?.targetUuid
-      });
-      if (options.freeFinalAttack && options.disarm)
-        throw new Refusal(loc`A final attack cannot combine with a Disarm action.`);
-      if (
-        options.freeFinalAttack &&
-        (!(options.twoWeaponFinalAttack || options.finalAttack) || typeof options.validateFinalAttack !== "function")
-      )
-        throw new Refusal(loc`Use the final-attack control to reserve this opportunity.`);
-      if (options.freeFinalAttack) {
-        const reservation = this._finalAttackReservation,
-          sourceValidator = options.validateFinalAttack;
-        validateFinalRoundReservation(this, reservation);
-        options = {
-          ...options,
-          finalAttackRound: { ...reservation.record, nauseated: reservation.nauseated },
-          validateFinalAttack: async () => {
-            validateFinalRoundReservation(this, reservation);
-            await sourceValidator();
-            validateFinalRoundReservation(this, reservation);
-          }
-        };
-      }
-      if (
-        options.quickEntered &&
-        !options.askContext &&
-        !options.quickTargetSettled &&
-        actorWorkflow("quickTargetChanged", this, item, options.quickEntered.targetActorUuid)
-      ) {
-        // The fast path is for one stable target: a new one is reviewed in the dialog first.
-        const { quickEntered: _entered, quickReused: _reused, ...rest } = options;
-        globalThis.ui?.notifications?.info?.(loc`${item.name}: a new target. Review the attack before it rolls.`);
-        options = { ...rest, askContext: true };
-      }
-      if (options.quickEntered && !options.askContext) {
-        // Shift-click: the remembered and measured choices are read as if entered in the dialog.
-        const { quickEntered, quickReused = 0, ...rest } = options;
-        const quickTarget = quickEntered.targetActorUuid
-          ? globalThis.fromUuidSync?.(quickEntered.targetActorUuid)
-          : null;
-        try {
-          const quickCQB = cqbRangePlan(this.system, item.system, rest).active;
-          options = {
-            ...rest,
-            // The light, fog and mount choices of the last dialog travel with the quick roll too.
-            ...measuredShotInput(this, item, quickCQB, quickEntered),
-            ...rollPipeline.read(
-              { dialog: "attack", actor: this, item, needsCQB: quickCQB, entered: { ...quickEntered } },
-              {}
-            ),
-            // What the quick roll took for granted is shown on its card, so a wrong guess is seen at once.
-            quickAssumed: actorWorkflow("quickAssumptions", quickEntered, {
-              targetName: quickTarget
-                ? isTargetGCHidden(quickTarget)
-                  ? loc`the target`
-                  : characterName(quickTarget)
-                : "",
-              reused: quickReused
-            })
-          };
-        } catch (error) {
-          // Something the roll needs could not be remembered or measured (for example the distance, with no
-          // single target on the map): the dialog opens so it can be entered, instead of the click doing nothing.
-          globalThis.ui?.notifications?.info(
-            loc`${item.name}: the quick roll needs more detail (${error.message}) Opening the attack dialog.`
+      try {
+        const targetsAtQuickStart = targetKey();
+        if (actorUnableToAct(this))
+          return refuse(
+            loc`${characterName(this)} cannot attack while unable to act. Recover from the condition first.`
           );
+        if (/\bTRO\b/.test(item?.system?.qualities ?? "")) {
+          const training = this.weaponAttack(item, options);
+          if (training?.trainedOnly?.trainedOnly && training.trained === false)
+            return refuse(trainedOnlyAttackReason());
+        }
+        const errorState = weaponErrorState(item?.system);
+        if (errorState) return refuse(loc`${item.name}: ${errorState.reason}`);
+        options = await reviewAttackTurn(this, options);
+        if (!options) return null;
+        // Not blocked: drawing a weapon is the table's call. The player is reminded that it is still stowed.
+        if (this.type === "agent" && item?.type === "weapon" && item.system?.equipped === false)
+          globalThis.ui?.notifications?.info?.(
+            loc`${item.name} is not equipped. The attack goes ahead; equip it on the Gear tab if it should be in hand.`
+          );
+        await actorWorkflow("validateCheapShotTarget", this, options.cheapShot, {
+          targetUuid:
+            options.characterTarget?.actorUuid ||
+            options.targetActorUuid ||
+            options.finalAttack?.opponentUuid ||
+            options.finalAttack?.targetUuid
+        });
+        if (options.freeFinalAttack && options.disarm)
+          throw new Refusal(loc`A final attack cannot combine with a Disarm action.`);
+        if (
+          options.freeFinalAttack &&
+          (!(options.twoWeaponFinalAttack || options.finalAttack) || typeof options.validateFinalAttack !== "function")
+        )
+          throw new Refusal(loc`Use the final-attack control to reserve this opportunity.`);
+        if (options.freeFinalAttack) {
+          const reservation = this._finalAttackReservation,
+            sourceValidator = options.validateFinalAttack;
+          validateFinalRoundReservation(this, reservation);
+          options = {
+            ...options,
+            finalAttackRound: { ...reservation.record, nauseated: reservation.nauseated },
+            validateFinalAttack: async () => {
+              validateFinalRoundReservation(this, reservation);
+              await sourceValidator();
+              validateFinalRoundReservation(this, reservation);
+            }
+          };
+        }
+        if (
+          options.quickEntered &&
+          !options.askContext &&
+          !options.quickTargetSettled &&
+          actorWorkflow("quickTargetChanged", this, item, options.quickEntered.targetActorUuid)
+        ) {
+          // The fast path is for one stable target: a new one is reviewed in the dialog first.
+          const { quickEntered: _entered, quickReused: _reused, ...rest } = options;
+          globalThis.ui?.notifications?.info?.(loc`${item.name}: a new target. Review the attack before it rolls.`);
           options = { ...rest, askContext: true };
         }
-      }
-      const storedAim = this.getFlag?.("spycraft2", "aim");
-      const aimCombat = this.participatingCombat ?? game.combat;
-      const mapTargets = [...(game.user?.targets ?? [])];
-      const aimTarget =
-        options.targetActorUuid ?? (mapTargets.length === 1 ? mapTargets[0].actor?.uuid : storedAim?.targetUuid);
-      const automaticAim =
-        options.aimed === undefined &&
-        cqbRangedWeapon(item.system) &&
-        !!aimTarget &&
-        aimTarget !== this.uuid &&
-        aimMarked(storedAim, aimCombat, aimTarget);
-      if (automaticAim) options = { ...options, targetActorUuid: aimTarget, aimed: true };
-      const initialCQB = cqbRangePlan(this.system, item.system, options);
-      if (
-        options.askContext ||
-        (gameHunterAttack(this.system).earned && typeof options.targetAnimal !== "boolean") ||
-        (initialCQB.active &&
-          (!initialCQB.known ||
-            (initialCQB.mastery && initialCQB.within && typeof options.targetOpponentConfirmed !== "boolean")))
-      ) {
-        const needsCQB = cqbRangePlan(this.system, item.system, options).active;
-        // A GC's melee attack on a target beyond Reach is settled here, in the same dialog, not by a second one after.
-        const beyond = beyondReachAtOpen(this, item, options),
-          reachChecked =
-            !!game.user?.isGM &&
-            !options.freeFinalAttack &&
-            options.reachConfirmed !== true &&
-            !!item.system?.isMelee &&
-            !cqbRangedWeapon(item.system),
-          targetsAtOpen = targetKey();
-        const input = await actorPrompt("attack-rolls.rollAttack", this, {
-          item,
-          needsCQB,
-          options,
-          reachChecked,
-          beyond
-        });
-        if (!input) return null;
-        if (input.beyondReach === true) options = { ...options, reachConfirmed: true };
-        else if (beyond && !input.targetActorUuid) return null;
-        // The dialog's own target choice stands; a target changed on the map while it was open is said, not used.
-        if (targetKey() !== targetsAtOpen)
-          ui.notifications?.info?.(
-            loc`Your map target changed while the attack dialog was open; the attack uses the target chosen in the dialog.`
-          );
-        actorWorkflow("rememberChoices", actorWorkflow("choiceKey", "attack", this, item.id), input);
-        // What was entered, as roll options: each group of fields is read by the rule that owns it.
-        options = {
-          ...options,
-          ...measuredShotInput(this, item, needsCQB, input),
-          ...rollPipeline.read({ dialog: "attack", actor: this, item, needsCQB, entered: input }, {})
-        };
-      }
-      // Cover Fire and Suppressive Fire, chosen in the attack dialog, take the action without an attack check.
-      if (options.fireAction === "coverFire" || options.fireAction === "suppressiveFire") {
-        // Both take a full action: refused before any shots are spent when less is left of the player's own turn.
-        // Autofire Basics makes Cover Fire a half action once a round (p.180): the use is spent with the shots.
-        const halfUse = halfActionFireUse(this, options.fireAction);
-        // With a full action left the player chooses: spend the once-a-round use for a half action, or not.
-        // Closing the question (Esc) cancels the Cover Fire, rather than choosing the full action.
-        let useHalf = !!halfUse && options.turnHalfActionsLeft === 1;
-        if (halfUse && !useHalf && Number.isFinite(options.turnHalfActionsLeft) && options.turnHalfActionsLeft >= 2) {
-          const choice = await actorPrompt("attack-rolls.rollAttack2", this);
-          if (choice !== "half" && choice !== "full") return null;
-          useHalf = choice === "half";
-        }
-        if (useHalf) {
-          const left = actorWorkflow("weaponShotsLeft", item),
-            fire = { ...options, halfAction: true, ...(left !== null ? { shotsRemaining: left } : {}) };
-          return commit("half", () =>
-            this.useLimitedAbility(
-              halfUse,
-              async () => {
-                const result = await actorWorkflow("coverFire", this, item, fire);
-                return result ? { ...result, halfAction: true } : null;
-              },
-              { workflow: "featFreeAction" }
-            )
-          );
-        }
-        if (Number.isFinite(options.turnHalfActionsLeft) && options.turnHalfActionsLeft < 2) {
-          return refuseStep(
-            loc`${options.fireAction === "coverFire" ? loc`Cover Fire` : loc`Suppressive Fire`} takes a full action, and less is left this turn. End your turn, or ask the GC.`
-          );
-        }
-        const left = actorWorkflow("weaponShotsLeft", item),
-          fire = { ...options, ...(left !== null ? { shotsRemaining: left } : {}) };
-        return commit("full", () =>
-          options.fireAction === "coverFire"
-            ? actorWorkflow("coverFire", this, item, fire)
-            : actorWorkflow("suppressiveFire", this, item, fire)
-        );
-      }
-      if (
-        options.disarm?.role !== "defender" &&
-        reachIncreaseFeet(item.system.qualities ?? "") &&
-        typeof options.reachAdjacent !== "boolean"
-      ) {
-        const input = await actorPrompt("attack-rolls.rollAttack3", this, { item, options });
-        if (!input) return null;
-        options = { ...options, ...actorWorkflow("reachContextInput", input) };
-        if (typeof options.reachAdjacent !== "boolean")
-          throw new Refusal(loc`Choose whether the Reach target is adjacent before this attack.`);
-      }
-      if (options.fireAction === "strafe") {
-        options = await actorWorkflow("prepareStrafe", this, item, options);
-        if (!options) return null;
-      }
-      const completedTarget = await actorWorkflow("completeCharacterTarget", this, item.system, options, {
-        prompt: !options.freeFinalAttack
-      });
-      if (!completedTarget) return null;
-      options = completedTarget;
-      const declaredTargetUuid = options.characterTarget?.actorUuid || options.targetActorUuid || null;
-      const validateDeclaredTarget = () => {
-        if (
-          (options.characterTarget?.actorUuid || options.targetActorUuid || null) !== declaredTargetUuid ||
-          (declaredTargetUuid &&
-            !actorWorkflow("attackCharacterTargetChoices").some(a => a.uuid === declaredTargetUuid) &&
-            // An ordinary attack may also name a token the attacker can see without being able to open its sheet.
-            (options.characterTarget ||
-              !actorWorkflow("observedAttackTargetChoices", this).some(a => a.uuid === declaredTargetUuid)))
-        )
-          throw new Refusal(loc`The explicitly selected attack target changed or is no longer an observed character.`);
-      };
-      validateDeclaredTarget();
-      const calledArmor = options.calledShot ? calledShotArmorForTarget(declaredTargetUuid ?? "") : null;
-      if (options.calledShot) options = { ...options, calledShotTargetArmor: calledArmor };
-      let feintBonusProof = null,
-        sideStanceProof = null;
-      const feintContext = () => ({ ...options, feintBonusProof, sideStanceProof });
-      const w = item.system;
-      // Shots are counted: a fire action is limited by what the weapon holds, and the attack spends its shots.
-      const ammunition = actorWorkflow("weaponAmmunition", item);
-      if (ammunition) options = { ...options, shotsRemaining: ammunition.loaded };
-      else if (actorWorkflow("weaponHasUnlimitedAmmunition", item)) options = { ...options, shotsRemaining: null };
-      const atk = this.weaponAttack(item, feintContext());
-      feintBonusProof = atk.feintBonus.attackBonus
-        ? { ...atk.feintBonus, attemptId: foundry.utils.randomID() }
-        : atk.feintBonus;
-      sideStanceProof = atk.sideStance.dice
-        ? { ...atk.sideStance, attemptId: foundry.utils.randomID() }
-        : atk.sideStance;
-      if (atk.blocked) return refuse(atk.reason);
-      let limitedTrickUse = null;
-      if (["vitalize", "hurricaneKick"].includes(atk.unarmedTrick?.key)) {
-        if (atk.unarmedTrick.key === "vitalize" && options.vitalizeTeammateConfirmed !== true) {
-          const confirmation = await actorPrompt("attack-rolls.rollAttack4", this);
-          if (!confirmation?.confirmed) return null;
-          options = { ...options, vitalizeTeammateConfirmed: true };
-        }
-        limitedTrickUse = limitedAttackUse(this.system, this.usagePeriods, {
-          ...options,
-          unarmedTrick: atk.unarmedTrick.key
-        });
-        if (limitedTrickUse.kind === "vitalize" && limitedTrickUse.targetActorUuid === this.uuid)
-          throw new Refusal(loc`Vitalize targets a teammate rather than yourself.`);
-        if (limitedTrickUse.kind === "hurricaneKick") {
-          if (!this.participatingCombat?.started)
-            throw new Refusal(loc`Start this character's combat before declaring Hurricane Kick.`);
-          if (
-            limitedTrickUse.first &&
-            !game.user?.isGM &&
-            Number.isFinite(options.turnHalfActionsLeft) &&
-            options.turnHalfActionsLeft < 2
-          )
-            return refuse(loc`The first Hurricane Kick attack requires the full action for all five Kicks.`);
-        }
-      }
-      const attackUseRequests = [
-        ...(limitedTrickUse?.uses ?? []),
-        ...(options.cunningPlan ? [{ id: "cunningPlan", workflow: "cunningPlan" }] : []),
-        ...(options.millionDollarSkill && options.allOrNothing
-          ? [{ id: "allOrNothing", workflow: "allOrNothing" }]
-          : [])
-      ];
-      // A melee attack only reaches an opponent within Reach (p.327). The map says when the target is further away:
-      // a player is stopped, and the GC may go ahead after confirming.
-      if (!atk.ranged && w.isMelee && !options.freeFinalAttack) {
-        let extraReach = 0;
-        try {
-          extraReach = reachIncreaseFeet(w.qualities ?? "");
-        } catch {
-          /* a Reach quality that needs review adds nothing here */
-        }
-        // The target chosen in the dialog is the one measured; the map's target stands in without one.
-        const reach = actorWorkflow(
-          "meleeReach",
-          this,
-          5 + extraReach + (options.duelingReach === true ? 5 : 0),
-          options.characterTarget?.actorUuid || options.targetActorUuid || ""
-        );
-        if (reach && !reach.within) {
-          const text = loc`${reach.targetName} is ${reach.distanceFeet} ft. away, beyond the ${reach.reachFeet} ft. Reach of ${item.name} (p.327).`;
-          if (!game.user?.isGM) return refuse(loc`${text} Move closer first, or ask the GC.`);
-          // A mob attack asks the GC once for the whole group, in its own dialog.
-          const go = options.reachConfirmed === true || (await actorPrompt("attack-rolls.rollAttack5", this, { text }));
-          if (!go) return null;
-        }
-      }
-      const shotsFired = ammunition ? (atk.fireAction?.shots ?? 1) : 0;
-      if (shotsFired > (ammunition?.loaded ?? 0))
-        return refuse(
-          loc`${item.name} holds ${ammunition.loaded} ${countNoun(ammunition.loaded, loc`shot`, loc`shots`)} and this attack takes ${shotsFired}. Reload first.`
-        );
-      if (
-        options.attackAction === "standard" &&
-        atk.firearm &&
-        atk.fireMode !== "single" &&
-        atk.fireAction?.action !== "burst"
-      )
-        return refuse(loc`A Standard Attack requires Single-Shot mode, or a declared Burst.`);
-      const meleeSnapshot = atk.meleeFire?.applies ? JSON.stringify(atk.meleeFire) : null;
-      const trainedOnly = atk.trainedOnly ? { ...atk.trainedOnly, weaponId: item.id ?? item._id ?? null } : null;
-      const quirky = atk.quirky ? { ...atk.quirky, weaponId: item.id ?? item._id ?? null } : null;
-      const superiorAccuracy = atk.superiorAccuracy
-        ? { ...atk.superiorAccuracy, weaponId: item.id ?? item._id ?? null }
-        : null;
-      const accurized = atk.accurized ? { ...atk.accurized, weaponId: item.id ?? item._id ?? null } : null;
-      const finesseSnapshot = JSON.stringify({
-        reach: atk.reach,
-        whirling: atk.flanking?.whirling ?? null,
-        meleeArmorPiercing: atk.meleeArmorPiercing.evidence,
-        meleeTrick: meleeTrickSourceFacts(atk.meleeTrick),
-        bullseye: atk.bullseye,
-        meleeTradeoff: atk.meleeTradeoff,
-        sideStance: atk.sideStance,
-        feintBonus: atk.feintBonus,
-        missTrickSources: missTrickSourceFacts(atk.missTrickSources),
-        cheapShot: atk.cheapShot,
-        quirky,
-        superiorAccuracy,
-        trainedOnly,
-        accurized,
-        increase: atk.finesseThreatIncrease ?? 0,
-        cleaveThreat: atk.cleave?.threatIncrease ?? 0,
-        ranged: atk.ranged,
-        basic: atk.finesseBasic,
-        massive: atk.massive
-      });
-      const validateAttackContext = async () => {
-        validateDeclaredTarget();
-        if (
-          automaticAim &&
-          options.aimed &&
-          !aimMarked(
-            this.getFlag?.("spycraft2", "aim"),
-            this.participatingCombat ?? game.combat,
-            options.targetActorUuid
-          )
-        )
-          throw new Refusal(loc`Aim changed during this attack. Check the target and roll again.`);
-        if (
-          options.calledShot &&
-          JSON.stringify(calledShotArmorForTarget(declaredTargetUuid ?? "")) !== JSON.stringify(calledArmor)
-        )
-          throw new Refusal(
-            loc`The target’s worn armor changed during this attack. Review the Called Shot and roll again.`
-          );
-        await actorWorkflow("validateCharacterTarget", options.characterTarget);
-        await options.validateAttackContext?.();
-        await actorWorkflow("validateCharacterTarget", options.characterTarget);
-        const current = item.id && this.items?.get ? this.items.get(item.id) : item;
-        if (!current) throw new Refusal(loc`The attack weapon no longer exists.`);
-        const preview = this.weaponAttack(current, feintContext());
-        if (JSON.stringify(preview.campaignAttackPolicy) !== JSON.stringify(atk.campaignAttackPolicy))
-          throw new Refusal(
-            loc`The campaign attack modifiers changed during this attack. Review the active qualities and roll again.`
-          );
-        if (meleeSnapshot && JSON.stringify(preview.meleeFire) !== meleeSnapshot)
-          throw new Refusal(loc`The ranged melee-fire circumstances or CQB waiver source changed during the attack.`);
-        if (
-          JSON.stringify({
-            reach: preview.reach,
-            whirling: preview.flanking?.whirling ?? null,
-            meleeArmorPiercing: preview.meleeArmorPiercing.evidence,
-            meleeTrick: meleeTrickSourceFacts(preview.meleeTrick),
-            bullseye: preview.bullseye,
-            meleeTradeoff: preview.meleeTradeoff,
-            sideStance: preview.sideStance,
-            feintBonus: preview.feintBonus,
-            missTrickSources: missTrickSourceFacts(preview.missTrickSources),
-            cheapShot: preview.cheapShot,
-            quirky: preview.quirky ? { ...preview.quirky, weaponId: current.id ?? current._id ?? null } : null,
-            superiorAccuracy: preview.superiorAccuracy
-              ? { ...preview.superiorAccuracy, weaponId: current.id ?? current._id ?? null }
-              : null,
-            trainedOnly: preview.trainedOnly
-              ? { ...preview.trainedOnly, weaponId: current.id ?? current._id ?? null }
-              : null,
-            accurized: preview.accurized ? { ...preview.accurized, weaponId: current.id ?? current._id ?? null } : null,
-            increase: preview.finesseThreatIncrease ?? 0,
-            cleaveThreat: preview.cleave?.threatIncrease ?? 0,
-            ranged: preview.ranged,
-            basic: preview.finesseBasic,
-            massive: preview.massive
-          }) !== finesseSnapshot
-        )
-          throw new Refusal(
-            loc`The attack weapon, proficiency or Finesse threat source changed during the attack (including conditional weapon qualities and Cleave threat).`
-          );
-      };
-      const cqbSnapshot = atk.cqbRange?.active ? JSON.stringify(atk.cqbRange) : null;
-      const validateCQBRange = cqbSnapshot
-        ? () => {
-            const current = item.id && this.items?.get ? this.items.get(item.id) : item;
-            if (!current || JSON.stringify(this.weaponAttack(current, feintContext()).cqbRange) !== cqbSnapshot)
-              throw new Refusal(loc`CQB source, weapon or range changed during this attack.`);
+        if (options.quickEntered && !options.askContext) {
+          const templateIds = Number(item?.system?.range) > 0 ? ["attack", "rangedAttack"] : ["attack"];
+          try {
+            await Promise.all(templateIds.map(id => loadRollDialogTemplate(id)));
+          } catch (error) {
+            return refuse(
+              loc`${item.name}: could not load the attack roll dialog (${error?.message || loc`template unavailable`}). Try again.`
+            );
           }
-        : null;
-      const millionDollar = !!options.millionDollarSkill;
-      if (millionDollar) {
-        const plan = millionDollarSkillPlan(this.system, w, options);
-        if (plan.blocked) return refuse(plan.reason);
-        if (options.oneInAMillion) return refuse(loc`Choose one attack roll-choice/declaration ability.`);
-        if (!options.millionDollarSkillCommitted)
-          return commit(attackActionCost({ flags: { spycraft2: { attackContext: atk, limitedTrickUse } } }), () =>
-            this.useLimitedAbility(
-              "millionDollarSkill",
-              () => {
-                const current = item.id && this.items?.get ? this.items.get(item.id) : item;
-                if (!current) throw new Refusal(loc`The chosen weapon was removed.`);
-                const eligible = millionDollarSkillPlan(this.system, current.system, options),
-                  preview = this.weaponAttack(current, feintContext());
-                if (
-                  eligible.blocked ||
-                  preview.blocked ||
-                  (options.attackAction === "standard" && preview.firearm && preview.fireMode !== "single")
-                )
-                  throw new Error(eligible.reason || preview.reason || loc`The current attack no longer qualifies.`);
-                return this.rollAttack(current, { ...options, millionDollarSkillCommitted: true });
-              },
-              {
-                workflow: "millionDollarSkill",
-                additionalUses: attackUseRequests
-              }
-            )
+          if (actorUnableToAct(this))
+            return refuse(
+              loc`${characterName(this)} cannot attack while unable to act. Recover from the condition first.`
+            );
+          const postLoadError = weaponErrorState(item?.system);
+          if (postLoadError) return refuse(loc`${item.name}: ${postLoadError.reason}`);
+          options = await reviewAttackTurn(this, options);
+          if (!options) return null;
+          if (!options.quickTargetSettled && targetKey() !== targetsAtQuickStart) {
+            const { quickEntered: _entered, quickReused: _reused, ...rest } = options;
+            globalThis.ui?.notifications?.info?.(
+              loc`${item.name}: your map target changed before the quick attack rolled. Review the attack before it rolls.`
+            );
+            options = { ...rest, askContext: true };
+          } else if (
+            !options.quickTargetSettled &&
+            actorWorkflow("quickTargetChanged", this, item, options.quickEntered.targetActorUuid)
+          ) {
+            const { quickEntered: _entered, quickReused: _reused, ...rest } = options;
+            globalThis.ui?.notifications?.info?.(loc`${item.name}: a new target. Review the attack before it rolls.`);
+            options = { ...rest, askContext: true };
+          }
+        }
+        if (options.quickEntered && !options.askContext) {
+          // Shift-click: the remembered and measured choices are read as if entered in the dialog.
+          const { quickEntered, quickReused = 0, ...rest } = options;
+          const quickTarget = quickEntered.targetActorUuid
+            ? globalThis.fromUuidSync?.(quickEntered.targetActorUuid)
+            : null;
+          try {
+            const quickCQB = cqbRangePlan(this.system, item.system, rest).active;
+            options = {
+              ...rest,
+              // The light, fog and mount choices of the last dialog travel with the quick roll too.
+              ...measuredShotInput(this, item, quickCQB, quickEntered),
+              ...rollPipeline.read(
+                { dialog: "attack", actor: this, item, needsCQB: quickCQB, entered: { ...quickEntered } },
+                {}
+              ),
+              // What the quick roll took for granted is shown on its card, so a wrong guess is seen at once.
+              quickAssumed: actorWorkflow("quickAssumptions", quickEntered, {
+                targetName: quickTarget
+                  ? isTargetGCHidden(quickTarget)
+                    ? loc`the target`
+                    : characterName(quickTarget)
+                  : "",
+                reused: quickReused
+              })
+            };
+          } catch (error) {
+            // Something the roll needs could not be remembered or measured (for example the distance, with no
+            // single target on the map): the dialog opens so it can be entered, instead of the click doing nothing.
+            globalThis.ui?.notifications?.info(
+              loc`${item.name}: the quick roll needs more detail (${error.message}) Opening the attack dialog.`
+            );
+            options = { ...rest, askContext: true };
+          }
+        }
+        const storedAim = this.getFlag?.("spycraft2", "aim");
+        const aimCombat = this.participatingCombat ?? game.combat;
+        const mapTargets = [...(game.user?.targets ?? [])];
+        const aimTarget =
+          options.targetActorUuid ?? (mapTargets.length === 1 ? mapTargets[0].actor?.uuid : storedAim?.targetUuid);
+        const automaticAim =
+          options.aimed === undefined &&
+          cqbRangedWeapon(item.system) &&
+          !!aimTarget &&
+          aimTarget !== this.uuid &&
+          aimMarked(storedAim, aimCombat, aimTarget);
+        if (automaticAim) options = { ...options, targetActorUuid: aimTarget, aimed: true };
+        const initialCQB = cqbRangePlan(this.system, item.system, options);
+        if (
+          options.askContext ||
+          (gameHunterAttack(this.system).earned && typeof options.targetAnimal !== "boolean") ||
+          (initialCQB.active &&
+            (!initialCQB.known ||
+              (initialCQB.mastery && initialCQB.within && typeof options.targetOpponentConfirmed !== "boolean")))
+        ) {
+          const needsCQB = cqbRangePlan(this.system, item.system, options).active;
+          // A GC's melee attack on a target beyond Reach is settled here, in the same dialog, not by a second one after.
+          const beyond = beyondReachAtOpen(this, item, options),
+            reachChecked =
+              !!game.user?.isGM &&
+              !options.freeFinalAttack &&
+              options.reachConfirmed !== true &&
+              !!item.system?.isMelee &&
+              !cqbRangedWeapon(item.system),
+            targetsAtOpen = targetKey();
+          const input = await actorPrompt("attack-rolls.rollAttack", this, {
+            item,
+            needsCQB,
+            options,
+            reachChecked,
+            beyond
+          });
+          if (!input) return null;
+          if (input.beyondReach === true) options = { ...options, reachConfirmed: true };
+          else if (beyond && !input.targetActorUuid) return null;
+          // The dialog's own target choice stands; a target changed on the map while it was open is said, not used.
+          if (targetKey() !== targetsAtOpen)
+            ui.notifications?.info?.(
+              loc`Your map target changed while the attack dialog was open; the attack uses the target chosen in the dialog.`
+            );
+          actorWorkflow("rememberChoices", actorWorkflow("choiceKey", "attack", this, item.id), input);
+          // What was entered, as roll options: each group of fields is read by the rule that owns it.
+          options = {
+            ...options,
+            ...measuredShotInput(this, item, needsCQB, input),
+            ...rollPipeline.read({ dialog: "attack", actor: this, item, needsCQB, entered: input }, {})
+          };
+        }
+        // Cover Fire and Suppressive Fire, chosen in the attack dialog, take the action without an attack check.
+        if (options.fireAction === "coverFire" || options.fireAction === "suppressiveFire") {
+          // Both take a full action: refused before any shots are spent when less is left of the player's own turn.
+          // Autofire Basics makes Cover Fire a half action once a round (p.180): the use is spent with the shots.
+          const halfUse = halfActionFireUse(this, options.fireAction);
+          // With a full action left the player chooses: spend the once-a-round use for a half action, or not.
+          // Closing the question (Esc) cancels the Cover Fire, rather than choosing the full action.
+          let useHalf = !!halfUse && options.turnHalfActionsLeft === 1;
+          if (halfUse && !useHalf && Number.isFinite(options.turnHalfActionsLeft) && options.turnHalfActionsLeft >= 2) {
+            const choice = await actorPrompt("attack-rolls.rollAttack2", this);
+            if (choice !== "half" && choice !== "full") return null;
+            useHalf = choice === "half";
+          }
+          if (useHalf) {
+            const left = actorWorkflow("weaponShotsLeft", item),
+              fire = { ...options, halfAction: true, ...(left !== null ? { shotsRemaining: left } : {}) };
+            return commit("half", () =>
+              this.useLimitedAbility(
+                halfUse,
+                async () => {
+                  const result = await actorWorkflow("coverFire", this, item, fire);
+                  return result ? { ...result, halfAction: true } : null;
+                },
+                { workflow: "featFreeAction" }
+              )
+            );
+          }
+          if (Number.isFinite(options.turnHalfActionsLeft) && options.turnHalfActionsLeft < 2) {
+            return refuseStep(
+              loc`${options.fireAction === "coverFire" ? loc`Cover Fire` : loc`Suppressive Fire`} takes a full action, and less is left this turn. End your turn, or ask the GC.`
+            );
+          }
+          const left = actorWorkflow("weaponShotsLeft", item),
+            fire = { ...options, ...(left !== null ? { shotsRemaining: left } : {}) };
+          return commit("full", () =>
+            options.fireAction === "coverFire"
+              ? actorWorkflow("coverFire", this, item, fire)
+              : actorWorkflow("suppressiveFire", this, item, fire)
           );
-      }
-      const cunning = millionDollar && options.cunningPlan ? cunningPlanEffect(this.system, atk.error) : null;
+        }
+        if (
+          options.disarm?.role !== "defender" &&
+          reachIncreaseFeet(item.system.qualities ?? "") &&
+          typeof options.reachAdjacent !== "boolean"
+        ) {
+          const input = await actorPrompt("attack-rolls.rollAttack3", this, { item, options });
+          if (!input) return null;
+          options = { ...options, ...actorWorkflow("reachContextInput", input) };
+          if (typeof options.reachAdjacent !== "boolean")
+            throw new Refusal(loc`Choose whether the Reach target is adjacent before this attack.`);
+        }
+        if (options.fireAction === "strafe") {
+          options = await actorWorkflow("prepareStrafe", this, item, options);
+          if (!options) return null;
+        }
+        const completedTarget = await actorWorkflow("completeCharacterTarget", this, item.system, options, {
+          prompt: !options.freeFinalAttack
+        });
+        if (!completedTarget) return null;
+        options = completedTarget;
+        const declaredTargetUuid = options.characterTarget?.actorUuid || options.targetActorUuid || null;
+        const validateDeclaredTarget = () => {
+          if (
+            (options.characterTarget?.actorUuid || options.targetActorUuid || null) !== declaredTargetUuid ||
+            (declaredTargetUuid &&
+              !actorWorkflow("attackCharacterTargetChoices").some(a => a.uuid === declaredTargetUuid) &&
+              // An ordinary attack may also name a token the attacker can see without being able to open its sheet.
+              (options.characterTarget ||
+                !actorWorkflow("observedAttackTargetChoices", this).some(a => a.uuid === declaredTargetUuid)))
+          )
+            throw new Refusal(
+              loc`The explicitly selected attack target changed or is no longer an observed character.`
+            );
+        };
+        validateDeclaredTarget();
+        const calledArmor = options.calledShot ? calledShotArmorForTarget(declaredTargetUuid ?? "") : null;
+        if (options.calledShot) options = { ...options, calledShotTargetArmor: calledArmor };
+        let feintBonusProof = null,
+          sideStanceProof = null;
+        const feintContext = () => ({ ...options, feintBonusProof, sideStanceProof });
+        const w = item.system;
+        // Shots are counted: a fire action is limited by what the weapon holds, and the attack spends its shots.
+        const ammunition = actorWorkflow("weaponAmmunition", item);
+        if (ammunition) options = { ...options, shotsRemaining: ammunition.loaded };
+        else if (actorWorkflow("weaponHasUnlimitedAmmunition", item)) options = { ...options, shotsRemaining: null };
+        const atk = this.weaponAttack(item, feintContext());
+        feintBonusProof = atk.feintBonus.attackBonus
+          ? { ...atk.feintBonus, attemptId: foundry.utils.randomID() }
+          : atk.feintBonus;
+        sideStanceProof = atk.sideStance.dice
+          ? { ...atk.sideStance, attemptId: foundry.utils.randomID() }
+          : atk.sideStance;
+        if (atk.blocked) return refuse(atk.reason);
+        let limitedTrickUse = null;
+        if (["vitalize", "hurricaneKick"].includes(atk.unarmedTrick?.key)) {
+          if (atk.unarmedTrick.key === "vitalize" && options.vitalizeTeammateConfirmed !== true) {
+            const confirmation = await actorPrompt("attack-rolls.rollAttack4", this);
+            if (!confirmation?.confirmed) return null;
+            options = { ...options, vitalizeTeammateConfirmed: true };
+          }
+          limitedTrickUse = limitedAttackUse(this.system, this.usagePeriods, {
+            ...options,
+            unarmedTrick: atk.unarmedTrick.key
+          });
+          if (limitedTrickUse.kind === "vitalize" && limitedTrickUse.targetActorUuid === this.uuid)
+            throw new Refusal(loc`Vitalize targets a teammate rather than yourself.`);
+          if (limitedTrickUse.kind === "hurricaneKick") {
+            if (!this.participatingCombat?.started)
+              throw new Refusal(loc`Start this character's combat before declaring Hurricane Kick.`);
+            if (
+              limitedTrickUse.first &&
+              !game.user?.isGM &&
+              Number.isFinite(options.turnHalfActionsLeft) &&
+              options.turnHalfActionsLeft < 2
+            )
+              return refuse(loc`The first Hurricane Kick attack requires the full action for all five Kicks.`);
+          }
+        }
+        const attackUseRequests = [
+          ...(limitedTrickUse?.uses ?? []),
+          ...(options.cunningPlan ? [{ id: "cunningPlan", workflow: "cunningPlan" }] : []),
+          ...(options.millionDollarSkill && options.allOrNothing
+            ? [{ id: "allOrNothing", workflow: "allOrNothing" }]
+            : [])
+        ];
+        // A melee attack only reaches an opponent within Reach (p.327). The map says when the target is further away:
+        // a player is stopped, and the GC may go ahead after confirming.
+        if (!atk.ranged && w.isMelee && !options.freeFinalAttack) {
+          let extraReach = 0;
+          try {
+            extraReach = reachIncreaseFeet(w.qualities ?? "");
+          } catch {
+            /* a Reach quality that needs review adds nothing here */
+          }
+          // The target chosen in the dialog is the one measured; the map's target stands in without one.
+          const reach = actorWorkflow(
+            "meleeReach",
+            this,
+            5 + extraReach + (options.duelingReach === true ? 5 : 0),
+            options.characterTarget?.actorUuid || options.targetActorUuid || ""
+          );
+          if (reach && !reach.within) {
+            const text = loc`${reach.targetName} is ${reach.distanceFeet} ft. away, beyond the ${reach.reachFeet} ft. Reach of ${item.name} (p.327).`;
+            if (!game.user?.isGM) return refuse(loc`${text} Move closer first, or ask the GC.`);
+            // A mob attack asks the GC once for the whole group, in its own dialog.
+            const go =
+              options.reachConfirmed === true || (await actorPrompt("attack-rolls.rollAttack5", this, { text }));
+            if (!go) return null;
+          }
+        }
+        const shotsFired = ammunition ? (atk.fireAction?.shots ?? 1) : 0;
+        if (shotsFired > (ammunition?.loaded ?? 0))
+          return refuse(
+            loc`${item.name} holds ${ammunition.loaded} ${countNoun(ammunition.loaded, loc`shot`, loc`shots`)} and this attack takes ${shotsFired}. Reload first.`
+          );
+        if (
+          options.attackAction === "standard" &&
+          atk.firearm &&
+          atk.fireMode !== "single" &&
+          atk.fireAction?.action !== "burst"
+        )
+          return refuse(loc`A Standard Attack requires Single-Shot mode, or a declared Burst.`);
+        const meleeSnapshot = atk.meleeFire?.applies ? JSON.stringify(atk.meleeFire) : null;
+        const trainedOnly = atk.trainedOnly ? { ...atk.trainedOnly, weaponId: item.id ?? item._id ?? null } : null;
+        const quirky = atk.quirky ? { ...atk.quirky, weaponId: item.id ?? item._id ?? null } : null;
+        const superiorAccuracy = atk.superiorAccuracy
+          ? { ...atk.superiorAccuracy, weaponId: item.id ?? item._id ?? null }
+          : null;
+        const accurized = atk.accurized ? { ...atk.accurized, weaponId: item.id ?? item._id ?? null } : null;
+        const finesseSnapshot = JSON.stringify({
+          reach: atk.reach,
+          whirling: atk.flanking?.whirling ?? null,
+          meleeArmorPiercing: atk.meleeArmorPiercing.evidence,
+          meleeTrick: meleeTrickSourceFacts(atk.meleeTrick),
+          bullseye: atk.bullseye,
+          meleeTradeoff: atk.meleeTradeoff,
+          sideStance: atk.sideStance,
+          feintBonus: atk.feintBonus,
+          missTrickSources: missTrickSourceFacts(atk.missTrickSources),
+          cheapShot: atk.cheapShot,
+          quirky,
+          superiorAccuracy,
+          trainedOnly,
+          accurized,
+          increase: atk.finesseThreatIncrease ?? 0,
+          cleaveThreat: atk.cleave?.threatIncrease ?? 0,
+          ranged: atk.ranged,
+          basic: atk.finesseBasic,
+          massive: atk.massive
+        });
+        const validateAttackContext = async () => {
+          validateDeclaredTarget();
+          if (
+            automaticAim &&
+            options.aimed &&
+            !aimMarked(
+              this.getFlag?.("spycraft2", "aim"),
+              this.participatingCombat ?? game.combat,
+              options.targetActorUuid
+            )
+          )
+            throw new Refusal(loc`Aim changed during this attack. Check the target and roll again.`);
+          if (
+            options.calledShot &&
+            JSON.stringify(calledShotArmorForTarget(declaredTargetUuid ?? "")) !== JSON.stringify(calledArmor)
+          )
+            throw new Refusal(
+              loc`The target’s worn armor changed during this attack. Review the Called Shot and roll again.`
+            );
+          await actorWorkflow("validateCharacterTarget", options.characterTarget);
+          await options.validateAttackContext?.();
+          await actorWorkflow("validateCharacterTarget", options.characterTarget);
+          const current = item.id && this.items?.get ? this.items.get(item.id) : item;
+          if (!current) throw new Refusal(loc`The attack weapon no longer exists.`);
+          const preview = this.weaponAttack(current, feintContext());
+          if (JSON.stringify(preview.campaignAttackPolicy) !== JSON.stringify(atk.campaignAttackPolicy))
+            throw new Refusal(
+              loc`The campaign attack modifiers changed during this attack. Review the active qualities and roll again.`
+            );
+          if (meleeSnapshot && JSON.stringify(preview.meleeFire) !== meleeSnapshot)
+            throw new Refusal(loc`The ranged melee-fire circumstances or CQB waiver source changed during the attack.`);
+          if (
+            JSON.stringify({
+              reach: preview.reach,
+              whirling: preview.flanking?.whirling ?? null,
+              meleeArmorPiercing: preview.meleeArmorPiercing.evidence,
+              meleeTrick: meleeTrickSourceFacts(preview.meleeTrick),
+              bullseye: preview.bullseye,
+              meleeTradeoff: preview.meleeTradeoff,
+              sideStance: preview.sideStance,
+              feintBonus: preview.feintBonus,
+              missTrickSources: missTrickSourceFacts(preview.missTrickSources),
+              cheapShot: preview.cheapShot,
+              quirky: preview.quirky ? { ...preview.quirky, weaponId: current.id ?? current._id ?? null } : null,
+              superiorAccuracy: preview.superiorAccuracy
+                ? { ...preview.superiorAccuracy, weaponId: current.id ?? current._id ?? null }
+                : null,
+              trainedOnly: preview.trainedOnly
+                ? { ...preview.trainedOnly, weaponId: current.id ?? current._id ?? null }
+                : null,
+              accurized: preview.accurized
+                ? { ...preview.accurized, weaponId: current.id ?? current._id ?? null }
+                : null,
+              increase: preview.finesseThreatIncrease ?? 0,
+              cleaveThreat: preview.cleave?.threatIncrease ?? 0,
+              ranged: preview.ranged,
+              basic: preview.finesseBasic,
+              massive: preview.massive
+            }) !== finesseSnapshot
+          )
+            throw new Refusal(
+              loc`The attack weapon, proficiency or Finesse threat source changed during the attack (including conditional weapon qualities and Cleave threat).`
+            );
+        };
+        const cqbSnapshot = atk.cqbRange?.active ? JSON.stringify(atk.cqbRange) : null;
+        const validateCQBRange = cqbSnapshot
+          ? () => {
+              const current = item.id && this.items?.get ? this.items.get(item.id) : item;
+              if (!current || JSON.stringify(this.weaponAttack(current, feintContext()).cqbRange) !== cqbSnapshot)
+                throw new Refusal(loc`CQB source, weapon or range changed during this attack.`);
+            }
+          : null;
+        const millionDollar = !!options.millionDollarSkill;
+        if (millionDollar) {
+          const plan = millionDollarSkillPlan(this.system, w, options);
+          if (plan.blocked) return refuse(plan.reason);
+          if (options.oneInAMillion) return refuse(loc`Choose one attack roll-choice/declaration ability.`);
+          if (!options.millionDollarSkillCommitted)
+            return commit(attackActionCost({ flags: { spycraft2: { attackContext: atk, limitedTrickUse } } }), () =>
+              this.useLimitedAbility(
+                "millionDollarSkill",
+                () => {
+                  const current = item.id && this.items?.get ? this.items.get(item.id) : item;
+                  if (!current) throw new Refusal(loc`The chosen weapon was removed.`);
+                  const eligible = millionDollarSkillPlan(this.system, current.system, options),
+                    preview = this.weaponAttack(current, feintContext());
+                  if (
+                    eligible.blocked ||
+                    preview.blocked ||
+                    (options.attackAction === "standard" && preview.firearm && preview.fireMode !== "single")
+                  )
+                    throw new Error(eligible.reason || preview.reason || loc`The current attack no longer qualifies.`);
+                  return this.rollAttack(current, { ...options, millionDollarSkillCommitted: true });
+                },
+                {
+                  workflow: "millionDollarSkill",
+                  additionalUses: attackUseRequests
+                }
+              )
+            );
+        }
+        const cunning = millionDollar && options.cunningPlan ? cunningPlanEffect(this.system, atk.error) : null;
 
-      const tripPenalty = options.finalAttack?.source === "trip" ? 4 : 0;
-      // A modifier the GC calls for that no rule on the sheet covers, typed into the attack dialog.
-      const situational = Math.trunc(Number(options.situationalModifier)) || 0;
-      // A villain role on the declared target narrows the threat range and raises the critical's cost (pp.447-448).
-      const targetRole = declaredTargetUuid
-        ? targetRoleCriticalRules(globalThis.fromUuidSync?.(declaredTargetUuid)?.system)
-        : null;
-      const defenseTarget = declaredTargetUuid ? globalThis.fromUuidSync?.(declaredTargetUuid) : null;
-      // On a player's own turn the time the declared attack takes is checked before the roll, once the firing mode
-      // and training are known: a full action with less left is refused, and the GC can allow it from the Console.
-      if (!game.user?.isGM) {
-        const cost = attackActionCost({
-          flags: {
-            spycraft2: {
-              attackContext: {
-                fireAction: atk.fireAction ?? null,
-                pummel: atk.pummel ?? null,
-                disarm: atk.disarm?.active ? atk.disarm : null,
-                trained: atk.trained
+        const tripPenalty = options.finalAttack?.source === "trip" ? 4 : 0;
+        // A modifier the GC calls for that no rule on the sheet covers, typed into the attack dialog.
+        const situational = Math.trunc(Number(options.situationalModifier)) || 0;
+        // A villain role on the declared target narrows the threat range and raises the critical's cost (pp.447-448).
+        const targetRole = declaredTargetUuid
+          ? targetRoleCriticalRules(globalThis.fromUuidSync?.(declaredTargetUuid)?.system)
+          : null;
+        const defenseTarget = declaredTargetUuid ? globalThis.fromUuidSync?.(declaredTargetUuid) : null;
+        // On a player's own turn the time the declared attack takes is checked before the roll, once the firing mode
+        // and training are known: a full action with less left is refused, and the GC can allow it from the Console.
+        if (!game.user?.isGM) {
+          const cost = attackActionCost({
+            flags: {
+              spycraft2: {
+                attackContext: {
+                  fireAction: atk.fireAction ?? null,
+                  pummel: atk.pummel ?? null,
+                  disarm: atk.disarm?.active ? atk.disarm : null,
+                  trained: atk.trained
+                }
               }
             }
+          });
+          // The sheet passes what is left of the player's own turn.
+          if (cost === "full" && Number.isFinite(options.turnHalfActionsLeft) && options.turnHalfActionsLeft < 2) {
+            return refuseStep(
+              loc`This attack takes a full action, and less is left this turn. End your turn, or ask the GC.`
+            );
           }
-        });
-        // The sheet passes what is left of the player's own turn.
-        if (cost === "full" && Number.isFinite(options.turnHalfActionsLeft) && options.turnHalfActionsLeft < 2) {
-          return refuseStep(
-            loc`This attack takes a full action, and less is left this turn. End your turn, or ask the GC.`
-          );
         }
-      }
-      options = await reviewAttackTurn(this, options);
-      if (!options) return null;
-      actorWorkflow("noteAttackTarget", this, item, options.targetActorUuid);
-      // The HUD owns the combined Undo note. Hand it the charge only after a successful post.
-      const payment = message => ({
-        mobOperationId: options.mobOperationId ?? null,
-        declarationId: options.declarationId ?? options.mobOperationId ?? message.id ?? null
-      });
-      let handedOff = false;
-      const postAttack = (formula, data, check) =>
-        commit(attackActionCost({ flags: { spycraft2: check } }), async registerPayment => {
-          const card = await this.rollCheck(formula, data, check);
-          if (card && shotsFired && registerPayment) {
-            registerPayment(item.id, shotsFired, payment(card));
-            handedOff = true;
-          }
-          return card;
-        });
-      const message = await postAttack(
-        "1d20 + @total",
-        { total: atk.total - tripPenalty + situational },
-        {
-          planModifiers: atk.planModifiers,
-          additionalUses: attackUseRequests,
-          limitedTrickUse,
-          breakdown: breakdownRows([
-            ...weaponAttackBreakdown(atk),
-            { label: loc`Trip final attack`, value: -tripPenalty },
-            { label: loc`Situational modifier`, value: situational }
-          ]),
-          featReminders: options.featReminders,
-          flavor: `${options.offTurnReview ? loc`Off-turn attack (GC permission confirmed): ` : ""}${game.i18n.localize("SPYCRAFT.Attack")}: ${foundry.utils.escapeHTML(item.name)}${tripPenalty ? loc` — Trip final attack −4` : ""}${situational ? loc` — situational modifier ${situational > 0 ? `+${situational}` : `−${-situational}`}` : ""}${atk.trained ? "" : ` — ${game.i18n.localize("SPYCRAFT.Weapon.Untrained")}`}${atk.notes ? `<br><small>${foundry.utils.escapeHTML(atk.notes)}</small>` : ""}${options.quickAssumed ? `<br><small>${foundry.utils.escapeHTML(options.quickAssumed)}</small>` : ""}`,
-          strikingLease: options.strikingLease,
-          tripFinalLease: options.tripFinalLease,
-          validateCQBRange,
-          finalAttackRound: options.finalAttackRound,
-          finalAttack: options.finalAttack,
-          twoWeaponFinalAttack: options.twoWeaponFinalAttack,
-          validateFinalAttack: options.validateFinalAttack,
-          validateAttackContext,
-          threat: threatAgainstRole(atk.threat, targetRole),
-          // A forward observer's relay is a hard ceiling, not a skill result cap (p.300).
-          resultCeiling: atk.cap ?? null,
-          error: cunning?.error ?? atk.error,
-          cunningPlan: cunning ?? !!options.cunningPlan,
-          chooseTwice: millionDollar,
-          choiceSource: "Million Dollar Skill",
-          choiceResourceId: millionDollar ? "millionDollarSkill" : "",
-          oneInAMillion: !!options.oneInAMillion,
-          allOrNothing: options.allOrNothing === true,
-          checkKind: "attack",
-          mobBatchId: options.mobBatchId ?? null,
+        options = await reviewAttackTurn(this, options);
+        if (!options) return null;
+        actorWorkflow("noteAttackTarget", this, item, options.targetActorUuid);
+        // The HUD owns the combined Undo note. Hand it the charge only after a successful post.
+        const payment = message => ({
           mobOperationId: options.mobOperationId ?? null,
-          shotsFired: shotsFired || 0,
-          ability: atk.ability,
-          weaponUuid: item.uuid,
-          weaponProficiency: atk.proficiency ?? w.proficiency,
-          meleeArmorPiercing: atk.meleeArmorPiercing.evidence,
-          weaponQualities: atk.effectiveQualities ?? w.qualities,
-          cleanAndPolished: cleanAndPolishedApplies(this.system, w),
-          gearUuid: item.uuid,
-          attackContext: {
-            ...(options.suppressionId ? { suppressionId: options.suppressionId } : {}),
-            ...(options.strafeChain
-              ? {
-                  strafeChain: options.strafeChain,
-                  strafeStep: this.system.activeFeatNames?.includes("Autofire Supremacy") ? 1 : 2
-                }
-              : {}),
-            campaignAttackPolicy: atk.campaignAttackPolicy,
-            ...(/\blaser\b/i.test(w.damage ?? "") ? { damageType: "laser" } : {}),
-            ...(options.underwater === true ? { underwater: true } : {}),
-            laser: laserWeapon(w),
-            reach: atk.reach,
-            reachAdjacent: options.reachAdjacent ?? null,
-            meleeFeatTrick: atk.meleeTrick?.key ?? null,
-            meleeTrick: atk.meleeTrick,
-            bullseye: atk.bullseye,
-            fireAction: atk.fireAction ?? null,
-            pummel: atk.pummel ?? null,
-            damageConversion: atk.damageConversion ?? null,
-            kick: atk.kick ?? null,
-            kickTrick: atk.kickTrick ?? null,
-            doubleJab: atk.doubleJab ?? null,
-            boxingTrick: atk.boxingTrick ?? null,
-            brush: atk.brush ?? null,
-            unarmedTrick: atk.unarmedTrick ?? null,
-            duelingReach: atk.duelingReach ?? null,
-            noQuarter: atk.noQuarter ?? null,
-            tauntBonus: atk.tauntBonus ?? null,
-            calledShot: atk.calledShot ?? null,
-            bounce: atk.bounce ?? null,
-            meleeTradeoff: atk.meleeTradeoff,
-            grippingStance: grippingAttackProof(
-              this.system,
-              { ...w, id: item.id ?? item._id },
-              { ranged: atk.ranged, hands: options.hands ?? w.useHands ?? 0 }
-            ),
-            sideStance: sideStanceProof,
-            feintBonus: feintBonusProof,
-            combatStance: combatStanceProof(this.system, { ranged: atk.ranged }),
-            targetActorUuid: declaredTargetUuid,
-            ...(defenseTarget && isTargetGCHidden(defenseTarget) ? { targetNameHidden: true } : {}),
-            offTurnReview: options.offTurnReview ?? null,
-            targetDefense:
-              defenseTarget?.type === "agent" && Number.isFinite(defenseTarget.system?.abilities?.dex?.mod)
-                ? { flatFooted: actorConditionContext(defenseTarget).flatFooted }
-                : null,
-            targetRole,
-            // The threat number before any villain role, so Resolve can re-read the role of the actual target.
-            baseThreat: atk.threat,
-            missTrickSources: atk.missTrickSources,
-            cheapShot: atk.cheapShot?.active ? atk.cheapShot : null,
-            quirky,
-            superiorAccuracy,
-            trainedOnly,
-            accurized,
-            characterTarget: options.characterTarget ?? null,
-            cleaveThreatIncrease: atk.cleave?.threatIncrease ?? 0,
-            finesseBasic: atk.finesseBasic,
-            massive: atk.massive,
-            finesseThreatIncrease: atk.finesseThreatIncrease ?? 0,
-            meleeFire: atk.meleeFire?.applies ? atk.meleeFire : null,
-            cqbRange: atk.cqbRange?.active ? atk.cqbRange : null,
-            disarm: atk.disarm?.active ? atk.disarm : null,
-            targetPinnedAdjacent: options.targetPinnedAdjacent === true,
-            pinnedTargetBonus: atk.pinnedTargetBonus,
-            targetProneNonAdjacent: options.targetProneNonAdjacent === true,
-            targetCrouchedNonAdjacent: options.targetCrouchedNonAdjacent === true,
-            targetPosturePenalty: atk.targetPosturePenalty,
-            sensoryConditions: atk.sensoryConditions,
-            mortarOperation: atk.mortarOperation,
-            launcherOperation: atk.launcherOperation,
-            conditionAttackPenalty: atk.conditionAttackPenalty,
-            twoWeaponWaiver: atk.twoWeaponWaiver,
-            targetFlanked: options.targetFlanked === true,
-            flanking: atk.flanking,
-            targetAnimal: options.targetAnimal === true,
-            gameHunter: atk.gameHunter,
-            fogSmoke: atk.fogSmoke,
-            ambientLight: atk.ambientLight,
-            targetVulnerable: options.targetVulnerable === true,
-            millionDollarSkillDeclared: millionDollar,
-            targetFlatFooted: options.targetFlatFooted === true,
-            sniper: atk.sniper,
-            fireMode: atk.fireMode ?? null,
-            recoil: atk.recoil ?? 0,
-            recoilStrength: atk.recoilStrength ?? null,
-            recoilPenalty: atk.recoilPenalty,
-            rangeKnown: atk.rangeKnown,
-            distanceFeet: atk.distanceFeet ?? null,
-            rangeIncrement: atk.range,
-            rangePenalty: atk.rangePenalty,
-            rangePenaltyPerIncrement: atk.rangePenaltyPerIncrement,
-            rangePenaltyBase: atk.rangePenaltyBase ?? atk.rangePenalty,
-            improvedVisionReduction: atk.improvedVisionReduction ?? 0,
-            sensoryTarget: atk.sensoryTarget ?? null,
-            maximumRange: atk.maximumRange ?? null,
-            hands: atk.hands,
-            trained: atk.trained,
-            ranged: atk.ranged,
-            weaponOperation: atk.operation,
-            vehicleMounted: typeof options.vehicleMounted === "boolean" ? options.vehicleMounted : undefined,
-            ...(typeof options.coverOverride === "string" && options.coverOverride
-              ? { coverOverride: options.coverOverride }
-              : {}),
-            ...(typeof options.precipitation === "string" ? { precipitation: options.precipitation } : {}),
-            ...(typeof options.storm === "boolean" ? { storm: options.storm } : {}),
-            aimed: !!atk.stance.aimed,
-            braced: !!atk.stance.braced,
-            attackAction: atk.stance.attackAction,
-            aimBonus: atk.stance.aimBonus,
-            braceBonus: atk.stance.braceBonus,
-            braceAction: atk.stance.braceAction,
-            ammunitionId: w.loadedAmmoId || null
-          },
-          improvised: !!item.system.improvised
-        }
-      );
-      // A villain role is the GC's knowledge: the note goes to the GC alone (pp.447–448).
-      // A player's own client would see the whisper it writes: the GC's client posts it for a player's attack.
-      if (message && targetRole && game.user?.isGM) await whisperTargetRole(targetRole, atk.threat);
-      if (message && shotsFired && !handedOff)
-        await actorWorkflow("spendWeaponShots", item, shotsFired, payment(message));
-      return message;
+          declarationId: options.declarationId ?? options.mobOperationId ?? message.id ?? null
+        });
+        let handedOff = false;
+        const postAttack = (formula, data, check) =>
+          commit(attackActionCost({ flags: { spycraft2: check } }), async registerPayment => {
+            const card = await this.rollCheck(formula, data, check);
+            if (card && shotsFired && registerPayment) {
+              registerPayment(item.id, shotsFired, payment(card));
+              handedOff = true;
+            }
+            return card;
+          });
+        const message = await postAttack(
+          "1d20 + @total",
+          { total: atk.total - tripPenalty + situational },
+          {
+            planModifiers: atk.planModifiers,
+            additionalUses: attackUseRequests,
+            limitedTrickUse,
+            breakdown: breakdownRows([
+              ...weaponAttackBreakdown(atk),
+              { label: loc`Trip final attack`, value: -tripPenalty },
+              { label: loc`Situational modifier`, value: situational }
+            ]),
+            featReminders: options.featReminders,
+            flavor: `${options.offTurnReview ? loc`Off-turn attack (GC permission confirmed): ` : ""}${game.i18n.localize("SPYCRAFT.Attack")}: ${foundry.utils.escapeHTML(item.name)}${tripPenalty ? loc` — Trip final attack −4` : ""}${situational ? loc` — situational modifier ${situational > 0 ? `+${situational}` : `−${-situational}`}` : ""}${atk.trained ? "" : ` — ${game.i18n.localize("SPYCRAFT.Weapon.Untrained")}`}${atk.notes ? `<br><small>${foundry.utils.escapeHTML(atk.notes)}</small>` : ""}${options.quickAssumed ? `<br><small>${foundry.utils.escapeHTML(options.quickAssumed)}</small>` : ""}`,
+            strikingLease: options.strikingLease,
+            tripFinalLease: options.tripFinalLease,
+            validateCQBRange,
+            finalAttackRound: options.finalAttackRound,
+            finalAttack: options.finalAttack,
+            twoWeaponFinalAttack: options.twoWeaponFinalAttack,
+            validateFinalAttack: options.validateFinalAttack,
+            validateAttackContext,
+            threat: threatAgainstRole(atk.threat, targetRole),
+            // A forward observer's relay is a hard ceiling, not a skill result cap (p.300).
+            resultCeiling: atk.cap ?? null,
+            error: cunning?.error ?? atk.error,
+            cunningPlan: cunning ?? !!options.cunningPlan,
+            chooseTwice: millionDollar,
+            choiceSource: "Million Dollar Skill",
+            choiceResourceId: millionDollar ? "millionDollarSkill" : "",
+            oneInAMillion: !!options.oneInAMillion,
+            allOrNothing: options.allOrNothing === true,
+            checkKind: "attack",
+            mobBatchId: options.mobBatchId ?? null,
+            mobOperationId: options.mobOperationId ?? null,
+            shotsFired: shotsFired || 0,
+            ability: atk.ability,
+            weaponUuid: item.uuid,
+            weaponProficiency: atk.proficiency ?? w.proficiency,
+            meleeArmorPiercing: atk.meleeArmorPiercing.evidence,
+            weaponQualities: atk.effectiveQualities ?? w.qualities,
+            cleanAndPolished: cleanAndPolishedApplies(this.system, w),
+            gearUuid: item.uuid,
+            attackContext: {
+              ...(options.suppressionId ? { suppressionId: options.suppressionId } : {}),
+              ...(options.strafeChain
+                ? {
+                    strafeChain: options.strafeChain,
+                    strafeStep: this.system.activeFeatNames?.includes("Autofire Supremacy") ? 1 : 2
+                  }
+                : {}),
+              campaignAttackPolicy: atk.campaignAttackPolicy,
+              ...(/\blaser\b/i.test(w.damage ?? "") ? { damageType: "laser" } : {}),
+              ...(options.underwater === true ? { underwater: true } : {}),
+              laser: laserWeapon(w),
+              reach: atk.reach,
+              reachAdjacent: options.reachAdjacent ?? null,
+              meleeFeatTrick: atk.meleeTrick?.key ?? null,
+              meleeTrick: atk.meleeTrick,
+              bullseye: atk.bullseye,
+              fireAction: atk.fireAction ?? null,
+              pummel: atk.pummel ?? null,
+              damageConversion: atk.damageConversion ?? null,
+              kick: atk.kick ?? null,
+              kickTrick: atk.kickTrick ?? null,
+              doubleJab: atk.doubleJab ?? null,
+              boxingTrick: atk.boxingTrick ?? null,
+              brush: atk.brush ?? null,
+              unarmedTrick: atk.unarmedTrick ?? null,
+              duelingReach: atk.duelingReach ?? null,
+              noQuarter: atk.noQuarter ?? null,
+              tauntBonus: atk.tauntBonus ?? null,
+              calledShot: atk.calledShot ?? null,
+              bounce: atk.bounce ?? null,
+              meleeTradeoff: atk.meleeTradeoff,
+              grippingStance: grippingAttackProof(
+                this.system,
+                { ...w, id: item.id ?? item._id },
+                { ranged: atk.ranged, hands: options.hands ?? w.useHands ?? 0 }
+              ),
+              sideStance: sideStanceProof,
+              feintBonus: feintBonusProof,
+              combatStance: combatStanceProof(this.system, { ranged: atk.ranged }),
+              targetActorUuid: declaredTargetUuid,
+              ...(defenseTarget && isTargetGCHidden(defenseTarget) ? { targetNameHidden: true } : {}),
+              offTurnReview: options.offTurnReview ?? null,
+              targetDefense:
+                defenseTarget?.type === "agent" && Number.isFinite(defenseTarget.system?.abilities?.dex?.mod)
+                  ? { flatFooted: actorConditionContext(defenseTarget).flatFooted }
+                  : null,
+              targetRole,
+              // The threat number before any villain role, so Resolve can re-read the role of the actual target.
+              baseThreat: atk.threat,
+              missTrickSources: atk.missTrickSources,
+              cheapShot: atk.cheapShot?.active ? atk.cheapShot : null,
+              quirky,
+              superiorAccuracy,
+              trainedOnly,
+              accurized,
+              characterTarget: options.characterTarget ?? null,
+              cleaveThreatIncrease: atk.cleave?.threatIncrease ?? 0,
+              finesseBasic: atk.finesseBasic,
+              massive: atk.massive,
+              finesseThreatIncrease: atk.finesseThreatIncrease ?? 0,
+              meleeFire: atk.meleeFire?.applies ? atk.meleeFire : null,
+              cqbRange: atk.cqbRange?.active ? atk.cqbRange : null,
+              disarm: atk.disarm?.active ? atk.disarm : null,
+              targetPinnedAdjacent: options.targetPinnedAdjacent === true,
+              pinnedTargetBonus: atk.pinnedTargetBonus,
+              targetProneNonAdjacent: options.targetProneNonAdjacent === true,
+              targetCrouchedNonAdjacent: options.targetCrouchedNonAdjacent === true,
+              targetPosturePenalty: atk.targetPosturePenalty,
+              sensoryConditions: atk.sensoryConditions,
+              mortarOperation: atk.mortarOperation,
+              launcherOperation: atk.launcherOperation,
+              conditionAttackPenalty: atk.conditionAttackPenalty,
+              twoWeaponWaiver: atk.twoWeaponWaiver,
+              targetFlanked: options.targetFlanked === true,
+              flanking: atk.flanking,
+              targetAnimal: options.targetAnimal === true,
+              gameHunter: atk.gameHunter,
+              fogSmoke: atk.fogSmoke,
+              ambientLight: atk.ambientLight,
+              targetVulnerable: options.targetVulnerable === true,
+              millionDollarSkillDeclared: millionDollar,
+              targetFlatFooted: options.targetFlatFooted === true,
+              sniper: atk.sniper,
+              fireMode: atk.fireMode ?? null,
+              recoil: atk.recoil ?? 0,
+              recoilStrength: atk.recoilStrength ?? null,
+              recoilPenalty: atk.recoilPenalty,
+              rangeKnown: atk.rangeKnown,
+              distanceFeet: atk.distanceFeet ?? null,
+              rangeIncrement: atk.range,
+              rangePenalty: atk.rangePenalty,
+              rangePenaltyPerIncrement: atk.rangePenaltyPerIncrement,
+              rangePenaltyBase: atk.rangePenaltyBase ?? atk.rangePenalty,
+              improvedVisionReduction: atk.improvedVisionReduction ?? 0,
+              sensoryTarget: atk.sensoryTarget ?? null,
+              maximumRange: atk.maximumRange ?? null,
+              hands: atk.hands,
+              trained: atk.trained,
+              ranged: atk.ranged,
+              weaponOperation: atk.operation,
+              vehicleMounted: typeof options.vehicleMounted === "boolean" ? options.vehicleMounted : undefined,
+              ...(typeof options.coverOverride === "string" && options.coverOverride
+                ? { coverOverride: options.coverOverride }
+                : {}),
+              ...(typeof options.precipitation === "string" ? { precipitation: options.precipitation } : {}),
+              ...(typeof options.storm === "boolean" ? { storm: options.storm } : {}),
+              aimed: !!atk.stance.aimed,
+              braced: !!atk.stance.braced,
+              attackAction: atk.stance.attackAction,
+              aimBonus: atk.stance.aimBonus,
+              braceBonus: atk.stance.braceBonus,
+              braceAction: atk.stance.braceAction,
+              ammunitionId: w.loadedAmmoId || null
+            },
+            improvised: !!item.system.improvised
+          }
+        );
+        // A villain role is the GC's knowledge: the note goes to the GC alone (pp.447–448).
+        // A player's own client would see the whisper it writes: the GC's client posts it for a player's attack.
+        if (message && targetRole && game.user?.isGM) await whisperTargetRole(targetRole, atk.threat);
+        if (message && shotsFired && !handedOff)
+          await actorWorkflow("spendWeaponShots", item, shotsFired, payment(message));
+        return message;
+      } finally {
+        if (quickLockKey) inFlightQuickAttacks.delete(quickLockKey);
+      }
     }
 
     async useOneInAMillion(options = {}) {
