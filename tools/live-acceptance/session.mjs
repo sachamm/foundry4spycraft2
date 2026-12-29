@@ -163,9 +163,12 @@ export async function clearForcedD20(page) {
 
 /**
  * Foundry metadata fields excluded when comparing full `toObject()` snapshots after `resetFixtureHealth`.
- * Only core Foundry bookkeeping fields that Foundry itself updates on every write belong here.
+ * Only core Foundry bookkeeping fields that Foundry itself updates on every write belong here:
+ * - `_stats`: core document modification metadata.
+ * - `_regions`: Foundry v14 core-managed Token region-membership cache recomputed asynchronously
+ *   after Token writes (actual Token coordinates and Region documents are compared directly).
  */
-export const IGNORED_RESET_FIELDS = Object.freeze(["_stats"]);
+export const IGNORED_RESET_FIELDS = Object.freeze(["_stats", "_regions"]);
 
 /**
  * Restore all fixture actors (world and unlinked token actors, with embedded items and effects),
