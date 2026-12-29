@@ -1323,6 +1323,7 @@ test("#891 walking, ruler history, and multiple moves in one turn across a round
   await recordTokenMovement(token, move("r1m1", 15));
   await recordTokenMovement(token, move("r1m2", 10));
   assert.equal(tokenMovementState(token).feet, 25);
+  assert.deepEqual(own.flags.spycraft2.actions.reservations, ["hud-r1"], "same-round reservations persist");
   assert.deepEqual(own.flags.spycraft2.movement.receipts, { r1m1: 15, r1m2: 10 });
   assert.deepEqual(own.flags.spycraft2.movement.physicalReceipts, { r1m1: 15, r1m2: 10 });
   assert.deepEqual(actor.flags.spycraft2.movementStanceReceipts, { key: "fight:1", receipts: { r1m1: 15, r1m2: 10 } });
@@ -1587,6 +1588,7 @@ test("#891 ForcedReplacement operators and Undo optimistic checks work cleanly a
   const combats = Object.assign([combat], { get: id => (id === combat.id ? combat : undefined) });
   combat.combatants = Object.assign([own], { get: id => (id === own.id ? own : undefined) });
   game.combats = combats;
+  const prevFromUuid = globalThis.fromUuid;
   globalThis.fromUuid = async uuid => (uuid === actor.uuid ? actor : null);
   const createdMessages = [];
   const prevChatMessage = globalThis.ChatMessage;
@@ -1605,6 +1607,7 @@ test("#891 ForcedReplacement operators and Undo optimistic checks work cleanly a
     }
   };
   t.after(() => {
+    globalThis.fromUuid = prevFromUuid;
     globalThis.ChatMessage = prevChatMessage;
   });
 
@@ -1637,5 +1640,6 @@ test("#891 ForcedReplacement operators and Undo optimistic checks work cleanly a
   own.flags.spycraft2.actions = { round: 3, used: 2, sources: ["Standard Move", "Attack"] };
   await applyUndo(undoNote3);
   assert.deepEqual(own.flags.spycraft2.actions, { round: 3, used: 2, sources: ["Standard Move", "Attack"] });
+  // Round 2 was already undone above, so Round 3's Undo restores the actor's stance receipts back to Round 1.
   assert.deepEqual(actor.flags.spycraft2.movementStanceReceipts, { key: "fight:1", receipts: { "op-r1": 15 } });
 });
