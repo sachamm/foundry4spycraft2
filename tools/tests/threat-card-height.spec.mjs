@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
 import { test, expect } from "@playwright/test";
 import { systemCss } from "../lib/system-css.mjs";
 import { serveUiModules } from "../lib/ui-test-module.mjs";
+
+const EN_TRANSLATIONS = JSON.parse(readFileSync(new URL("../../lang/en.json", import.meta.url), "utf8"));
 
 // Real Foundry v14 sidebar card width is 292px, with default 36px button height, flexcol layout, and list/heading margins.
 const foundryBaselineCss = `
@@ -58,7 +61,11 @@ async function renderAttackCard(
   );
 
   return page.evaluate(
-    async ({ urls, isGM, kind, naturalDie, total, shakenGrade, targetName, extraButtons, withFinish }) => {
+    async ({ urls, en, isGM, kind, naturalDie, total, shakenGrade, targetName, extraButtons, withFinish }) => {
+      const lookup = key =>
+        String(key)
+          .split(".")
+          .reduce((obj, part) => (obj && typeof obj === "object" ? obj[part] : undefined), en);
       const attacker = {
         id: "a1",
         uuid: "Actor.a1",
@@ -155,7 +162,11 @@ async function renderAttackCard(
       window.game = {
         user: { id: isGM ? "gc1" : "p1", isGM },
         users: [{ id: "gc1", isGM: true, active: true }],
-        i18n: { lang: "en" },
+        i18n: {
+          lang: "en",
+          has: key => typeof lookup(key) === "string",
+          localize: key => (typeof lookup(key) === "string" ? lookup(key) : key)
+        },
         settings: { get: () => false },
         scenes: { get: () => null },
         messages: [],
@@ -242,6 +253,7 @@ async function renderAttackCard(
         controls: moduleUrl("module/apps/chat-controls.mjs"),
         compact: moduleUrl("module/rolls/chat-compact.mjs")
       },
+      en: EN_TRANSLATIONS,
       isGM,
       kind,
       naturalDie,

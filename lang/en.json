@@ -844,6 +844,7 @@
    "generousControl": "Generous teammate die",
    "rerollControl": "Reroll with ability",
    "confirmControl": "Confirm result",
+   "confirmWaitsForGC": "Waits for the GC to confirm",
    "finishControl": "Finish",
    "happy": "I'm done",
    "notHappy": "Not done yet",

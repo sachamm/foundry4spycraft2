@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
 import { test, expect } from "@playwright/test";
 import { systemCss } from "../lib/system-css.mjs";
 import { serveUiModules, uiModuleUrl } from "../lib/ui-test-module.mjs";
+
+const EN_TRANSLATIONS = JSON.parse(readFileSync(new URL("../../lang/en.json", import.meta.url), "utf8"));
 
 // A pending attack card as Foundry v14 renders it, before the system's hooks run.
 const card = `
@@ -353,7 +356,11 @@ test("W3.2(c): compact card stays <= 230px on a 292px sidebar with target chip, 
     withFinish = false
   } = {}) =>
     page.evaluate(
-      async ({ urls, targetUuid, isGM, coverStatus, regionCover, withModifiers, withFinish }) => {
+      async ({ urls, en, targetUuid, isGM, coverStatus, regionCover, withModifiers, withFinish }) => {
+        const lookup = key =>
+          String(key)
+            .split(".")
+            .reduce((obj, part) => (obj && typeof obj === "object" ? obj[part] : undefined), en);
         const attacker = {
           id: "a1",
           uuid: "Actor.a1",
@@ -448,7 +455,11 @@ test("W3.2(c): compact card stays <= 230px on a 292px sidebar with target chip, 
         window.game = {
           user: { id: isGM ? "gc1" : "p1", isGM },
           users: [{ id: "gc1", isGM: true, active: true }],
-          i18n: { lang: "en" },
+          i18n: {
+            lang: "en",
+            has: key => typeof lookup(key) === "string",
+            localize: key => (typeof lookup(key) === "string" ? lookup(key) : key)
+          },
           settings: { get: () => false },
           scenes: { get: () => null },
           messages: [],
@@ -513,6 +524,7 @@ test("W3.2(c): compact card stays <= 230px on a 292px sidebar with target chip, 
           controls: moduleUrl("module/apps/chat-controls.mjs"),
           compact: moduleUrl("module/rolls/chat-compact.mjs")
         },
+        en: EN_TRANSLATIONS,
         targetUuid,
         isGM,
         coverStatus,
