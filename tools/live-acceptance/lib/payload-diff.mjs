@@ -71,7 +71,7 @@ export function diffCapturedPayloads(baseline, observed) {
  * Scan any captured payload (documents, settings, flags, socket frames, storage, DOM)
  * for forbidden secret values or forbidden key patterns that must not reach an unauthorized client.
  *
- * `secrets`: array of `{ label, value?, keyPattern?, allowPaths? }`
+ * `secrets`: array of `{ label, value?, valuePattern?, keyPattern?, allowPaths? }`
  */
 export function scanForForbiddenSecrets(payload, secrets = []) {
   const flat = flattenPayload(payload ?? {});
@@ -92,6 +92,21 @@ export function scanForForbiddenSecrets(payload, secrets = []) {
           findings.push({
             label: secret.label,
             kind: "key",
+            path,
+            value: strVal.slice(0, 120)
+          });
+          continue;
+        }
+      }
+      if (secret.valuePattern) {
+        const re =
+          secret.valuePattern instanceof RegExp
+            ? new RegExp(secret.valuePattern.source, secret.valuePattern.flags.replace(/[gy]/g, ""))
+            : new RegExp(secret.valuePattern);
+        if (re.test(strVal) || re.test(path)) {
+          findings.push({
+            label: secret.label,
+            kind: re.test(strVal) ? "value-pattern" : "key-path-pattern",
             path,
             value: strVal.slice(0, 120)
           });

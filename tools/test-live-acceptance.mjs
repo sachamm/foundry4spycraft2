@@ -221,6 +221,23 @@ test("Payload diffing and secret scanning detect unauthorized wire disclosures",
   ]);
   assert.equal(permitted.length, 0);
 
+  // Digit-boundary valuePattern avoids false positives on 13-digit timestamps while catching real DC leaks
+  const dcSecret = [{ label: "BarePrivateDC4739", valuePattern: /(?<!\d)4739(?!\d)/ }];
+  const timestampOnly = scanForForbiddenSecrets(
+    { _stats: { createdTime: 1798574739123, modifiedTime: "1798574739999" }, raw: '42["ok",{"ts":1798574739123}]' },
+    dcSecret
+  );
+  assert.equal(timestampOnly.length, 0);
+
+  const jsonNumberHit = scanForForbiddenSecrets({ dc: 4739 }, dcSecret);
+  assert.equal(jsonNumberHit.length, 1);
+
+  const quotedStringHit = scanForForbiddenSecrets({ raw: '42["modifyDocument",{"dc":"4739"}]' }, dcSecret);
+  assert.equal(quotedStringHit.length, 1);
+
+  const cardTextHit = scanForForbiddenSecrets({ content: "<p>Check failed against DC 4739.</p>" }, dcSecret);
+  assert.equal(cardTextHit.length, 1);
+
   assert.equal(
     isSpycraftOriginatedError({ stack: "at foo (http://127.0.0.1:30000/systems/spycraft2/module/x.mjs:10)" }),
     true
