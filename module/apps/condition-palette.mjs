@@ -4,6 +4,10 @@ import { Refusal } from "../error-notices.mjs";
 import { applyPalette, canUse, conditionName, gradeLabel, scopeFor } from "./hud-operations.mjs";
 import { combatStamp } from "./turn-guard.mjs";
 import { shakenStateFromActor } from "../rules/shaken.mjs";
+import { setConditionStatus } from "../rules/condition-status.mjs";
+import { conditionTags } from "./gc/console-turn.mjs";
+import { combatantName } from "./token-labels.mjs";
+import { withUndo } from "./undo.mjs";
 
 const defaults = ["flat-footed", "vulnerable", "stunned", "bleeding", "dazed"];
 const groups = () => [
@@ -166,6 +170,14 @@ function captureDrawerFocus(panel) {
   if (active.dataset?.presetDuration) {
     return { kind: "preset", duration: active.dataset.presetDuration };
   }
+  if (active.dataset?.activeConditionId) {
+    const buttons = [...panel.querySelectorAll(".sc2-condition-active button[data-active-condition-id]")];
+    return {
+      kind: "activeCondition",
+      id: active.dataset.activeConditionId,
+      index: buttons.indexOf(active)
+    };
+  }
   if (active.dataset?.conditionId) {
     return {
       kind: "condition",
@@ -177,8 +189,17 @@ function captureDrawerFocus(panel) {
   return { kind: "label", label: active.getAttribute("aria-label") || active.textContent };
 }
 
-function restoreDrawerFocus(panel, saved) {
+function restoreDrawerFocus(panel, saved, getAnchor = null) {
   if (!saved) return;
+  if (saved.kind === "activeEmpty") {
+    const anchor = getAnchor?.();
+    if (anchor?.isConnected) {
+      anchor.focus({ preventScroll: true });
+      return;
+    }
+    panel.querySelector("input,button,select")?.focus({ preventScroll: true });
+    return;
+  }
   let target = null;
   if (saved.kind === "search") {
     target = panel.querySelector('input[type="search"]');
@@ -192,6 +213,18 @@ function restoreDrawerFocus(panel, saved) {
         }
       }
       return;
+    }
+  } else if (saved.kind === "activeCondition") {
+    const activeButtons = [...panel.querySelectorAll(".sc2-condition-active button[data-active-condition-id]")];
+    target =
+      panel.querySelector(`.sc2-condition-active button[data-active-condition-id="${CSS.escape(saved.id)}"]`) ??
+      (activeButtons.length ? activeButtons[Math.min(Math.max(0, saved.index ?? 0), activeButtons.length - 1)] : null);
+    if (!target) {
+      const anchor = getAnchor?.();
+      if (anchor?.isConnected) {
+        anchor.focus({ preventScroll: true });
+        return;
+      }
     }
   } else if (saved.kind === "preset") {
     target = panel.querySelector(`.sc2-presets button[data-preset-duration="${CSS.escape(saved.duration)}"]`);
@@ -242,6 +275,10 @@ export function mountPalette(
     "",
     compact ? "spycraft2 sc2-hud-tools sc2-conditions sc2-conditions-compact" : "spycraft2 sc2-hud-tools sc2-conditions"
   );
+  if (consoleRow) {
+    const count = parent.querySelector(":scope > .gc-row-count");
+    if (count) parent.insertBefore(root, count);
+  }
   trackPaletteRoot(root);
   root.addEventListener("sc2refresh", () => {
     all = false;
@@ -260,7 +297,7 @@ export function mountPalette(
   function renderDrawerBody(
     panel,
     getAnchor,
-    { includeQuickControls = false, isStillValid = valid, onRebuilt = null } = {}
+    { includeQuickControls = false, actingMore = false, isStillValid = valid, onRebuilt = null } = {}
   ) {
     const tokens = selection(),
       key = signature(tokens);
@@ -286,7 +323,7 @@ export function mountPalette(
         panel.querySelector(".sc2-presets")?.closest(".sc2-condition-row")?.querySelector("button[data-preset-for]")
           ?.dataset?.presetFor ?? "";
       panel.replaceChildren();
-      renderDrawerBody(panel, getAnchor, { includeQuickControls, isStillValid, onRebuilt });
+      renderDrawerBody(panel, getAnchor, { includeQuickControls, actingMore, isStillValid, onRebuilt });
       const searchInput = panel.querySelector('input[type="search"]');
       if (searchInput && query) {
         searchInput.value = query;
@@ -307,7 +344,7 @@ export function mountPalette(
       panel.scrollTop = scrollTop;
       const liveAnchor = getAnchor();
       if (liveAnchor) place(panel, liveAnchor);
-      restoreDrawerFocus(panel, savedFocus);
+      restoreDrawerFocus(panel, savedFocus, getAnchor);
       onRebuilt?.();
     };
     const applyInPanel = async (op, b) => {
@@ -357,6 +394,50 @@ export function mountPalette(
         actionInPanel(container, id, false);
       } else actionInPanel(container, id, !current.includes(id), true);
     };
+    if (actingMore) {
+      const activeTags = conditionTags(actor);
+      if (activeTags.length) {
+        const activeRow = node(panel, "div", "", "sc2-condition-active");
+        activeRow.setAttribute("role", "group");
+        activeRow.setAttribute("aria-label", loc`Active now`);
+        node(activeRow, "strong", loc`Active now`, "sc2-condition-active-label");
+        for (const [index, tag] of activeTags.entries()) {
+          const text = tag.left ? `${tag.name} · ${tag.left}` : tag.name;
+          const b = button(activeRow, text, async () => {
+            if (!panel.isConnected) return;
+            if (!canUse(actor) || !isStillValid())
+              throw new Refusal(loc`You no longer have permission for this action.`);
+            if (actor.statuses?.has(tag.id)) {
+              const liveCombat = combatId
+                ? (globalThis.game?.combats?.get?.(combatId) ?? globalThis.game?.combat)
+                : globalThis.game?.combat;
+              const combatant = liveCombat?.combatants?.get?.(combatantId);
+              const who = combatant ? combatantName(combatant) : actor.name;
+              await withUndo([actor], loc`Remove ${tag.name}: ${who}`, () =>
+                setConditionStatus(actor, tag.id, false, { label: tag.name })
+              );
+            }
+            if (!panel.isConnected) return;
+            if (!canUse(actor) || !isStillValid()) {
+              panel.hidePopover?.();
+              return;
+            }
+            const remaining = conditionTags(actor);
+            const nextFocus = remaining.length
+              ? {
+                  kind: "activeCondition",
+                  id: remaining[Math.min(index, remaining.length - 1)].id,
+                  index: Math.min(index, remaining.length - 1)
+                }
+              : { kind: "activeEmpty" };
+            rebuildPreservingState(nextFocus);
+          });
+          b.dataset.activeConditionId = tag.id;
+          b.setAttribute("aria-label", tag.remove);
+          b.dataset.tooltip = tag.remove;
+        }
+      }
+    }
     if (includeQuickControls) {
       if (tokens.length > 1) {
         const banner = node(panel, "div", "", "sc2-scope");
@@ -470,14 +551,15 @@ export function mountPalette(
     filter();
     return rebuildPreservingState;
   }
-  function openCompactDrawer(anchor) {
+  function openCompactDrawer(anchor, { actingMore = false } = {}) {
     const doc = anchor.ownerDocument;
     const existing = activeCompactDrawers.get(doc);
     if (
       existing &&
       existing.combatantId === combatantId &&
       existing.containerId === containerId &&
-      existing.consoleRow === consoleRow
+      existing.consoleRow === consoleRow &&
+      Boolean(existing.actingMore) === actingMore
     ) {
       existing.close({ restoreFocus: true });
       return null;
@@ -490,6 +572,16 @@ export function mountPalette(
     const findAnchor = () => {
       const container = containerId ? doc.getElementById?.(containerId) : null;
       const scope = container ?? doc;
+      if (actingMore) {
+        return (
+          scope.querySelector(`button[data-action="actingConditions"][data-combatant="${CSS.escape(combatantId)}"]`) ??
+          scope.querySelector(`.gc-acting button.gc-condition[data-combatant="${CSS.escape(combatantId)}"]`) ??
+          scope.querySelector(
+            `.gc-combat-rows button[data-action="openConditions"][data-combatant="${CSS.escape(combatantId)}"]`
+          ) ??
+          (anchor.isConnected ? anchor : null)
+        );
+      }
       if (consoleRow) {
         return (
           scope.querySelector(
@@ -503,7 +595,10 @@ export function mountPalette(
         ) ?? (anchor.isConnected ? anchor : null)
       );
     };
+    let closed = false;
     const close = ({ restoreFocus = false } = {}) => {
+      if (closed) return;
+      closed = true;
       if (activeCompactDrawers.get(doc) === session) activeCompactDrawers.delete(doc);
       allCompactSessions.delete(session);
       const liveAnchor = findAnchor();
@@ -544,6 +639,7 @@ export function mountPalette(
     let lastStateKey = "";
     const rebuild = renderDrawerBody(panel, findAnchor, {
       includeQuickControls: true,
+      actingMore,
       isStillValid,
       onRebuilt: () => {
         lastStateKey = stateKey();
@@ -556,6 +652,7 @@ export function mountPalette(
       combatId,
       actor,
       consoleRow,
+      actingMore,
       containerId,
       close,
       isRelevant(changedDoc) {
@@ -646,7 +743,8 @@ export function mountPalette(
           !!existing &&
           existing.combatantId === combatantId &&
           existing.containerId === containerId &&
-          existing.consoleRow === consoleRow;
+          existing.consoleRow === consoleRow &&
+          !existing.actingMore;
       });
       for (const evt of ["pointercancel", "pointerleave"])
         open.addEventListener(evt, () => {
@@ -657,6 +755,7 @@ export function mountPalette(
       open.dataset.action = "openConditions";
       if (combatantId) open.dataset.combatant = combatantId;
       open.dataset.tooltip = loc`Apply or remove conditions, favorites and Shaken.`;
+      root._sc2OpenCompactDrawer = openCompactDrawer;
       return;
     }
     const tokens = selection(),
@@ -739,6 +838,28 @@ export function mountPalette(
   render();
 }
 
+export function openActingConditionsDrawer(anchor, combatantId, combat = globalThis.game?.combat) {
+  if (!anchor || !combatantId) return null;
+  const container =
+    anchor.closest?.("#combat, #combat-popout, .combat-sidebar, .gc-console, .application") ?? anchor.ownerDocument;
+  const rowBtn = container?.querySelector?.(
+    `.gc-combat-rows button[data-action="openConditions"][data-combatant="${CSS.escape(combatantId)}"]`
+  );
+  const opener = rowBtn?.closest?.(".sc2-conditions")?._sc2OpenCompactDrawer;
+  if (typeof opener === "function") return opener(anchor, { actingMore: true });
+  // Fallback if the acting combatant's order row palette was not mounted yet.
+  if (combat) {
+    mountOrderPalettes(container, combat);
+    const freshOpener = container
+      ?.querySelector?.(
+        `.gc-combat-rows button[data-action="openConditions"][data-combatant="${CSS.escape(combatantId)}"]`
+      )
+      ?.closest?.(".sc2-conditions")?._sc2OpenCompactDrawer;
+    if (typeof freshOpener === "function") return freshOpener(anchor, { actingMore: true });
+  }
+  return null;
+}
+
 export function mountOrderPalettes(root, combat = globalThis.game?.combat) {
   const container = root?.closest?.("#combat, #combat-popout, .combat-sidebar, .gc-console, .application") ?? root;
   const containerId = container?.id ?? "";
@@ -771,6 +892,41 @@ export function mountOrderPalettes(root, combat = globalThis.game?.combat) {
         containerId
       }
     );
+  }
+  const actingMore = root?.querySelector?.('button[data-action="actingConditions"][data-combatant]');
+  if (actingMore && !actingMore.dataset.sc2ConditionsWired) {
+    actingMore.dataset.sc2ConditionsWired = "true";
+    const id = actingMore.dataset.combatant;
+    actingMore.addEventListener("pointerdown", () => {
+      const existing = activeCompactDrawers.get(actingMore.ownerDocument);
+      actingMore._sc2ToggleClosing =
+        !!existing &&
+        existing.combatantId === id &&
+        existing.containerId === containerId &&
+        existing.consoleRow &&
+        Boolean(existing.actingMore);
+    });
+    for (const evt of ["pointercancel", "pointerleave"])
+      actingMore.addEventListener(evt, () => {
+        actingMore._sc2ToggleClosing = false;
+      });
+    actingMore.addEventListener("click", e => {
+      e.stopPropagation();
+      if (actingMore._sc2ToggleClosing) {
+        actingMore._sc2ToggleClosing = false;
+        const stillOpen = activeCompactDrawers.get(actingMore.ownerDocument);
+        if (
+          stillOpen &&
+          stillOpen.combatantId === id &&
+          stillOpen.containerId === containerId &&
+          stillOpen.consoleRow &&
+          Boolean(stillOpen.actingMore)
+        )
+          stillOpen.close({ restoreFocus: true });
+        return;
+      }
+      openActingConditionsDrawer(actingMore, id, combat);
+    });
   }
   if (session && (!session.containerId || !containerId || session.containerId === containerId)) {
     const isConsoleRoot = sawConsoleRow || !!root?.closest?.(".gc-console");

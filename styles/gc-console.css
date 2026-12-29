@@ -324,10 +324,12 @@
   font-weight: 700;
 }
 .gc-console-body .gc-current-turn .gc-row-name::before {
-  content: "▶ ";
+  content: "▶";
+  flex: 0 0 auto;
 }
 /* Defeated is said in words on the row; the name stays readable. */
-.gc-console-body [data-defeated="true"] .gc-row-name {
+.gc-console-body [data-defeated="true"] .gc-row-name,
+.gc-console-body [data-defeated="true"] .gc-row-name-text {
   color: var(--sc2-ink-muted);
   text-decoration: line-through;
 }
@@ -399,8 +401,12 @@
 }
 /* A combat row is one button: it shows the token and opens the sheet. */
 .gc-console-body ul.gc-combat-rows {
+  margin: 0;
   padding: 0;
   list-style: none;
+}
+.gc-console-body ul.gc-combat-rows > li {
+  margin: 0;
 }
 .gc-console-body .gc-row-button {
   display: block;
@@ -417,14 +423,6 @@
 .gc-console-body .gc-row-button:is(:hover, :focus-visible) {
   border-color: currentColor;
 }
-.gc-console-body .gc-acting h3 .gc-row-button {
-  margin: 0;
-  padding: 0;
-  font: inherit;
-  width: auto;
-  background: none;
-  border-color: transparent;
-}
 .gc-console-body .gc-row-count {
   font-family: var(--sc2-num);
   font-variant-numeric: tabular-nums;
@@ -439,32 +437,154 @@
   top: 0;
   z-index: 2;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
-  margin: 6px 0;
-  padding: 4px 0;
+  grid-template-columns: minmax(0, 1.35fr) auto auto;
+  align-items: center;
+  gap: var(--sc2-space-1);
+  margin: 0 0 var(--sc2-space-1);
+  padding: 0;
   background: var(--sc2-surface);
 }
 .gc-console-body .gc-turn-bar button {
   width: 100%;
   min-height: var(--sc2-control);
+  height: var(--sc2-control);
   margin: 0;
-  white-space: normal;
+  padding: 0 var(--sc2-space-2);
+  font-size: var(--sc2-text-s);
+  white-space: nowrap;
 }
 .gc-console-body .gc-turn-bar button.gc-primary {
-  grid-column: 1 / -1;
+  grid-column: auto;
+}
+.gc-console-body .gc-label-short {
+  display: none;
+}
+.gc-console-body.gc-narrow .gc-label-full {
+  display: none;
+}
+.gc-console-body.gc-narrow .gc-label-short {
+  display: inline;
+}
+@container (max-width: 380px) {
+  .gc-console-body .gc-label-full {
+    display: none;
+  }
+  .gc-console-body .gc-label-short {
+    display: inline;
+  }
+}
+/* Compact combat section summary and acting panel keep six order rows above the fold at 480px and 300px. */
+.spycraft2.gc-console-body details.gc-section[data-section="combat"] > summary {
+  min-height: var(--sc2-control-compact);
+  padding: var(--sc2-space-hair) var(--sc2-space-2);
+}
+.spycraft2.gc-console-body details.gc-section[data-section="combat"] > summary .gc-note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.gc-console-body .gc-acting {
+  margin: var(--sc2-space-hair) 0;
+  padding: var(--sc2-space-hair) var(--sc2-space-1);
+}
+.gc-console-body details.gc-section .gc-acting .controls {
+  margin: var(--sc2-space-hair) 0;
 }
 .gc-console-body .gc-acting-facts {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 2px 10px;
-  margin: 0 0 4px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sc2-space-hair) var(--sc2-space-2);
+  margin: 0 0 var(--sc2-space-hair);
+  font-size: var(--sc2-text-s);
+  line-height: 1.2;
 }
-.gc-console-body .gc-acting-facts > div {
+.gc-console-body .gc-fact-item {
   min-width: 0;
+  white-space: nowrap;
 }
-.gc-console-body .gc-acting-facts .gc-wide {
+.gc-console-body .gc-fact-defense {
+  grid-row: 1;
+  grid-column: 1;
+}
+.gc-console-body .gc-fact-turn {
+  grid-row: 1;
+  grid-column: 2 / -1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gc-console-body .gc-acting-facts:not(:has(.gc-fact-defense)) .gc-fact-turn {
   grid-column: 1 / -1;
+}
+.gc-console-body .gc-fact-health {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gc-console-body .gc-acting-facts:has(.gc-fact-conditions) .gc-fact-health {
+  grid-column: 1 / 3;
+}
+.gc-console-body .gc-fact-conditions {
+  grid-row: 2;
+  grid-column: 3;
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.gc-console-body .gc-fact-short {
+  display: none;
+}
+/* At narrow widths keep the full text visually hidden (still read by screen readers) and show the short label aria-hidden. */
+.gc-console-body.gc-narrow .gc-fact-full {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+.gc-console-body.gc-narrow .gc-fact-short {
+  display: inline;
+}
+.gc-console-body.gc-narrow .gc-acting-facts .gc-fact-health {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+.gc-console-body.gc-narrow .gc-acting-facts .gc-fact-conditions {
+  grid-row: 3;
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+@container (max-width: 380px) {
+  .gc-console-body .gc-fact-full {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+  .gc-console-body .gc-fact-short {
+    display: inline;
+  }
+  .gc-console-body .gc-acting-facts .gc-fact-health {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+  .gc-console-body .gc-acting-facts .gc-fact-conditions {
+    grid-row: 3;
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
 }
 .gc-console-body .gc-acting-facts dt {
   display: inline;
@@ -479,39 +599,163 @@
   margin: 0;
   font-weight: 600;
 }
+.gc-console-body .gc-acting-facts .gc-condition-tags {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--sc2-space-hair);
+  vertical-align: middle;
+}
+.gc-console-body .gc-acting-facts .gc-condition,
+.gc-console-body .gc-acting-facts .gc-condition-more {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--sc2-control-compact);
+  padding: 0 var(--sc2-space-1);
+  line-height: 1;
+  white-space: nowrap;
+}
 /* The weapons are the acting combatant's main choices: drawn heavier than the bookkeeping buttons. */
-/* One weapon per row: its name, then its bonus and damage under it. */
+/* Two weapons share one fixed-height row at 480px and stack cleanly at 300px without clipping costs. */
 .gc-console-body details.gc-section .controls.gc-weapons {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--sc2-space-hair);
 }
 .gc-console-body .gc-weapons button {
-  display: block;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--sc2-space-1);
+  min-height: var(--sc2-control-compact);
+  height: var(--sc2-control-compact);
+  padding: 0 var(--sc2-space-1);
+  line-height: 1;
   font-weight: 700;
   border-color: var(--sc2-rule-strong);
+  overflow: hidden;
+}
+.gc-console-body .gc-weapons button .gc-weapon-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .gc-console-body .gc-weapons button .gc-note {
+  flex: 0 0 auto;
   font-weight: 400;
-  margin-inline-start: 0.4em;
+  margin-inline-start: 0;
+  white-space: nowrap;
+}
+.gc-console-body .gc-acting-disclosures {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--sc2-space-1);
+  margin: 0;
+}
+.spycraft2.gc-console-body .gc-acting details.gc-more {
+  margin: 0;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.spycraft2.gc-console-body .gc-acting details.gc-more[open] {
+  flex: 1 1 100%;
+}
+.spycraft2.gc-console-body .gc-acting details.gc-more > summary {
+  min-height: var(--sc2-control-compact);
+  padding: 0 var(--sc2-space-hair);
+  font-size: var(--sc2-text-s);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.gc-console-body ul.gc-combat-rows > li:not(.gc-combat-head) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--sc2-space-1);
+  min-height: var(--sc2-control);
+  padding: var(--sc2-space-hair) var(--sc2-space-1);
+  border: 1px solid transparent;
+  border-radius: var(--sc2-radius);
 }
 .gc-console-body ul.gc-combat-rows .gc-row-button {
-  display: grid;
-  /* The name keeps room for a word; the tags wrap and are capped so they never squeeze it to a letter a line. */
-  grid-template-columns: minmax(8ch, 1fr) minmax(0, max-content) auto;
-  gap: 8px;
-  align-items: baseline;
+  grid-column: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--sc2-space-1);
+  min-width: 0;
+  min-height: var(--sc2-control-compact);
+  padding: var(--sc2-space-hair) var(--sc2-space-1);
   color: var(--sc2-ink);
+}
+.gc-console-body ul.gc-combat-rows .gc-row-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sc2-space-1);
+  flex: 1 1 0;
+  min-width: 7ch;
+  overflow: hidden;
+}
+.gc-console-body ul.gc-combat-rows .gc-row-name-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gc-console-body ul.gc-combat-rows .gc-row-name .fa-eye-slash {
+  flex: 0 0 auto;
+}
+.gc-console-body ul.gc-combat-rows .sc2-conditions-compact {
+  grid-column: 2;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  padding: 0;
+  margin: 0;
+}
+.gc-console-body ul.gc-combat-rows .sc2-conditions-compact > button {
+  width: auto;
+  min-height: var(--sc2-control-compact);
+  height: var(--sc2-control-compact);
+  padding: 0 var(--sc2-space-1);
+  margin: 0;
+  font-size: var(--sc2-text-s);
+  line-height: 1;
+  white-space: nowrap;
 }
 .gc-console-body .gc-combat-head {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px;
-  padding: 0 7px;
+  gap: var(--sc2-space-2);
+  min-height: 16px;
+  padding: 0 var(--sc2-space-2);
   color: var(--sc2-ink-muted);
   font-size: var(--sc2-text-s);
+  line-height: 16px;
 }
-.gc-console-body .gc-current-turn .gc-row-button {
+.gc-console-body ul.gc-combat-rows > li.gc-current-turn {
   background: var(--sc2-action-tint);
   border-color: var(--sc2-action);
+}
+/* Acting controls (Card step, Delay, Ready) share one row at 480px and wrap cleanly at 300px without clipping. */
+.gc-console-body details.gc-section .controls.gc-acting-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sc2-space-1);
+}
+.gc-console-body details.gc-section .controls.gc-acting-actions > button {
+  flex: 1 1 auto;
+  width: auto;
+  min-height: var(--sc2-control-compact);
+  justify-content: center;
+  text-align: center;
+  white-space: nowrap;
+}
+.gc-console-body details.gc-section .controls.gc-acting-actions > .gc-apply-first,
+.gc-console-body details.gc-section .controls.gc-acting-actions > .gc-apply-first ~ [data-action="mobAttack"] {
+  flex: 1 1 100%;
 }
 /* Top combat controls (Begin/End combat, Add selected, Combat references, Surprise round) stay compact and legible. */
 .gc-console-body details.gc-section .controls.gc-combat-top-tools {
@@ -648,13 +892,13 @@
 
 /* A combatant's token beside its name, as in Foundry's tracker. */
 .gc-console-body .gc-row-img {
+  display: inline-block;
+  flex: 0 0 auto;
   width: 20px;
   height: 20px;
-  margin-inline-end: 6px;
-  vertical-align: middle;
   object-fit: cover;
   border: 0;
-  border-radius: 2px;
+  border-radius: var(--sc2-radius);
 }
 
 /* Damage waiting on this combatant's card: its button leads the row at full width. */
@@ -664,11 +908,38 @@
 }
 .gc-console-body .gc-acting h3 {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 8px;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--sc2-space-1);
+  margin: 0 0 var(--sc2-space-hair);
+  min-width: 0;
+}
+.gc-console-body .gc-acting h3 .gc-row-button {
+  flex: 1 1 auto;
+  min-width: 6ch;
+  min-height: var(--sc2-control-compact);
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  width: auto;
+  background: none;
+  border-color: transparent;
+  overflow: hidden;
+}
+.gc-console-body .gc-acting h3 .gc-acting-name-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .gc-console-body .gc-next-up {
+  flex: 0 1 auto;
+  min-width: 6ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: end;
   font-size: var(--sc2-text-s);
   font-weight: normal;
 }
@@ -680,14 +951,76 @@
 /* Combat row states as short coloured tags between the name and the Count. */
 .gc-console-body .gc-row-tags {
   display: inline-flex;
+  flex: 0 1 auto;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
-  gap: 2px 4px;
-  max-width: 18ch;
-  overflow-wrap: anywhere;
+  gap: var(--sc2-space-hair);
+  min-width: 0;
+}
+.gc-console-body .gc-row-tags .tag {
+  flex: 0 1 auto;
+  min-width: 0;
+  line-height: 1.2;
+}
+.gc-console-body .gc-row-tags .gc-row-tag-more {
+  display: none;
+}
+.gc-console-body.gc-narrow .gc-row-tags {
+  flex-wrap: nowrap;
+  max-width: 50%;
+}
+.gc-console-body.gc-narrow .gc-row-tags .tag {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gc-console-body.gc-narrow .gc-row-tags .gc-row-tag-extra {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+.gc-console-body.gc-narrow .gc-row-tags .gc-row-tag-more {
+  display: inline;
+  flex: 0 0 auto;
+}
+@container (max-width: 380px) {
+  .gc-console-body .gc-row-tags {
+    flex-wrap: nowrap;
+    max-width: 50%;
+  }
+  .gc-console-body .gc-row-tags .tag {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .gc-console-body .gc-row-tags .gc-row-tag-extra {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+  .gc-console-body .gc-row-tags .gc-row-tag-more {
+    display: inline;
+    flex: 0 0 auto;
+  }
 }
 .gc-console-body ul.gc-combat-rows .gc-row-count {
   grid-column: 3;
+  min-width: 2.5ch;
+  padding-inline-end: var(--sc2-space-hair);
+  white-space: nowrap;
 }
 .gc-console-body .gc-tag-bad {
   color: var(--sc2-danger);
