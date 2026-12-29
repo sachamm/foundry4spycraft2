@@ -666,9 +666,12 @@ export async function runGate2PrivacyChecks({
 
             let opposedRan = false;
             if (p1SkillMsg && npcSkillMsg) {
+              const beforeOpposedCount = g.messages.size;
               const { compareOpposed } = await import("/systems/spycraft2/module/apps/opposed-checks.mjs");
               await compareOpposed(p1SkillMsg, { otherUuid: npcSkillMsg.uuid });
-              opposedRan = true;
+              opposedRan =
+                g.messages.size > beforeOpposedCount ||
+                Boolean(g.messages.get(p1SkillMsg.id)?.flags?.spycraft2?.opposed);
             }
 
             return {
@@ -1008,14 +1011,35 @@ export async function runGate2PrivacyChecks({
         });
 
         // Clean up / end conflict (Undo/removal) and re-scan Player2 from a fresh mark so leaks aren't double-counted.
+        const removedCid = conflictId;
         const m2Teardown = player2Wire.mark();
         const c2Teardown = player2Client.markConsole();
         await gcPage.evaluate(async cid => {
           const { saveConflict } = await import("/systems/spycraft2/module/apps/gc/state.mjs");
           await saveConflict(cid, null);
-        }, conflictId);
+        }, removedCid);
         conflictId = null;
-        await player2Page.waitForTimeout(500);
+        const removedOnP2 = await player2Page
+          .waitForFunction(
+            cid => !(cid in (globalThis.game?.settings?.get("spycraft2", "conflicts") ?? {})),
+            removedCid,
+            {
+              timeout: 5000
+            }
+          )
+          .then(() => true)
+          .catch(() => false);
+        const removedOnGc = await gcPage.evaluate(
+          cid => !(cid in (globalThis.game?.settings?.get("spycraft2", "conflicts") ?? {})),
+          removedCid
+        );
+        if (!removedOnGc || !removedOnP2) {
+          return {
+            status: "fail",
+            reason: `Precondition not observed: conflict teardown did not remove conflict from shared settings (gc=${removedOnGc}, p2=${removedOnP2}).`,
+            evidence: { removedCid, removedOnGc, removedOnP2 }
+          };
+        }
 
         const p2ScanAfter = scanClientForLeaks({
           frames: player2Wire.sliceSince(m2Teardown),
@@ -2197,7 +2221,19 @@ export async function runGate2PrivacyChecks({
           }
           passIds.push(dmgMsgId);
 
-          // 4. Apply damage (triggers Damage Save flow for Standard NPC)
+          // 4. Apply damage (triggers Damage Save flow for Standard NPC) and verify save document evidence
+          const beforeTrack = await gcPage.evaluate(
+            ({ fx, tId }) => {
+              const t = globalThis.game.scenes.get(fx.scenes.tactical)?.tokens.get(tId)?.actor?.system?.damageTrack;
+              return {
+                accumulated: Number(t?.accumulated ?? 0),
+                failures: Number(t?.failures ?? 0),
+                state: String(t?.state ?? "active")
+              };
+            },
+            { fx: fixtures, tId: hiddenTokId }
+          );
+          const beforeApplyIds = await gcPage.evaluate(() => [...globalThis.game.messages.keys()]);
           const applyBtn = gcPage
             .locator(`#chat .chat-log .chat-message[data-message-id="${dmgMsgId}"] button`)
             .filter({ hasText: /Apply|Damage save/i })
@@ -2213,32 +2249,73 @@ export async function runGate2PrivacyChecks({
               reason: `Precondition not observed: Apply/Damage save button missing on damage card (${rollMode}).`
             };
           }
-          await applyBtn.scrollIntoViewIfNeeded().catch(() => {});
-          await applyBtn.click({ timeout: 5000 });
-          await gcPage
-            .waitForFunction(
-              prev => {
-                const s = new Set(prev);
-                return [...globalThis.game.messages.values()].some(m => !s.has(m.id) && m.flags?.spycraft2?.undo);
-              },
-              before,
-              { timeout: 6000 }
-            )
-            .catch(() => {});
-          await gcPage.waitForTimeout(300);
+          await setForcedD20(gcPage, 2);
+          try {
+            await applyBtn.scrollIntoViewIfNeeded().catch(() => {});
+            await applyBtn.click({ timeout: 5000 });
+            await gcPage
+              .waitForFunction(
+                prev => {
+                  const s = new Set(prev);
+                  return [...globalThis.game.messages.values()].some(m => !s.has(m.id) && m.flags?.spycraft2?.undo);
+                },
+                before,
+                { timeout: 6000 }
+              )
+              .catch(() => {});
+            await gcPage.waitForTimeout(300);
 
-          // If a Damage Save follow-up button appeared, roll/settle it without swallowing click errors
-          const saveBtn = gcPage
-            .locator("#chat .chat-log .chat-message button")
-            .filter({ hasText: /Roll Damage save|Damage save/i })
-            .last();
-          if ((await saveBtn.count()) > 0 && (await saveBtn.isVisible().catch(() => false))) {
-            await saveBtn.scrollIntoViewIfNeeded().catch(() => {});
-            await saveBtn.click({ timeout: 5000 });
-            await gcPage.waitForTimeout(500);
+            // If a Damage Save follow-up button appeared, roll/settle it without swallowing click errors
+            const saveBtn = gcPage
+              .locator("#chat .chat-log .chat-message button")
+              .filter({ hasText: /Roll Damage save|Damage save/i })
+              .last();
+            if ((await saveBtn.count()) > 0 && (await saveBtn.isVisible().catch(() => false))) {
+              await saveBtn.scrollIntoViewIfNeeded().catch(() => {});
+              await saveBtn.click({ timeout: 5000 });
+              await gcPage.waitForTimeout(500);
+            }
+          } finally {
+            await clearForcedD20(gcPage).catch(() => {});
           }
 
-          // 5. Undo the Undo card created during this pass (required precondition)
+          const saveEvidence = await gcPage.evaluate(
+            ({ fx, tId, prevIds, prior }) => {
+              const prevSet = new Set(prevIds);
+              const tok = globalThis.game.scenes.get(fx.scenes.tactical)?.tokens.get(tId);
+              const t = tok?.actor?.system?.damageTrack;
+              const afterTrack = {
+                accumulated: Number(t?.accumulated ?? 0),
+                failures: Number(t?.failures ?? 0),
+                state: String(t?.state ?? "active")
+              };
+              const newMsgs = [...globalThis.game.messages.values()].filter(m => !prevSet.has(m.id));
+              const hasSaveCard = newMsgs.some(m => {
+                const f = m.flags?.spycraft2 ?? {};
+                return (
+                  f.checkKind === "save" ||
+                  f.checkKind === "damageSave" ||
+                  Boolean(f.damageSave) ||
+                  /damage save/i.test(String(m.flavor ?? "") + " " + String(m.content ?? ""))
+                );
+              });
+              const trackChanged =
+                afterTrack.accumulated > prior.accumulated &&
+                (afterTrack.failures > prior.failures || afterTrack.state !== prior.state || hasSaveCard);
+              return { afterTrack, hasSaveCard, trackChanged };
+            },
+            { fx: fixtures, tId: hiddenTokId, prevIds: beforeApplyIds, prior: beforeTrack }
+          );
+          if (!saveEvidence.trackChanged) {
+            return {
+              ok: false,
+              rollMode,
+              reason: `Precondition not observed: Damage save did not settle on target or chat documents (${rollMode}): ${JSON.stringify(saveEvidence)}.`,
+              saveEvidence
+            };
+          }
+
+          // 5. Undo the Undo card created during this pass and verify undo.done === true + damageTrack restored
           const undoMsgId = await gcPage.evaluate(prev => {
             const s = new Set(prev);
             return (
@@ -2270,8 +2347,40 @@ export async function runGate2PrivacyChecks({
           }
           await undoBtn.scrollIntoViewIfNeeded().catch(() => {});
           await undoBtn.click({ timeout: 5000 });
+          const undoSettled = await gcPage
+            .waitForFunction(
+              ({ uId, fx, tId, prior }) => {
+                const msg = globalThis.game.messages.get(uId);
+                const done = msg?.flags?.spycraft2?.undo?.done === true;
+                const t = globalThis.game.scenes.get(fx.scenes.tactical)?.tokens.get(tId)?.actor?.system?.damageTrack;
+                const restored =
+                  Number(t?.accumulated ?? -1) === prior.accumulated &&
+                  Number(t?.failures ?? -1) === prior.failures &&
+                  String(t?.state ?? "") === prior.state;
+                return done && restored;
+              },
+              { uId: undoMsgId, fx: fixtures, tId: hiddenTokId, prior: beforeTrack },
+              { timeout: 6000 }
+            )
+            .then(() => true)
+            .catch(() => false);
+          if (!undoSettled) {
+            const undoDiag = await gcPage.evaluate(
+              ({ uId, fx, tId }) => ({
+                undoDone: globalThis.game.messages.get(uId)?.flags?.spycraft2?.undo?.done ?? null,
+                damageTrack:
+                  globalThis.game.scenes.get(fx.scenes.tactical)?.tokens.get(tId)?.actor?.system?.damageTrack ?? null
+              }),
+              { uId: undoMsgId, fx: fixtures, tId: hiddenTokId }
+            );
+            return {
+              ok: false,
+              rollMode,
+              reason: `Precondition not observed: Undo did not complete or restore target damageTrack (${rollMode}): ${JSON.stringify(undoDiag)}.`,
+              undoDiag
+            };
+          }
           const undoClicked = true;
-          await gcPage.waitForTimeout(600);
 
           const allNewIds = await gcPage.evaluate(prev => {
             const s = new Set(prev);
