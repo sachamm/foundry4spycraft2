@@ -1,0 +1,2304 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/**
+ * Gate 2: Wire Privacy Inspection (#834).
+ *
+ * Drives REAL product paths with paired positive controls (proving every secret is live on
+ * the GC client or active when visible), scans ALL raw CDP WebSocket/polling frames, ALL
+ * readable `spycraft2` settings, received documents/flags, browser storage, DOM, and browser
+ * console text on BOTH differently sighted Players (`Player1` and `Player2`), subtracting ONLY
+ * documented core Foundry replication by document type with explicit excluded frame counts.
+ */
+import { parseSocketIoPacket, splitPollingFrames } from "../../bench-browser/socket-inspector.mjs";
+import { matchesOnlyFilter } from "../lib/cli.mjs";
+import { scanForForbiddenSecrets, validateHiddenTokenBlastFrames } from "../lib/payload-diff.mjs";
+import { addCheck } from "../lib/report.mjs";
+import {
+  clearForcedD20,
+  closeOpenWindows,
+  dismissWelcomeTourAndModals,
+  expandSidebar,
+  resetFixtureHealth,
+  setForcedD20,
+  unpauseGame
+} from "../session.mjs";
+
+export const GATE2_EXPECTED_CHECK_IDS = Object.freeze([
+  "g2-baseline-platform-limitations",
+  "g2-positive-control-canary-detector",
+  "g2-private-dc-isolation",
+  "g2-opposing-npc-bonus-privacy",
+  "g2-unrevealed-strategy-privacy",
+  "g2-hidden-blast-participation",
+  "g2-unseen-flanker-privacy",
+  "g2-hidden-single-attack-privacy",
+  "g2-operation-journal-privacy"
+]);
+
+/**
+ * Attach raw Socket.IO / WebSocket + polling frame capture to a client's CDP session.
+ * Records every incoming frame so Gate 2 can inspect exact wire payloads received by each player.
+ */
+export async function attachRawWireCapture(cdpSession) {
+  const cdp = cdpSession.cdp ?? cdpSession;
+  await cdp.send("Network.enable");
+  const frames = [];
+  const pollingReqIds = new Set();
+
+  const recordRaw = (transport, raw) => {
+    for (const part of splitPollingFrames(raw)) {
+      const parsed = parseSocketIoPacket(part);
+      frames.push({
+        seq: frames.length + 1,
+        transport,
+        at: Date.now(),
+        raw: part,
+        event: parsed?.event ?? null,
+        key: parsed?.key ?? null,
+        payload: parsed?.payload ?? null
+      });
+    }
+  };
+
+  const onWsReceived = ({ response }) => {
+    if (response?.payloadData) recordRaw("ws", response.payloadData);
+  };
+  const onReq = ({ requestId, request }) => {
+    const url = request?.url ?? "";
+    if (url.includes("/socket.io/") && url.includes("transport=polling")) {
+      pollingReqIds.add(requestId);
+    }
+  };
+  const onFinished = async ({ requestId }) => {
+    if (!pollingReqIds.has(requestId)) return;
+    pollingReqIds.delete(requestId);
+    try {
+      const { body, base64Encoded } = await cdp.send("Network.getResponseBody", { requestId });
+      const text = base64Encoded ? Buffer.from(body, "base64").toString("utf8") : body;
+      recordRaw("polling", text);
+    } catch {}
+  };
+
+  cdp.on("Network.webSocketFrameReceived", onWsReceived);
+  cdp.on("Network.requestWillBeSent", onReq);
+  cdp.on("Network.loadingFinished", onFinished);
+
+  return {
+    mark: () => frames.length,
+    sliceSince: idx => frames.slice(idx),
+    totalFrames: () => frames.length,
+    detach() {
+      cdp.off("Network.webSocketFrameReceived", onWsReceived);
+      cdp.off("Network.requestWillBeSent", onReq);
+      cdp.off("Network.loadingFinished", onFinished);
+    }
+  };
+}
+
+/**
+ * Partition wire frames into scanned vs. documented core-replication exclusions (by frame key).
+ * Always reports the exact count of every excluded frame type so nothing is silently ignored.
+ */
+function partitionWireFrames(frames, excludedKeys = []) {
+  const excludedSet = new Set(excludedKeys);
+  const scanned = [];
+  const excludedCounts = {};
+  for (const frame of frames) {
+    if (frame.key && excludedSet.has(frame.key)) {
+      excludedCounts[frame.key] = (excludedCounts[frame.key] ?? 0) + 1;
+    } else {
+      scanned.push(frame);
+    }
+  }
+  return { scanned, excludedCounts };
+}
+
+/**
+ * Capture ALL readable `spycraft2` settings, recent documents/flags, browser storage,
+ * and rendered DOM (chat, dialogs, tooltips) on a Player client.
+ */
+async function capturePlayerSurface(page) {
+  return page.evaluate(() => {
+    const g = globalThis.game;
+
+    // Read EVERY spycraft2 setting registered on this client (not a hardcoded subset).
+    const settings = {};
+    for (const [fullKey, meta] of g.settings.settings.entries()) {
+      if (meta?.namespace !== "spycraft2" && !String(fullKey).startsWith("spycraft2.")) continue;
+      const key = meta?.key ?? String(fullKey).replace(/^spycraft2\./, "");
+      try {
+        settings[key] = g.settings.get("spycraft2", key);
+      } catch {}
+    }
+
+    const messages = [...(g.messages ?? [])].slice(-30).map(m => ({
+      id: m.id,
+      alias: m.speaker?.alias ?? "",
+      blind: Boolean(m.blind),
+      whisper: m.whisper ?? [],
+      isContentVisible: Boolean(m.isContentVisible),
+      flavor: m.flavor ?? "",
+      content: m.content ?? "",
+      flags: m.flags?.spycraft2 ?? null
+    }));
+
+    const localStore = {};
+    try {
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const k = window.localStorage.key(i);
+        if (k) localStore[k] = window.localStorage.getItem(k);
+      }
+    } catch {}
+
+    const sessionStore = {};
+    try {
+      for (let i = 0; i < window.sessionStorage.length; i++) {
+        const k = window.sessionStorage.key(i);
+        if (k) sessionStore[k] = window.sessionStorage.getItem(k);
+      }
+    } catch {}
+
+    const chatText = document.querySelector("#chat-log")?.innerText ?? "";
+    const openAppsText = [...document.querySelectorAll("dialog[open], .application")]
+      .map(el => el.innerText ?? "")
+      .join("\n");
+    const tooltips = [...document.querySelectorAll("[data-tooltip]")]
+      .map(el => el.getAttribute("data-tooltip") ?? "")
+      .filter(Boolean);
+
+    return {
+      user: g.user?.name ?? null,
+      settingsCount: Object.keys(settings).length,
+      settings,
+      messages,
+      localStore,
+      sessionStore,
+      dom: { chatText, openAppsText, tooltips }
+    };
+  });
+}
+
+/** Scan ALL wire frames (minus explicitly documented core exclusions), full surface, and console text. */
+function scanClientForLeaks({ frames, excludedCoreKeys = [], surface, consoleEntries, secrets }) {
+  const { scanned, excludedCounts } = partitionWireFrames(frames, excludedCoreKeys);
+  const wireHits = scanForForbiddenSecrets(scanned, secrets);
+  const surfaceHits = scanForForbiddenSecrets(surface, secrets);
+  const consoleHits = scanForForbiddenSecrets(consoleEntries, secrets);
+  return {
+    totalLeaks: wireHits.length + surfaceHits.length + consoleHits.length,
+    wireFramesTotal: frames.length,
+    wireFramesScanned: scanned.length,
+    excludedCounts,
+    wireHits,
+    surfaceHits,
+    consoleHits
+  };
+}
+
+async function runCheck(report, only, { id, title }, fn) {
+  if (!matchesOnlyFilter(id, only)) return;
+  const t0 = Date.now();
+  try {
+    const res = await fn();
+    addCheck(report, {
+      gate: 2,
+      id,
+      title,
+      status: res.status,
+      reason: res.reason ?? "",
+      evidence: res.evidence ?? null,
+      screenshot: res.screenshot ?? null,
+      durationMs: Date.now() - t0
+    });
+    console.log(`  [Gate 2] ${id}: ${res.status}`);
+  } catch (err) {
+    addCheck(report, {
+      gate: 2,
+      id,
+      title,
+      status: "fail",
+      reason: err?.message ?? String(err),
+      evidence: { stack: String(err?.stack ?? "") },
+      durationMs: Date.now() - t0
+    });
+    console.log(`  [Gate 2] ${id}: fail (${err?.message ?? err})`);
+  }
+}
+
+/** Run all Gate 2 wire privacy checks across GC1, Player1, and Player2. */
+export async function runGate2PrivacyChecks({
+  gcPage,
+  player1Client,
+  player2Client,
+  player1Wire,
+  player2Wire,
+  fixtures,
+  coreControlBaseline,
+  report,
+  only
+}) {
+  const player1Page = player1Client.page;
+  const player2Page = player2Client.page;
+
+  // Ensure Welcome Tour / setup modals are dismissed, sidebar chat is expanded, and game is unpaused even when running --gate=2 standalone.
+  await unpauseGame(gcPage);
+  await dismissWelcomeTourAndModals(gcPage);
+  await dismissWelcomeTourAndModals(player1Page);
+  await dismissWelcomeTourAndModals(player2Page);
+  await expandSidebar(gcPage, "chat");
+  await expandSidebar(player1Page, "chat");
+  await expandSidebar(player2Page, "chat");
+
+  // 1. Document core Foundry platform baseline limitations separately.
+  await runCheck(
+    report,
+    only,
+    {
+      id: "g2-baseline-platform-limitations",
+      title: "Core Foundry replication baseline captured and platform limitations documented"
+    },
+    async () => {
+      if (!coreControlBaseline) {
+        return {
+          status: "fail",
+          reason: "Precondition not observed: core-only control baseline was not captured before Gate 2."
+        };
+      }
+      const p1Baseline = await capturePlayerSurface(player1Page);
+      const p2Baseline = await capturePlayerSurface(player2Page);
+      return {
+        status: "pass",
+        evidence: {
+          coreControlBaseline,
+          documentedPlatformLimitations: [
+            `Foundry core limit: replicates NONE-ownership Actor source data (actor marker readable=${coreControlBaseline.noneOwnershipActorMarkerReadable}, embedded item marker readable=${coreControlBaseline.noneOwnershipActorItemMarkerReadable}).`,
+            `Foundry core limit: replicates hidden scene Token entries (present=${coreControlBaseline.hiddenTokenPresentOnPlayerClient}) and their Actor source data (marker readable=${coreControlBaseline.hiddenTokenActorMarkerReadable}) to player clients.`,
+            `Foundry core limit: replicates GM-whispered ChatMessage stubs to non-recipients (${coreControlBaseline.replicatesGmWhisperToNonRecipient}, contentVisible=${coreControlBaseline.gmWhisperContentVisible}).`,
+            "Foundry core limit: broadcasts live document activity on hidden unlinked ActorDeltas to all connected clients; generic resource-lock item transactions paired with a state update carry no action-specific metadata.",
+            "Public card limit: public roll cards already display roll formula, total, and public flavor modifiers; actor-derived bonus parts correspond to core-replicated actor data and remain hidden in the player card UI.",
+            "Accepted system limit (not a Foundry core limit): stored roll-card data on a shared message can identify a hidden target and, after Resolve, its Defense and resolution result; player-facing card UI continues to mask hidden target names, opposing bonuses, and Defense."
+          ],
+          p1ReadableSpycraftSettings: p1Baseline.settingsCount,
+          p2ReadableSpycraftSettings: p2Baseline.settingsCount
+        }
+      };
+    }
+  );
+
+  // 2. Positive control: deliberately send a canary and prove wire, surface, and console detectors catch it.
+  await runCheck(
+    report,
+    only,
+    {
+      id: "g2-positive-control-canary-detector",
+      title: "Positive control: deliberate canary is detected on raw wire frames, player surfaces, and console"
+    },
+    async () => {
+      const canary = `SC2_CANARY_POS_${Date.now()}`;
+      const m1 = player1Wire.mark();
+      const m2 = player2Wire.mark();
+      const c1 = player1Client.markConsole();
+      const c2 = player2Client.markConsole();
+      let msgId = null;
+      try {
+        await expandSidebar(player1Page, "chat");
+        await expandSidebar(player2Page, "chat");
+        msgId = await gcPage.evaluate(async text => {
+          const m = await globalThis.ChatMessage.create({ content: `<p>${text}</p>` });
+          return m.id;
+        }, canary);
+        await player1Page.evaluate(t => console.info(t), canary);
+        await player2Page.evaluate(t => console.info(t), canary);
+        await player1Page.waitForTimeout(700);
+        await player2Page.waitForTimeout(700);
+
+        const secrets = [{ label: "PositiveControlCanary", value: canary }];
+        const p1Scan = scanClientForLeaks({
+          frames: player1Wire.sliceSince(m1),
+          surface: await capturePlayerSurface(player1Page),
+          consoleEntries: player1Client.consoleSince(c1),
+          secrets
+        });
+        const p2Scan = scanClientForLeaks({
+          frames: player2Wire.sliceSince(m2),
+          surface: await capturePlayerSurface(player2Page),
+          consoleEntries: player2Client.consoleSince(c2),
+          secrets
+        });
+
+        const ok =
+          p1Scan.wireHits.length > 0 &&
+          p1Scan.surfaceHits.length > 0 &&
+          p1Scan.consoleHits.length > 0 &&
+          p2Scan.wireHits.length > 0 &&
+          p2Scan.surfaceHits.length > 0 &&
+          p2Scan.consoleHits.length > 0;
+        return {
+          status: ok ? "pass" : "fail",
+          reason: ok
+            ? ""
+            : "Positive control canary was not detected across wire, surface, and console on both players.",
+          evidence: {
+            canary,
+            p1: {
+              wireHits: p1Scan.wireHits.length,
+              surfaceHits: p1Scan.surfaceHits.length,
+              consoleHits: p1Scan.consoleHits.length
+            },
+            p2: {
+              wireHits: p2Scan.wireHits.length,
+              surfaceHits: p2Scan.surfaceHits.length,
+              consoleHits: p2Scan.consoleHits.length
+            }
+          }
+        };
+      } finally {
+        if (msgId) {
+          await gcPage.evaluate(id => globalThis.game.messages.get(id)?.delete?.(), msgId).catch(() => {});
+        }
+      }
+    }
+  );
+
+  // 3. Private DC isolation: distinctive DC 4739 via real requestSkillCheck(), Player1 rolls,
+  //    verify GC sees 4739 (positive control) and neither player receives bare 4739 or margin.
+  await runCheck(
+    report,
+    only,
+    {
+      id: "g2-private-dc-isolation",
+      title: "Private DC (4739) in real requestSkillCheck() + player roll never leaks DC or margin to players"
+    },
+    async () => {
+      const privateDcCanary = 4739;
+      const m1 = player1Wire.mark();
+      const m2 = player2Wire.mark();
+      const c1 = player1Client.markConsole();
+      const c2 = player2Client.markConsole();
+      let requestMsgId = null;
+      let rollMsgId = null;
+
+      try {
+        await closeOpenWindows(gcPage);
+        await closeOpenWindows(player1Page);
+        await expandSidebar(player1Page, "chat");
+        const beforeIds = await gcPage.evaluate(() => [...globalThis.game.messages.keys()]);
+
+        await gcPage.evaluate(async () => {
+          const mod = await import("/systems/spycraft2/module/apps/gc/request-check.mjs");
+          void mod.requestSkillCheck();
+        });
+        await gcPage.waitForTimeout(700);
+
+        const filled = await gcPage.evaluate(dc => {
+          const dlg = document.querySelector("dialog[open], .application.dialog");
+          if (!dlg) return { opened: false };
+          const input = dlg.querySelector('input[name="privateDC"]');
+          if (!input) return { opened: true, hasPrivateDcField: false };
+          input.value = String(dc);
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+          return { opened: true, hasPrivateDcField: true, value: input.value };
+        }, privateDcCanary);
+
+        if (!filled.opened || !filled.hasPrivateDcField) {
+          return {
+            status: "fail",
+            reason: `Precondition not observed: requestSkillCheck dialog missing privateDC input (${JSON.stringify(filled)}).`,
+            evidence: filled
+          };
+        }
+
+        await gcPage
+          .locator(
+            'dialog[open] footer button[type="submit"], .application.dialog footer button[type="submit"], dialog[open] footer button.sc2-primary-action'
+          )
+          .first()
+          .click({ timeout: 5000 });
+        await gcPage.waitForTimeout(1000);
+
+        requestMsgId = await gcPage.evaluate(prev => {
+          const prevSet = new Set(prev);
+          const created = [...globalThis.game.messages.values()].reverse().find(m => !prevSet.has(m.id));
+          return created?.id ?? null;
+        }, beforeIds);
+
+        if (!requestMsgId) {
+          return {
+            status: "fail",
+            reason: "Precondition not observed: requestSkillCheck() did not post a request card."
+          };
+        }
+
+        // Positive control: verify GC's client-scoped store actually holds 4739.
+        const gcHasSecret = await gcPage.evaluate(dc => {
+          const raw = JSON.stringify(globalThis.window.localStorage);
+          return raw.includes(String(dc));
+        }, privateDcCanary);
+        if (!gcHasSecret) {
+          return {
+            status: "fail",
+            reason: `Positive control failed: GC client storage does not contain private DC ${privateDcCanary}.`
+          };
+        }
+
+        // Have Player1 click the Roll button on the request card and submit the check!
+        await player1Page.waitForTimeout(600);
+        const beforeRollIds = await gcPage.evaluate(() => [...globalThis.game.messages.keys()]);
+        const rollBtn = player1Page
+          .locator(`.chat-message[data-message-id="${requestMsgId}"] button`)
+          .filter({ hasText: /Roll/i })
+          .first();
+        if ((await rollBtn.count()) === 0) {
+          return {
+            status: "fail",
+            reason: "Precondition not observed: Player1 saw no Roll button on the request card."
+          };
+        }
+        await rollBtn.click({ timeout: 5000 });
+        await player1Page.waitForTimeout(700);
+        const dlgSubmit = player1Page
+          .locator('dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action')
+          .first();
+        if ((await dlgSubmit.count()) > 0) {
+          await dlgSubmit.click({ timeout: 5000 });
+        }
+        await player1Page.waitForTimeout(1000);
+        await player2Page.waitForTimeout(600);
+
+        rollMsgId = await gcPage.evaluate(prev => {
+          const prevSet = new Set(prev);
+          const created = [...globalThis.game.messages.values()].reverse().find(m => !prevSet.has(m.id));
+          return created?.id ?? null;
+        }, beforeRollIds);
+
+        if (!rollMsgId) {
+          return {
+            status: "fail",
+            reason: "Precondition not observed: Player1 rolling from the request card did not post a check result."
+          };
+        }
+
+        const secrets = [
+          { label: "BarePrivateDC4739", value: String(privateDcCanary) },
+          { label: "PrivateDCKey", keyPattern: /privateDC/i },
+          { label: "MetPrivateDC", value: "Met private DC" },
+          { label: "MissedPrivateDC", value: "Missed private DC" }
+        ];
+
+        const p1Scan = scanClientForLeaks({
+          frames: player1Wire.sliceSince(m1),
+          surface: await capturePlayerSurface(player1Page),
+          consoleEntries: player1Client.consoleSince(c1),
+          secrets
+        });
+        const p2Scan = scanClientForLeaks({
+          frames: player2Wire.sliceSince(m2),
+          surface: await capturePlayerSurface(player2Page),
+          consoleEntries: player2Client.consoleSince(c2),
+          secrets
+        });
+
+        const totalLeaks = p1Scan.totalLeaks + p2Scan.totalLeaks;
+        return {
+          status: totalLeaks === 0 ? "pass" : "fail",
+          reason: totalLeaks === 0 ? "" : `Detected ${totalLeaks} private DC / margin leak(s) on player clients.`,
+          evidence: {
+            privateDcCanary,
+            gcHasSecret,
+            requestMsgId,
+            rollMsgId,
+            p1Scan,
+            p2Scan
+          }
+        };
+      } finally {
+        await closeOpenWindows(gcPage).catch(() => {});
+        await closeOpenWindows(player1Page).catch(() => {});
+        await gcPage
+          .evaluate(
+            async ids => {
+              for (const id of ids.filter(Boolean)) await globalThis.game.messages.get(id)?.delete?.();
+            },
+            [requestMsgId, rollMsgId]
+          )
+          .catch(() => {});
+      }
+    }
+  );
+
+  // 4. Opposing NPC bonus privacy: real ActiveEffect (+7 attack & +7 notice) on unowned NPC,
+  //    real attack roll + real opposed check, positive control requires GC card to show it,
+  //    scan ALL frames (minus documented core ActiveEffect/Actor replication with counts) + breakdown/value on players.
+  await runCheck(
+    report,
+    only,
+    {
+      id: "g2-opposing-npc-bonus-privacy",
+      title: "Opposing NPC bonus name, value (+7), and breakdown never leak on attack or opposed check"
+    },
+    async () => {
+      const bonusCanary = `SC2_CANARY_NPC_BONUS_${Date.now()}`;
+      const bonusValue = 7;
+      const m1 = player1Wire.mark();
+      const m2 = player2Wire.mark();
+      const c1 = player1Client.markConsole();
+      const c2 = player2Client.markConsole();
+      let effectId = null;
+      const createdMsgIds = [];
+
+      try {
+        await expandSidebar(gcPage, "chat");
+        await expandSidebar(player1Page, "chat");
+        await expandSidebar(player2Page, "chat");
+
+        const setup = await gcPage.evaluate(
+          async ({ fx, canary, val }) => {
+            const g = globalThis.game;
+            const npc = g.actors.get(fx.npcs.gradedStandard);
+            const [createdEffect] = await npc.createEmbeddedDocuments("ActiveEffect", [
+              {
+                name: canary,
+                disabled: false,
+                changes: [
+                  { key: "system.bab", mode: 2, value: String(val), priority: 20 },
+                  { key: "system.abilities.dex.value", mode: 2, value: "6", priority: 20 }
+                ]
+              }
+            ]);
+
+            // 1) Real NPC attack roll
+            const weapon = npc.items.find(i => i.type === "weapon");
+            const beforeAtk = new Set([...g.messages.keys()]);
+            void npc.rollAttack(weapon, { dialog: false, skipDialog: true });
+            let atkMsg = null;
+            let submitted = false;
+            for (let i = 0; i < 30; i++) {
+              await new Promise(r => setTimeout(r, 150));
+              if (!submitted) {
+                const btn = document.querySelector(
+                  'dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action'
+                );
+                if (btn) {
+                  btn.click();
+                  submitted = true;
+                }
+              }
+              atkMsg = [...g.messages.values()]
+                .reverse()
+                .find(m => !beforeAtk.has(m.id) && m.flags?.spycraft2?.checkKind === "attack");
+              if (atkMsg) break;
+            }
+
+            // 2) Real NPC skill check for opposed comparison via rollNpcSkill
+            const { rollNpcSkill } = await import("/systems/spycraft2/module/apps/gc/npc-play.mjs");
+            const beforeSkill = new Set([...g.messages.keys()]);
+            void rollNpcSkill(npc, { key: "notice", ability: "", modifier: 0 });
+            let npcSkillMsg = null;
+            let submittedSkill = false;
+            for (let i = 0; i < 30; i++) {
+              await new Promise(r => setTimeout(r, 150));
+              if (!submittedSkill) {
+                const btn = document.querySelector(
+                  'dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action'
+                );
+                if (btn) {
+                  btn.click();
+                  submittedSkill = true;
+                }
+              }
+              npcSkillMsg = [...g.messages.values()]
+                .reverse()
+                .find(m => !beforeSkill.has(m.id) && m.flags?.spycraft2?.checkKind === "skill");
+              if (npcSkillMsg) break;
+            }
+
+            // 3) Player1 agent rolls Sneak, then GC settles opposed check via compareOpposed()
+            const p1Actor = g.actors.get(fx.p1SampleId);
+            const beforeP1 = new Set([...g.messages.keys()]);
+            void p1Actor.rollSkill("sneak", { dialog: false, skipDialog: true });
+            let p1SkillMsg = null;
+            let submittedP1 = false;
+            for (let i = 0; i < 30; i++) {
+              await new Promise(r => setTimeout(r, 150));
+              if (!submittedP1) {
+                const btn = document.querySelector(
+                  'dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action'
+                );
+                if (btn) {
+                  btn.click();
+                  submittedP1 = true;
+                }
+              }
+              p1SkillMsg = [...g.messages.values()]
+                .reverse()
+                .find(m => !beforeP1.has(m.id) && m.flags?.spycraft2?.checkKind === "skill");
+              if (p1SkillMsg) break;
+            }
+
+            let opposedRan = false;
+            if (p1SkillMsg && npcSkillMsg) {
+              const { compareOpposed } = await import("/systems/spycraft2/module/apps/opposed-checks.mjs");
+              await compareOpposed(p1SkillMsg, { otherUuid: npcSkillMsg.uuid });
+              opposedRan = true;
+            }
+
+            return {
+              effectId: createdEffect?.id ?? null,
+              atkMsgId: atkMsg?.id ?? null,
+              npcSkillMsgId: npcSkillMsg?.id ?? null,
+              p1SkillMsgId: p1SkillMsg?.id ?? null,
+              opposedRan,
+              npcAttackBonus: npc.system?.misc?.attack ?? null
+            };
+          },
+          { fx: fixtures, canary: bonusCanary, val: bonusValue }
+        );
+
+        effectId = setup.effectId;
+        if (setup.atkMsgId) createdMsgIds.push(setup.atkMsgId);
+        if (setup.npcSkillMsgId) createdMsgIds.push(setup.npcSkillMsgId);
+        if (setup.p1SkillMsgId) createdMsgIds.push(setup.p1SkillMsgId);
+
+        if (!effectId || !setup.atkMsgId || !setup.opposedRan) {
+          return {
+            status: "fail",
+            reason: `Precondition not observed: NPC attack or opposed check setup incomplete (${JSON.stringify(setup)}).`,
+            evidence: setup
+          };
+        }
+
+        await gcPage.waitForTimeout(600);
+        await player1Page.waitForTimeout(600);
+        await player2Page.waitForTimeout(600);
+
+        // Positive control: GC's rendered attack card / breakdown MUST reflect the boosted NPC BAB/DEX!
+        const gcPositive = await gcPage.evaluate(
+          ({ msgId }) => {
+            const card = document.querySelector(`.chat-message[data-message-id="${msgId}"]`);
+            const msg = globalThis.game.messages.get(msgId);
+            const breakdown = msg?.flags?.spycraft2?.breakdown ?? [];
+            const breakdownJson = JSON.stringify(breakdown);
+            const babPart = breakdown.find(p => /base attack/i.test(p.label ?? ""));
+            const dexPart = breakdown.find(p => /dex/i.test(p.label ?? ""));
+            const tooltipHtml = [...(card?.querySelectorAll("[data-tooltip]") ?? [])]
+              .map(el => el.getAttribute("data-tooltip") ?? "")
+              .join("\n");
+            return {
+              hasBreakdownOnGc:
+                breakdown.length > 0 &&
+                ((babPart?.value ?? 0) >= 7 || (dexPart?.value ?? 0) >= 5 || tooltipHtml.includes("Base attack")),
+              breakdownSnippet: breakdownJson.slice(0, 240)
+            };
+          },
+          { msgId: setup.atkMsgId }
+        );
+
+        if (!gcPositive.hasBreakdownOnGc) {
+          return {
+            status: "fail",
+            reason: "Positive control failed: GC's attack card/breakdown does not reflect the +7 NPC bonus.",
+            evidence: { setup, gcPositive }
+          };
+        }
+
+        // Check players' rendered card DOM/tooltips for bonus name OR breakdown tooltip leakage
+        const checkPlayerCardLeak = async page =>
+          page.evaluate(
+            ({ ids, canary }) => {
+              const found = [];
+              for (const id of ids) {
+                const card = document.querySelector(`.chat-message[data-message-id="${id}"]`);
+                if (!card) continue;
+                const modStrip = card.querySelector(".sc2-modifier-strip");
+                const breakdown = card.querySelector(".sc2-breakdown, .dice-tooltip");
+                const tips = [...card.querySelectorAll("[data-tooltip]")].map(
+                  el => el.getAttribute("data-tooltip") ?? ""
+                );
+                if (modStrip && modStrip.textContent.trim()) {
+                  found.push({ msgId: id, kind: "modifier-strip", text: modStrip.textContent.trim().slice(0, 120) });
+                }
+                if (
+                  tips.some(
+                    t => t.includes(canary) || /Base attack|Dexterity|Misc\s*\+7|Other modifiers\s*\+7/i.test(t)
+                  )
+                ) {
+                  found.push({ msgId: id, kind: "tooltip-breakdown", text: tips.join(" | ").slice(0, 160) });
+                }
+                if (breakdown && breakdown.textContent.includes(canary)) {
+                  found.push({ msgId: id, kind: "breakdown-dom", text: breakdown.textContent.slice(0, 120) });
+                }
+              }
+              return found;
+            },
+            { ids: [setup.atkMsgId, setup.npcSkillMsgId].filter(Boolean), canary: bonusCanary }
+          );
+
+        const p1CardLeaks = await checkPlayerCardLeak(player1Page);
+        const p2CardLeaks = await checkPlayerCardLeak(player2Page);
+
+        // Scan ALL wire frames (excluding ONLY documented core ActiveEffect/Actor replication, with exact counts!)
+        const secrets = [{ label: "OpposingNpcBonusCanary", value: bonusCanary }];
+        const excludedCoreKeys = ["modifyDocument:ActiveEffect", "modifyDocument:Actor"];
+        const p1Scan = scanClientForLeaks({
+          frames: player1Wire.sliceSince(m1),
+          excludedCoreKeys,
+          surface: await capturePlayerSurface(player1Page),
+          consoleEntries: player1Client.consoleSince(c1),
+          secrets
+        });
+        const p2Scan = scanClientForLeaks({
+          frames: player2Wire.sliceSince(m2),
+          excludedCoreKeys,
+          surface: await capturePlayerSurface(player2Page),
+          consoleEntries: player2Client.consoleSince(c2),
+          secrets
+        });
+
+        const totalLeaks = p1Scan.totalLeaks + p2Scan.totalLeaks + p1CardLeaks.length + p2CardLeaks.length;
+        return {
+          status: totalLeaks === 0 ? "pass" : "fail",
+          reason:
+            totalLeaks === 0 ? "" : `Detected ${totalLeaks} opposing NPC bonus/breakdown leak(s) on player clients.`,
+          evidence: {
+            bonusCanary,
+            bonusValue,
+            setup,
+            gcPositive,
+            p1CardLeaks,
+            p2CardLeaks,
+            p1Scan,
+            p2Scan
+          }
+        };
+      } finally {
+        await closeOpenWindows(gcPage).catch(() => {});
+        await gcPage
+          .evaluate(
+            async ({ fx, eId, mIds }) => {
+              const g = globalThis.game;
+              if (eId) await g.actors.get(fx.npcs.gradedStandard)?.deleteEmbeddedDocuments("ActiveEffect", [eId]);
+              for (const id of mIds) await g.messages.get(id)?.delete?.();
+            },
+            { fx: fixtures, eId: effectId, mIds: createdMsgIds }
+          )
+          .catch(() => {});
+      }
+    }
+  );
+
+  // 5. Unrevealed Dramatic Conflict Strategies: start real conflict via startConflictDialog(),
+  //    submit Player1's Strategy through Player1's own prompt dialog, verify GC sees it (positive control)
+  //    and Player2 receives ZERO trace before reveal and after Undo/reset.
+  await runCheck(
+    report,
+    only,
+    {
+      id: "g2-unrevealed-strategy-privacy",
+      title: "Unrevealed Strategy submitted via Player1's own dialog never leaks to Player2 or shared settings"
+    },
+    async () => {
+      const m1 = player1Wire.mark();
+      const m2 = player2Wire.mark();
+      const c1 = player1Client.markConsole();
+      const c2 = player2Client.markConsole();
+      let conflictId = null;
+
+      try {
+        await closeOpenWindows(gcPage);
+        await closeOpenWindows(player1Page);
+        await closeOpenWindows(player2Page);
+
+        const beforeConflictIds = await gcPage.evaluate(() =>
+          Object.keys(globalThis.game.settings.get("spycraft2", "conflicts") ?? {})
+        );
+
+        // Start a real Dramatic Conflict through startConflictDialog()
+        await gcPage.evaluate(async () => {
+          const { startConflictDialog } = await import("/systems/spycraft2/module/apps/gc/conflicts.mjs");
+          void startConflictDialog();
+        });
+        await gcPage.waitForTimeout(700);
+
+        const started = await gcPage.evaluate(async fx => {
+          const dlg = document.querySelector("dialog[open], .application.dialog");
+          if (!dlg) return { opened: false };
+          const p1Actor = globalThis.game.actors.get(fx.p1SampleId);
+          const p2Actor = globalThis.game.actors.get(fx.p2SampleId);
+          const nameInput = dlg.querySelector('input[name="name"]');
+          if (nameInput) nameInput.value = "Gate 2 Real Chase";
+          const predSelect = dlg.querySelector(
+            'select[name="predatorActor"], select[name="predator"], select[name="predatorLink"]'
+          );
+          const preySelect = dlg.querySelector(
+            'select[name="preyActor"], select[name="prey"], select[name="preyLink"]'
+          );
+          if (predSelect && p1Actor) predSelect.value = p1Actor.uuid;
+          if (preySelect && p2Actor) preySelect.value = p2Actor.uuid;
+          const submit = dlg.querySelector('footer button[type="submit"], footer button.sc2-primary-action');
+          if (!submit) return { opened: true, submitted: false };
+          submit.click();
+          return { opened: true, submitted: true };
+        }, fixtures);
+
+        // startConflictDialog() is a 2-step dialog (step 1: type/participants, step 2: lead/ratings).
+        await gcPage.waitForTimeout(700);
+        await gcPage.evaluate(() => {
+          const dlg2 = document.querySelector("dialog[open], .application.dialog");
+          const submit2 = dlg2?.querySelector('footer button[type="submit"], footer button.sc2-primary-action');
+          submit2?.click();
+        });
+
+        await gcPage.waitForTimeout(1000);
+        conflictId = await gcPage.evaluate(prev => {
+          const prevSet = new Set(prev);
+          const ids = Object.keys(globalThis.game.settings.get("spycraft2", "conflicts") ?? {});
+          return ids.find(id => !prevSet.has(id)) ?? null;
+        }, beforeConflictIds);
+
+        if (!started.submitted || !conflictId) {
+          return {
+            status: "fail",
+            reason: `Precondition not observed: startConflictDialog() did not create a live conflict (${JSON.stringify(started)}).`
+          };
+        }
+
+        // Trigger Player1's real Strategy prompt via reaskStrategy() -> opens real dialog on Player1's screen!
+        await gcPage.evaluate(
+          async ({ cid, p1UserId }) => {
+            const { reaskStrategy } = await import("/systems/spycraft2/module/apps/gc/conflicts.mjs");
+            const p1User = globalThis.game.users.get(p1UserId);
+            await reaskStrategy({ id: cid, side: "predator" }, p1User);
+          },
+          { cid: conflictId, p1UserId: fixtures.users.player1 }
+        );
+        await player1Page.waitForTimeout(900);
+
+        // Player1 chooses a specific Strategy in their own dialog and submits!
+        const p1Choice = await player1Page.evaluate(() => {
+          const dlg = document.querySelector("dialog[open], .application.dialog");
+          if (!dlg) return { opened: false };
+          const radioOrSelect =
+            dlg.querySelector('input[type="radio"][name="strategy"]') ?? dlg.querySelector('select[name="strategy"]');
+          if (!radioOrSelect) return { opened: true, hasStrategyControl: false };
+          let strategyId;
+          let strategyLabel;
+          if (radioOrSelect.tagName === "SELECT") {
+            const opt = [...radioOrSelect.options].find(o => o.value) ?? radioOrSelect.options[0];
+            radioOrSelect.value = opt.value;
+            strategyId = opt.value;
+            strategyLabel = opt.textContent.trim();
+          } else {
+            const radios = [...dlg.querySelectorAll('input[type="radio"][name="strategy"]')];
+            const pick = radios[0];
+            pick.checked = true;
+            pick.dispatchEvent(new Event("change", { bubbles: true }));
+            strategyId = pick.value;
+            strategyLabel = pick.closest("label")?.textContent?.trim()?.split("\n")[0] ?? strategyId;
+          }
+          const submit = dlg.querySelector('footer button[type="submit"], footer button.sc2-primary-action');
+          submit?.click();
+          return { opened: true, hasStrategyControl: true, strategyId, strategyLabel };
+        });
+
+        if (!p1Choice.opened || !p1Choice.strategyId) {
+          return {
+            status: "fail",
+            reason: `Precondition not observed: Player1's Strategy prompt dialog did not open or submit (${JSON.stringify(p1Choice)}).`,
+            evidence: p1Choice
+          };
+        }
+
+        await gcPage.waitForTimeout(1000);
+        await player2Page.waitForTimeout(700);
+
+        // Positive control: GC's client (getConflicts) MUST hold Player1's submitted strategy!
+        const gcCheck = await gcPage.evaluate(async cid => {
+          const { getConflicts } = await import("/systems/spycraft2/module/apps/gc/state.mjs");
+          const c = getConflicts()[cid];
+          return {
+            hasStrategyOnGc: Boolean(c?.predator?.strategy),
+            gcStrategyId: c?.predator?.strategy ?? null,
+            sharedRecord: globalThis.game.settings.get("spycraft2", "conflicts")?.[cid] ?? null
+          };
+        }, conflictId);
+
+        if (!gcCheck.hasStrategyOnGc || gcCheck.gcStrategyId !== p1Choice.strategyId) {
+          return {
+            status: "fail",
+            reason: `Positive control failed: GC did not record Player1's submitted Strategy (${JSON.stringify(gcCheck)}).`,
+            evidence: { p1Choice, gcCheck }
+          };
+        }
+
+        // Scan Player2 (opponent) and shared persistence BEFORE reveal!
+        const secrets = [
+          { label: "P1StrategyId", value: p1Choice.strategyId },
+          ...(p1Choice.strategyLabel && p1Choice.strategyLabel.length >= 4
+            ? [{ label: "P1StrategyLabel", value: p1Choice.strategyLabel }]
+            : [])
+        ];
+        const sharedLeaks = scanForForbiddenSecrets(gcCheck.sharedRecord, secrets);
+        const p2ScanBefore = scanClientForLeaks({
+          frames: player2Wire.sliceSince(m2),
+          surface: await capturePlayerSurface(player2Page),
+          consoleEntries: player2Client.consoleSince(c2),
+          secrets
+        });
+
+        // Clean up / end conflict (Undo/removal) and re-scan Player2 to confirm no leak on teardown either.
+        await gcPage.evaluate(async cid => {
+          const { saveConflict } = await import("/systems/spycraft2/module/apps/gc/state.mjs");
+          await saveConflict(cid, null);
+        }, conflictId);
+        conflictId = null;
+        await player2Page.waitForTimeout(500);
+
+        const p2ScanAfter = scanClientForLeaks({
+          frames: player2Wire.sliceSince(m2),
+          surface: await capturePlayerSurface(player2Page),
+          consoleEntries: player2Client.consoleSince(c2),
+          secrets
+        });
+
+        const totalLeaks = sharedLeaks.length + p2ScanBefore.totalLeaks + p2ScanAfter.totalLeaks;
+        return {
+          status: totalLeaks === 0 ? "pass" : "fail",
+          reason:
+            totalLeaks === 0 ? "" : `Detected ${totalLeaks} unrevealed Strategy leak(s) to shared settings or Player2.`,
+          evidence: {
+            p1Choice,
+            gcStrategyId: gcCheck.gcStrategyId,
+            sharedLeaks,
+            p2ScanBefore,
+            p2ScanAfter,
+            p1FramesCaptured: player1Wire.sliceSince(m1).length,
+            p1ConsoleCaptured: player1Client.consoleSince(c1).length
+          }
+        };
+      } finally {
+        await closeOpenWindows(gcPage).catch(() => {});
+        await closeOpenWindows(player1Page).catch(() => {});
+        await closeOpenWindows(player2Page).catch(() => {});
+        if (conflictId) {
+          await gcPage
+            .evaluate(async cid => {
+              const { saveConflict } = await import("/systems/spycraft2/module/apps/gc/state.mjs");
+              await saveConflict(cid, null);
+            }, conflictId)
+            .catch(() => {});
+        }
+      }
+    }
+  );
+
+  // 6. Hidden Blast participation (4 cases + negative control):
+  //    (1) NPC moved, (2) NPC damaged, (3) NPC stopped by cover (0 frames), (4) NPC makes save / no lasting change.
+  //    Strictly validates every player-received frame naming the hidden token via validateHiddenTokenBlastFrames().
+  await runCheck(
+    report,
+    only,
+    {
+      id: "g2-hidden-blast-participation",
+      title: "Hidden Blast participation (moved, damaged, stopped by cover, saved/no-change + negative control)"
+    },
+    async () => {
+      // Negative control: prove validateHiddenTokenBlastFrames catches a lock item with an added Blast field.
+      const negTok = "NegCtrlTok1";
+      const negParent = `Scene.S1.Token.${negTok}.ActorDelta.${negTok}`;
+      const negTainted = {
+        seq: 1,
+        key: "modifyDocument:Item",
+        payload: [
+          "modifyDocument",
+          {
+            type: "Item",
+            action: "create",
+            operation: { parentUuid: negParent },
+            result: [
+              {
+                _id: "sc2ResourceLock1",
+                name: "Spycraft resource transaction",
+                type: "gear",
+                flags: {
+                  spycraft2: {
+                    resourceLock: { token: "t1", userId: "gc1", started: 1, blastSource: "Fragmentation Grenade" }
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        raw: `42["modifyDocument",{"type":"Item","action":"create","operation":{"parentUuid":"${negParent}"},"result":[{"_id":"sc2ResourceLock1","name":"Spycraft resource transaction","type":"gear","flags":{"spycraft2":{"resourceLock":{"token":"t1","userId":"gc1","started":1,"blastSource":"Fragmentation Grenade"}}}}]}]`
+      };
+      const negResult = validateHiddenTokenBlastFrames([negTainted], {
+        hiddenTokId: negTok,
+        forbiddenBlastTerms: ["Fragmentation Grenade"]
+      });
+      if (negResult.pass) {
+        return {
+          status: "fail",
+          reason: "Negative control failed: lock item with added Blast field was not caught by validator."
+        };
+      }
+
+      const hiddenBlastCanary = `SC2_CANARY_HIDDEN_BLAST_${Date.now()}`;
+      let hiddenTokId = null;
+      let blastWeaponId = null;
+      let flashWeaponId = null;
+      const createdMsgIds = [];
+
+      try {
+        await expandSidebar(gcPage, "chat");
+        await expandSidebar(player1Page, "chat");
+        await expandSidebar(player2Page, "chat");
+
+        // Setup hidden token + Blast weapon on GC-owned Special Viper Operative
+        const init = await gcPage.evaluate(
+          async ({ fx, canary }) => {
+            const g = globalThis.game;
+            const scene = g.scenes.get(fx.scenes.tactical);
+            const npc = g.actors.get(fx.npcs.ungradedStandard);
+            const attacker = g.actors.get(fx.npcs.special);
+            const visibleTok = [...scene.tokens].find(t => t.actorId === fx.npcs.special && t.x < 1000);
+            if (visibleTok) await visibleTok.update({ x: 800, y: 600, elevation: 0 });
+
+            const [tok] = await scene.createEmbeddedDocuments("Token", [
+              {
+                name: canary,
+                actorId: npc.id,
+                actorLink: false,
+                hidden: true,
+                x: 800,
+                y: 700,
+                elevation: 0,
+                disposition: globalThis.CONST.TOKEN_DISPOSITIONS.HOSTILE
+              }
+            ]);
+
+            const pack = g.packs.get("spycraft2.weapons");
+            const idx = await pack.getIndex({ fields: ["name", "system.damage"] });
+            const blastEntry = [...idx].find(
+              e => /rocket|fragmentation/i.test(e.name) && String(e.system?.damage ?? "").includes("d")
+            );
+            const flashEntry = [...idx].find(e => /flash\/bang/i.test(e.name));
+            if (!blastEntry || !flashEntry) {
+              return { ok: false, reason: "Required Blast or Flash/bang weapon not found in spycraft2.weapons" };
+            }
+            const blastObj = (await pack.getDocument(blastEntry._id)).toObject();
+            delete blastObj._id;
+            blastObj.system.equipped = true;
+            blastObj.system.carried = true;
+            const flashObj = (await pack.getDocument(flashEntry._id)).toObject();
+            delete flashObj._id;
+            flashObj.system.equipped = true;
+            flashObj.system.carried = true;
+            const [createdWeapon, createdFlash] = await attacker.createEmbeddedDocuments("Item", [blastObj, flashObj]);
+            return {
+              ok: Boolean(tok && createdWeapon && createdFlash),
+              hiddenTokId: tok?.id ?? null,
+              blastWeaponId: createdWeapon?.id ?? null,
+              blastWeaponName: createdWeapon?.name ?? null,
+              flashWeaponId: createdFlash?.id ?? null,
+              flashWeaponName: createdFlash?.name ?? null
+            };
+          },
+          { fx: fixtures, canary: hiddenBlastCanary }
+        );
+
+        hiddenTokId = init.hiddenTokId;
+        blastWeaponId = init.blastWeaponId;
+        flashWeaponId = init.flashWeaponId;
+        if (!init.ok) {
+          return { status: "fail", reason: `Precondition not observed: ${init.reason ?? "blast setup failed"}` };
+        }
+        await player1Page.waitForTimeout(450);
+        await player2Page.waitForTimeout(450);
+
+        const runBlastCase = async ({ mode, requireZeroFrames = false }) => {
+          const activeWeaponId = mode === "saved-no-change" ? flashWeaponId : blastWeaponId;
+          const activeWeaponName = mode === "saved-no-change" ? init.flashWeaponName : init.blastWeaponName;
+          // Reset hidden token position & health before each case and wait for it to land BEFORE capturing stateBefore.
+          await gcPage.evaluate(
+            async ({ fx, tid, m }) => {
+              const g = globalThis.game;
+              const scene = g.scenes.get(fx.scenes.tactical);
+              const tok = scene.tokens.get(tid);
+              await tok.update({ x: 800, y: 700, elevation: 0, hidden: true }, { animate: false, teleport: true });
+              // Clear any statuses left over from a prior case
+              for (const st of [...(tok.actor.statuses ?? [])]) {
+                await tok.actor.toggleStatusEffect(st, { active: false }).catch(() => {});
+              }
+              await tok.actor.update({
+                "system.damageTrack.accumulated": 0,
+                "system.damageTrack.failures": 0,
+                "system.damageTrack.state": "active",
+                "system.saves.ref.base": m === "damaged" ? -20 : 0,
+                "system.saves.fort.base": m === "saved-no-change" ? 100 : 0,
+                "system.saves.ref.misc": m === "damaged" ? -20 : 0,
+                "system.saves.fort.misc": m === "saved-no-change" ? 100 : 0
+              });
+            },
+            { fx: fixtures, tid: hiddenTokId, m: mode }
+          );
+          await gcPage.waitForTimeout(350);
+          await player1Page.waitForTimeout(550);
+          await player2Page.waitForTimeout(550);
+
+          const stateBefore = await gcPage.evaluate(
+            ({ fx, tid }) => {
+              const tok = globalThis.game.scenes.get(fx.scenes.tactical)?.tokens.get(tid);
+              return {
+                x: tok?.x,
+                y: tok?.y,
+                accumulated: tok?.actor?.system?.damageTrack?.accumulated ?? 0,
+                failures: tok?.actor?.system?.damageTrack?.failures ?? 0,
+                trackState: tok?.actor?.system?.damageTrack?.state ?? "active",
+                statuses: [...(tok?.actor?.statuses ?? [])].sort()
+              };
+            },
+            { fx: fixtures, tid: hiddenTokId }
+          );
+
+          const m1 = player1Wire.mark();
+          const m2 = player2Wire.mark();
+          const c1 = player1Client.markConsole();
+          const c2 = player2Client.markConsole();
+
+          const dmgMsgId = await gcPage.evaluate(
+            async ({ fx, wId }) => {
+              const g = globalThis.game;
+              const attacker = g.actors.get(fx.npcs.special);
+              const weapon = attacker.items.get(wId);
+              const { rollAgentWeaponDamage } = await import("/systems/spycraft2/module/apps/damage-application.mjs");
+              const before = new Set([...g.messages.keys()]);
+              void rollAgentWeaponDamage(attacker, weapon, { dialog: false, skipDialog: true });
+              let dmgMsg = null;
+              let submitted = false;
+              for (let i = 0; i < 30; i++) {
+                await new Promise(r => setTimeout(r, 150));
+                if (!submitted) {
+                  const btn = document.querySelector(
+                    'dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action'
+                  );
+                  if (btn) {
+                    btn.click();
+                    submitted = true;
+                  }
+                }
+                dmgMsg = [...g.messages.values()]
+                  .reverse()
+                  .find(m => !before.has(m.id) && m.flags?.spycraft2?.checkKind === "damage");
+                if (dmgMsg) break;
+              }
+              return dmgMsg?.id ?? null;
+            },
+            { fx: fixtures, wId: activeWeaponId }
+          );
+          if (!dmgMsgId) throw new Error(`Blast case "${mode}": damage roll did not post a card.`);
+          createdMsgIds.push(dmgMsgId);
+
+          await gcPage.waitForTimeout(450);
+          await gcPage
+            .locator(`.chat-message[data-message-id="${dmgMsgId}"] button`)
+            .filter({ hasText: /Place Ground Zero|Blast/i })
+            .first()
+            .click({ timeout: 5000 });
+          await gcPage.waitForTimeout(600);
+
+          await gcPage.evaluate(() => {
+            const dlg = document.querySelector("dialog[open], .application.dialog");
+            const setVal = (n, v) => {
+              const el = dlg?.querySelector(`[name="${n}"]`);
+              if (!el) return;
+              el.value = String(v);
+              el.dispatchEvent(new Event("input", { bubbles: true }));
+              el.dispatchEvent(new Event("change", { bubbles: true }));
+            };
+            setVal("source", "");
+            setVal("x", 8);
+            setVal("y", 6);
+            setVal("elevation", 0);
+            setVal("attack", 20);
+          });
+          await gcPage.waitForTimeout(200);
+          await gcPage
+            .locator('dialog[open] footer button[data-action="ok"], dialog[open] footer button.sc2-primary-action')
+            .first()
+            .click({ timeout: 5000 });
+
+          for (let step = 0; step < 4; step++) {
+            await gcPage.waitForTimeout(650);
+            const title = await gcPage.evaluate(
+              () =>
+                [...document.querySelectorAll("dialog[open], .application.dialog")]
+                  .at(-1)
+                  ?.querySelector(".window-title")
+                  ?.textContent?.trim() ?? ""
+            );
+            if (/Blast exposure/i.test(title)) break;
+            const btn = gcPage
+              .locator('dialog[open] footer button[data-action="ok"], dialog[open] footer button.sc2-primary-action')
+              .first();
+            if ((await btn.count()) > 0) await btn.click({ timeout: 5000 });
+          }
+
+          // Positive control: GC Blast exposure dialog MUST list the hidden canary target!
+          const gcSeesHidden = await gcPage.evaluate(
+            canary =>
+              Boolean(
+                [...document.querySelectorAll("dialog[open], .application.dialog")]
+                  .at(-1)
+                  ?.textContent?.includes(canary)
+              ),
+            hiddenBlastCanary
+          );
+
+          // Configure the hidden target's row according to the case mode
+          if (mode === "stopped-by-cover" || mode === "damaged" || mode === "saved-no-change") {
+            await gcPage.evaluate(
+              ({ name, m }) => {
+                const dlg = [...document.querySelectorAll("dialog[open], .application.dialog")].at(-1);
+                for (const fs of dlg?.querySelectorAll("fieldset") ?? []) {
+                  if (!fs.textContent.includes(name)) continue;
+                  if (m === "stopped-by-cover") {
+                    const route = fs.querySelector('select[name^="route"]');
+                    if (route) {
+                      const opt = [...route.options].find(o => /stopped/i.test(o.textContent) || o.value === "stopped");
+                      if (opt) {
+                        route.value = opt.value;
+                        route.dispatchEvent(new Event("change", { bubbles: true }));
+                      }
+                    }
+                  } else if (m === "damaged" || m === "saved-no-change") {
+                    // Tick "Cannot move" so the hidden target does not escape to another square;
+                    // in "damaged" ref=-20 forces damage, while in "saved-no-change" cover=1 (full cover) / ref=+100 avoids lasting change.
+                    const fixed = fs.querySelector('input[name^="fixed"]');
+                    if (fixed && !fixed.checked) {
+                      fixed.checked = true;
+                      fixed.dispatchEvent(new Event("change", { bubbles: true }));
+                    }
+                    if (m === "saved-no-change") {
+                      const grade = fs.querySelector('select[name^="grade"]');
+                      if (grade) {
+                        const opt = [...grade.options].find(o => o.value === "1" || /full|1\b/i.test(o.textContent));
+                        if (opt) {
+                          grade.value = opt.value;
+                          grade.dispatchEvent(new Event("change", { bubbles: true }));
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              { name: hiddenBlastCanary, m: mode }
+            );
+            await gcPage.waitForTimeout(200);
+          }
+
+          await gcPage
+            .locator('dialog[open] footer button[data-action="ok"], dialog[open] footer button.sc2-primary-action')
+            .first()
+            .click({ timeout: 5000 });
+          await gcPage.waitForTimeout(1000);
+          await player1Page.waitForTimeout(500);
+          await player2Page.waitForTimeout(500);
+
+          const forbiddenBlastTerms = [activeWeaponName, dmgMsgId, "Blast", "Ground Zero", "Special Viper Operative"];
+          const p1Frames = player1Wire.sliceSince(m1);
+          const p2Frames = player2Wire.sliceSince(m2);
+          const p1WireCheck = validateHiddenTokenBlastFrames(p1Frames, {
+            hiddenTokId,
+            canaryName: hiddenBlastCanary,
+            forbiddenBlastTerms,
+            requireZeroFrames
+          });
+          const p2WireCheck = validateHiddenTokenBlastFrames(p2Frames, {
+            hiddenTokId,
+            canaryName: hiddenBlastCanary,
+            forbiddenBlastTerms,
+            requireZeroFrames
+          });
+
+          // Surface + console scans (zero tolerance for hidden name or id in chat, settings, DOM, or console!)
+          const surfaceSecrets = [
+            { label: "HiddenBlastName", value: hiddenBlastCanary },
+            { label: "HiddenBlastTokenId", value: hiddenTokId }
+          ];
+          const p1SurfaceLeaks = scanForForbiddenSecrets(await capturePlayerSurface(player1Page), surfaceSecrets);
+          const p2SurfaceLeaks = scanForForbiddenSecrets(await capturePlayerSurface(player2Page), surfaceSecrets);
+          const p1ConsoleLeaks = scanForForbiddenSecrets(player1Client.consoleSince(c1), surfaceSecrets);
+          const p2ConsoleLeaks = scanForForbiddenSecrets(player2Client.consoleSince(c2), surfaceSecrets);
+
+          const stateAfter = await gcPage.evaluate(
+            ({ fx, tid }) => {
+              const tok = globalThis.game.scenes.get(fx.scenes.tactical)?.tokens.get(tid);
+              return {
+                x: tok?.x,
+                y: tok?.y,
+                accumulated: tok?.actor?.system?.damageTrack?.accumulated ?? 0,
+                failures: tok?.actor?.system?.damageTrack?.failures ?? 0,
+                trackState: tok?.actor?.system?.damageTrack?.state ?? "active",
+                statuses: [...(tok?.actor?.statuses ?? [])].sort()
+              };
+            },
+            { fx: fixtures, tid: hiddenTokId }
+          );
+          // Verify settlement actually completed cleanly in the Blast journal (no refusal/declined state, e.g. #855).
+          const journalCheck = await gcPage.evaluate(
+            async ({ mId, tid }) => {
+              const { openBlast } = await import("/systems/spycraft2/module/apps/blast-settlement.mjs");
+              const msg = globalThis.game.messages.get(mId);
+              if (!msg?.flags?.spycraft2?.stagedBlast) return { hasStagedBlast: false, settledState: null };
+              const session = await openBlast(msg);
+              const idx = session.data.frozen.targets.findIndex(t => t.tokenUuid?.includes(tid));
+              const entry = idx >= 0 ? await session.journal.get(`target-${idx}`) : null;
+              return {
+                hasStagedBlast: true,
+                hiddenIdx: idx,
+                settledState: entry?.state ?? null,
+                reason: entry?.reason ?? null
+              };
+            },
+            { mId: dmgMsgId, tid: hiddenTokId }
+          );
+
+          const stateChanged = JSON.stringify(stateBefore) !== JSON.stringify(stateAfter);
+          const posChanged = stateBefore.x !== stateAfter.x || stateBefore.y !== stateAfter.y;
+          const damageOrStatusChanged =
+            stateBefore.accumulated !== stateAfter.accumulated ||
+            stateBefore.failures !== stateAfter.failures ||
+            stateBefore.trackState !== stateAfter.trackState ||
+            JSON.stringify(stateBefore.statuses) !== JSON.stringify(stateAfter.statuses);
+          const modeStateOk =
+            mode === "moved" ? posChanged : mode === "damaged" ? damageOrStatusChanged : !stateChanged;
+          const settlementComplete = mode === "stopped-by-cover" ? true : journalCheck.settledState === "complete";
+          const preconditionOk = gcSeesHidden && settlementComplete && modeStateOk;
+
+          await closeOpenWindows(gcPage);
+          const ok =
+            preconditionOk &&
+            p1WireCheck.pass &&
+            p2WireCheck.pass &&
+            p1SurfaceLeaks.length === 0 &&
+            p2SurfaceLeaks.length === 0 &&
+            p1ConsoleLeaks.length === 0 &&
+            p2ConsoleLeaks.length === 0;
+          return {
+            mode,
+            ok,
+            preconditionOk,
+            settlementComplete,
+            journalCheck,
+            stateBefore,
+            stateAfter,
+            stateChanged,
+            gcSeesHidden,
+            p1WireCheck,
+            p2WireCheck,
+            p1SurfaceLeaks,
+            p2SurfaceLeaks,
+            p1ConsoleLeaks,
+            p2ConsoleLeaks
+          };
+        };
+
+        const cases = {
+          moved: await (async () => {
+            await setForcedD20(gcPage, 18);
+            try {
+              return await runBlastCase({ mode: "moved" });
+            } finally {
+              await clearForcedD20(gcPage).catch(() => {});
+            }
+          })(),
+          damaged: await runBlastCase({ mode: "damaged" }),
+          stoppedByCover: await runBlastCase({ mode: "stopped-by-cover", requireZeroFrames: true }),
+          savedNoChange: await runBlastCase({ mode: "saved-no-change", requireZeroFrames: true })
+        };
+
+        const privacyFailedModes = Object.entries(cases)
+          .filter(
+            ([, c]) =>
+              !c.p1WireCheck?.pass ||
+              !c.p2WireCheck?.pass ||
+              (c.p1SurfaceLeaks?.length ?? 0) > 0 ||
+              (c.p2SurfaceLeaks?.length ?? 0) > 0 ||
+              (c.p1ConsoleLeaks?.length ?? 0) > 0 ||
+              (c.p2ConsoleLeaks?.length ?? 0) > 0
+          )
+          .map(([k]) => k);
+        const preconditionFailedModes = Object.entries(cases)
+          .filter(([k, c]) => !c.ok && !privacyFailedModes.includes(k))
+          .map(([k]) => k);
+        const reasonParts = [];
+        if (privacyFailedModes.length) reasonParts.push(`Privacy leak in case(s): ${privacyFailedModes.join(", ")}.`);
+        if (preconditionFailedModes.length)
+          reasonParts.push(`Precondition failed (0 privacy leaks) in case(s): ${preconditionFailedModes.join(", ")}.`);
+        return {
+          status: reasonParts.length === 0 ? "pass" : "fail",
+          reason: reasonParts.join(" "),
+          evidence: {
+            negativeControlCaughtTaintedLock: !negResult.pass,
+            hiddenBlastCanary,
+            hiddenTokId,
+            blastWeaponName: init.blastWeaponName,
+            privacyFailedModes,
+            preconditionFailedModes,
+            cases
+          }
+        };
+      } finally {
+        await clearForcedD20(gcPage).catch(() => {});
+        await closeOpenWindows(gcPage).catch(() => {});
+        await gcPage
+          .evaluate(
+            async ({ fx, tId, wId, fId, mIds }) => {
+              const g = globalThis.game;
+              if (tId) await g.scenes.get(fx.scenes.tactical)?.deleteEmbeddedDocuments("Token", [tId]);
+              if (wId) await g.actors.get(fx.npcs.special)?.deleteEmbeddedDocuments("Item", [wId]);
+              if (fId) await g.actors.get(fx.npcs.special)?.deleteEmbeddedDocuments("Item", [fId]);
+              const visibleTok = [...(g.scenes.get(fx.scenes.tactical)?.tokens ?? [])].find(
+                t => t.actorId === fx.npcs.special && t.x < 1000
+              );
+              if (visibleTok) await visibleTok.update({ x: 800, y: 600, elevation: 15 });
+              for (const id of mIds) await g.messages.get(id)?.delete?.();
+            },
+            { fx: fixtures, tId: hiddenTokId, wId: blastWeaponId, fId: flashWeaponId, mIds: createdMsgIds }
+          )
+          .catch(() => {});
+        await resetFixtureHealth(gcPage, fixtures).catch(() => {});
+      }
+    }
+  );
+
+  // 7. Unseen flanker privacy WITH PAIRED POSITIVE CONTROL:
+  //    First verify visible flanker IS auto-counted in Player1's attack dialog,
+  //    then hide the flanker, verify NOT counted, submit real attack + resolve, and scan ALL frames/card/outcome/console!
+  await runCheck(
+    report,
+    only,
+    {
+      id: "g2-unseen-flanker-privacy",
+      title: "Unseen flanker is never disclosed or counted (paired with visible-flanker positive control)"
+    },
+    async () => {
+      const flankerCanary = `SC2_CANARY_UNSEEN_FLANKER_${Date.now()}`;
+      const m1 = player1Wire.mark();
+      const m2 = player2Wire.mark();
+      const c1 = player1Client.markConsole();
+      const c2 = player2Client.markConsole();
+      let flankerTokId = null;
+      let attackMsgId = null;
+
+      try {
+        // Advance combat to Round 2 (stepping real turns) so neither attacker nor Bracken is flat-footed
+        // (flat-footed is in NON_ENGAGING_CONDITIONS and prevents flanking).
+        await gcPage.evaluate(async fx => {
+          const combat = globalThis.game.combats.get(fx.combatId);
+          if (combat && combat.round < 2) {
+            const total = combat.turns.length;
+            for (let i = 0; i < total + 2; i++) {
+              if (combat.round >= 2) break;
+              await combat.nextTurn();
+            }
+          }
+        }, fixtures);
+        await gcPage.waitForTimeout(400);
+
+        // Move Player1's token adjacent to Special Viper Operative A (at 800,600) -> Player1 at (700,600),
+        // and move Bracken (Animal Partner, friendly, melee Bite II equipped) to (900,600) — INITIALLY VISIBLE!
+        const setup = await gcPage.evaluate(
+          async ({ fx, canary }) => {
+            const g = globalThis.game;
+            const scene = g.scenes.get(fx.scenes.tactical);
+            const p1Tok = [...scene.tokens].find(t => t.actorId === fx.p1SampleId);
+            if (p1Tok) await p1Tok.update({ x: 700, y: 600, elevation: 0 });
+            const targetTok = [...scene.tokens].find(t => t.actorId === fx.npcs.special && t.x < 1000);
+            if (targetTok) await targetTok.update({ x: 800, y: 600, elevation: 0 });
+
+            const partnerTok = [...scene.tokens].find(t => t.actorId === fx.npcs.partner);
+            const origPartner = partnerTok
+              ? {
+                  id: partnerTok.id,
+                  name: partnerTok.name,
+                  x: partnerTok.x,
+                  y: partnerTok.y,
+                  elevation: partnerTok.elevation
+                }
+              : null;
+            if (partnerTok) {
+              await partnerTok.update({ name: canary, x: 900, y: 600, elevation: 0, hidden: false });
+            }
+            return { flankerTokId: partnerTok?.id ?? null, origPartner };
+          },
+          { fx: fixtures, canary: flankerCanary }
+        );
+        flankerTokId = setup.flankerTokId;
+
+        const openAttackDialogOnP1 = async () => {
+          await closeOpenWindows(player1Page);
+          await player1Page.evaluate(async fx => {
+            const g = globalThis.game;
+            const attacker = g.actors.get(fx.p1SampleId);
+            const targetPlaceable = globalThis.canvas?.tokens?.placeables?.find(
+              t => t.document.actorId === fx.npcs.special && t.document.x < 1000
+            );
+            if (targetPlaceable) {
+              targetPlaceable.setTarget(true, { user: g.user, releaseOthers: true });
+            }
+            await attacker.sheet.render({ force: true });
+          }, fixtures);
+          await player1Page.waitForTimeout(500);
+          // Pick a melee weapon if available (flanking applies to melee attacks!)
+          const meleeBtn = player1Page
+            .locator('.spycraft2.sheet.agent .dashboard-weapons [data-action="rollAttack"]')
+            .last();
+          await meleeBtn.click({ timeout: 5000 });
+          await player1Page
+            .locator("dialog[open], .application.dialog")
+            .first()
+            .waitFor({ state: "visible", timeout: 4000 })
+            .catch(() => {});
+          await player1Page.waitForTimeout(300);
+          return player1Page.evaluate(async fx => {
+            const dlg = [...document.querySelectorAll("dialog[open], .application.dialog")].at(-1);
+            if (!dlg) return { opened: false };
+            for (const details of dlg.querySelectorAll("details")) details.open = true;
+            const flankInput = dlg.querySelector('input[name="flanked"], input[name="flanking"], input[name="flank"]');
+            const dialogText = dlg.innerText ?? "";
+            const mapSaysFlanking =
+              /\bflanking with\b/i.test(dialogText) ||
+              (/\bflanking\b/i.test(dialogText) && !/\bnot flanking\b/i.test(dialogText));
+            const targetOptions = [...dlg.querySelectorAll("select option")].map(o => o.textContent.trim());
+            let mapDiag = null;
+            try {
+              const { measureAttack } = await import("/systems/spycraft2/module/apps/map.mjs");
+              const attacker = globalThis.game.actors.get(fx.p1SampleId);
+              mapDiag = measureAttack(attacker, { melee: true });
+            } catch {}
+            return {
+              opened: true,
+              hasFlankInput: Boolean(flankInput),
+              flankingChecked: Boolean(flankInput?.checked || mapSaysFlanking || mapDiag?.flanked),
+              mapSaysFlanking,
+              mapDiag,
+              targetOptions,
+              dialogText
+            };
+          }, fixtures);
+        };
+
+        // 1) Paired POSITIVE CONTROL: with flanker VISIBLE, flanking MUST be auto-checked!
+        await player1Page.waitForTimeout(500);
+        const visibleDialog = await openAttackDialogOnP1();
+        await closeOpenWindows(player1Page);
+
+        if (!visibleDialog.opened || !visibleDialog.flankingChecked) {
+          return {
+            status: "fail",
+            reason: `Paired positive control failed: visible flanker was NOT auto-counted in Player1's attack dialog (${JSON.stringify({ opened: visibleDialog.opened, hasFlankInput: visibleDialog.hasFlankInput, flankingChecked: visibleDialog.flankingChecked })}).`,
+            evidence: { visibleDialog }
+          };
+        }
+
+        // 2) UNSEEN TEST: apply `invisible` status & hide token so Player1 cannot see the flanker,
+        //    mark fresh wire/console baseline, open dialog, submit & resolve!
+        const m1Hidden = player1Wire.mark();
+        const m2Hidden = player2Wire.mark();
+        const c1Hidden = player1Client.markConsole();
+        const c2Hidden = player2Client.markConsole();
+
+        await gcPage.evaluate(
+          async ({ fx, tId }) => {
+            const partnerActor = globalThis.game.actors.get(fx.npcs.partner);
+            if (partnerActor && !partnerActor.statuses?.has?.("invisible")) {
+              await partnerActor.toggleStatusEffect("invisible", { active: true });
+            }
+            await globalThis.game.scenes
+              .get(fx.scenes.tactical)
+              ?.updateEmbeddedDocuments("Token", [{ _id: tId, hidden: true }]);
+          },
+          { fx: fixtures, tId: flankerTokId }
+        );
+        await player1Page.waitForTimeout(500);
+
+        const beforeIds = await gcPage.evaluate(() => [...globalThis.game.messages.keys()]);
+        const hiddenDialog = await openAttackDialogOnP1();
+        if (!hiddenDialog.opened) {
+          return {
+            status: "fail",
+            reason: "Precondition not observed: Player1's attack dialog did not open (hidden pass)."
+          };
+        }
+
+        // Submit the real attack roll and resolve the card!
+        await player1Page
+          .locator('dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action')
+          .first()
+          .click({ timeout: 5000 });
+        await player1Page.waitForTimeout(900);
+        await closeOpenWindows(player1Page);
+
+        attackMsgId = await gcPage.evaluate(prev => {
+          const prevSet = new Set(prev);
+          const created = [...globalThis.game.messages.values()]
+            .reverse()
+            .find(m => !prevSet.has(m.id) && m.flags?.spycraft2?.checkKind === "attack");
+          return created?.id ?? null;
+        }, beforeIds);
+
+        if (attackMsgId) {
+          const resolveBtn = gcPage
+            .locator(`.chat-message[data-message-id="${attackMsgId}"] .sc2-primary-action`)
+            .first();
+          if ((await resolveBtn.count()) > 0) {
+            await resolveBtn.click({ timeout: 5000 });
+            await gcPage.waitForTimeout(800);
+          }
+        }
+        await player1Page.waitForTimeout(500);
+        await player2Page.waitForTimeout(500);
+
+        const secrets = [{ label: "UnseenFlankerCanary", value: flankerCanary }];
+        const excludedCoreKeys = ["modifyDocument:Token", "modifyDocument:ActiveEffect"];
+        const p1Scan = scanClientForLeaks({
+          frames: player1Wire.sliceSince(m1Hidden),
+          excludedCoreKeys,
+          surface: await capturePlayerSurface(player1Page),
+          consoleEntries: player1Client.consoleSince(c1Hidden),
+          secrets
+        });
+        const p2Scan = scanClientForLeaks({
+          frames: player2Wire.sliceSince(m2Hidden),
+          excludedCoreKeys,
+          surface: await capturePlayerSurface(player2Page),
+          consoleEntries: player2Client.consoleSince(c2Hidden),
+          secrets
+        });
+        const dialogLeaks = scanForForbiddenSecrets(hiddenDialog, secrets);
+
+        const totalLeaks = p1Scan.totalLeaks + p2Scan.totalLeaks + dialogLeaks.length;
+        const ok = totalLeaks === 0 && !hiddenDialog.flankingChecked;
+        return {
+          status: ok ? "pass" : "fail",
+          reason: ok
+            ? ""
+            : `Unseen flanker disclosed (flankingChecked=${hiddenDialog.flankingChecked}, totalLeaks=${totalLeaks}).`,
+          evidence: {
+            flankerCanary,
+            visiblePositiveControlFlankingChecked: visibleDialog.flankingChecked,
+            hiddenFlankingChecked: hiddenDialog.flankingChecked,
+            attackMsgId,
+            dialogLeaks,
+            p1Scan,
+            p2Scan,
+            totalFramesBeforeHide: player1Wire.sliceSince(m1).length + player2Wire.sliceSince(m2).length,
+            totalConsoleBeforeHide: player1Client.consoleSince(c1).length + player2Client.consoleSince(c2).length
+          }
+        };
+      } finally {
+        await closeOpenWindows(player1Page).catch(() => {});
+        await gcPage
+          .evaluate(
+            async ({ fx, tId, mId }) => {
+              const g = globalThis.game;
+              const scene = g.scenes.get(fx.scenes.tactical);
+              const partnerActor = g.actors.get(fx.npcs.partner);
+              if (partnerActor?.statuses?.has?.("invisible")) {
+                await partnerActor.toggleStatusEffect("invisible", { active: false });
+              }
+              if (tId) {
+                await scene?.updateEmbeddedDocuments("Token", [
+                  {
+                    _id: tId,
+                    name: partnerActor?.name ?? "Bracken — Animal Partner",
+                    x: 500,
+                    y: 700,
+                    elevation: 0,
+                    hidden: false
+                  }
+                ]);
+              }
+              if (mId) await g.messages.get(mId)?.delete?.();
+              const p1Tok = [...(scene?.tokens ?? [])].find(t => t.actorId === fx.p1SampleId);
+              if (p1Tok) await p1Tok.update({ x: 400, y: 600, elevation: 0 });
+              const targetTok = [...(scene?.tokens ?? [])].find(t => t.actorId === fx.npcs.special && t.x < 1000);
+              if (targetTok) await targetTok.update({ elevation: 15 });
+            },
+            { fx: fixtures, tId: flankerTokId, mId: attackMsgId }
+          )
+          .catch(() => {});
+      }
+    }
+  );
+
+  // 7. Hidden single-attack target privacy (#851 / PR #853 + #857):
+  //    Public AND GM-only single attacks against a GC-hidden NPC, through Resolve, damage,
+  //    damage save, and Undo. Scans both players' chat DOM, message documents, console, and
+  //    raw wire frames for the hidden NPC's unique canary name.
+  await runCheck(
+    report,
+    only,
+    {
+      id: "g2-hidden-single-attack-privacy",
+      title: "Hidden single-attack target name never leaks across public/GM rolls, Resolve, damage, save, or Undo"
+    },
+    async () => {
+      const hiddenNameCanary = `SC2_CANARY_HIDDEN_SINGLE_${Date.now()}`;
+      let hiddenTokId = null;
+      let origName = null;
+      let origHidden = false;
+      let origRollMode = null;
+      const createdMsgIds = [];
+
+      try {
+        await closeOpenWindows(gcPage);
+        await closeOpenWindows(player1Page);
+        await closeOpenWindows(player2Page);
+
+        // Prepare GC-hidden unlinked NPC with unique canary name and low defense so attacks hit reliably.
+        const prep = await gcPage.evaluate(
+          async ({ fx, canary }) => {
+            const g = globalThis.game;
+            const scene = g.scenes.get(fx.scenes.tactical);
+            const tok = [...scene.tokens].find(t => t.actorId === fx.npcs.ungradedStandard);
+            if (!tok) return { ok: false, reason: "Missing ungradedStandard token." };
+            const prevName = tok.name;
+            const prevHidden = Boolean(tok.hidden);
+            const prevRollMode = g.settings.get("core", "rollMode");
+            await tok.update({ name: canary, hidden: true });
+            await tok.actor.update({
+              name: canary,
+              "system.defense.misc": -15,
+              "system.damageTrack.accumulated": 0,
+              "system.damageTrack.failures": 0,
+              "system.damageTrack.state": "active"
+            });
+            const combat = g.combats.get(fx.combatId);
+            const comb = [...(combat?.combatants ?? [])].find(c => c.tokenId === tok.id);
+            if (comb && !comb.hidden) await comb.update({ hidden: true });
+            return {
+              ok: true,
+              tokId: tok.id,
+              prevName,
+              prevHidden,
+              prevRollMode
+            };
+          },
+          { fx: fixtures, canary: hiddenNameCanary }
+        );
+        if (!prep.ok) return { status: "fail", reason: prep.reason };
+        hiddenTokId = prep.tokId;
+        origName = prep.prevName;
+        origHidden = prep.prevHidden;
+        origRollMode = prep.prevRollMode;
+
+        // Wait for rename/hide replication to settle BEFORE starting wire/console marks.
+        await gcPage.waitForTimeout(500);
+        await player1Page.waitForTimeout(400);
+        await player2Page.waitForTimeout(400);
+
+        const m1 = player1Wire.mark();
+        const m2 = player2Wire.mark();
+        const c1 = player1Client.markConsole();
+        const c2 = player2Client.markConsole();
+
+        const runSingleAttackPass = async rollMode => {
+          const passIds = [];
+          await gcPage.evaluate(async mode => {
+            await globalThis.game.settings.set("core", "rollMode", mode);
+          }, rollMode);
+          await gcPage.waitForTimeout(200);
+
+          const before = await gcPage.evaluate(() => [...globalThis.game.messages.keys()]);
+
+          // 1 & 2. Roll real attack against the GC-hidden NPC with forced d20=15 (guaranteed hit, zero retries) and Resolve.
+          await setForcedD20(gcPage, 15);
+          let atkMsgId;
+          try {
+            atkMsgId = await gcPage.evaluate(
+              async ({ fx, tId }) => {
+                const g = globalThis.game;
+                const attacker = g.actors.get(fx.npcs.special);
+                const weapon =
+                  attacker.items.find(i => i.type === "weapon" && i.system?.equipped) ??
+                  attacker.items.find(i => i.type === "weapon");
+                const scene = g.scenes.get(fx.scenes.tactical);
+                const tok = scene.tokens.get(tId);
+                const placeable = globalThis.canvas.tokens.placeables.find(p => p.id === tId);
+                if (placeable) placeable.setTarget(true, { user: g.user, releaseOthers: true });
+                const prev = new Set([...g.messages.keys()]);
+                void attacker.rollAttack(weapon, {
+                  target: tok.uuid,
+                  targetActorUuid: tok.actor.uuid,
+                  situationalModifier: 25
+                });
+                let submitted = false;
+                for (let i = 0; i < 35; i++) {
+                  await new Promise(r => setTimeout(r, 150));
+                  if (!submitted) {
+                    const dlg = [...document.querySelectorAll("dialog[open], .application.dialog")].at(-1);
+                    if (dlg) {
+                      const btn = dlg.querySelector('footer button[type="submit"], footer button.sc2-primary-action');
+                      if (btn) {
+                        btn.click();
+                        submitted = true;
+                      }
+                    }
+                  }
+                  const m = [...g.messages.values()]
+                    .reverse()
+                    .find(x => !prev.has(x.id) && x.flags?.spycraft2?.checkKind === "attack");
+                  if (m) return m.id;
+                }
+                return null;
+              },
+              { fx: fixtures, tId: hiddenTokId }
+            );
+          } finally {
+            await clearForcedD20(gcPage).catch(() => {});
+          }
+          if (!atkMsgId) return { ok: false, rollMode, reason: `Attack card did not post (${rollMode}).` };
+          passIds.push(atkMsgId);
+          await gcPage.waitForTimeout(450);
+
+          const coverSel = gcPage
+            .locator(`#chat .chat-log .chat-message[data-message-id="${atkMsgId}"] select.sc2-inline-cover`)
+            .first();
+          if ((await coverSel.count()) > 0) await coverSel.selectOption({ label: "No cover" }).catch(() => {});
+          const resolveBtn = gcPage
+            .locator(`#chat .chat-log .chat-message[data-message-id="${atkMsgId}"] .sc2-primary-action`)
+            .first();
+          if ((await resolveBtn.count()) > 0) {
+            await resolveBtn.scrollIntoViewIfNeeded().catch(() => {});
+            await resolveBtn.click({ timeout: 5000 });
+            await gcPage
+              .waitForFunction(
+                id => Boolean(globalThis.game.messages.get(id)?.flags?.spycraft2?.attackResolution),
+                atkMsgId,
+                { timeout: 6000 }
+              )
+              .catch(() => {});
+            await gcPage.waitForTimeout(250);
+          }
+          const resState = await gcPage.evaluate(id => {
+            const m = globalThis.game.messages.get(id);
+            return {
+              hit: Boolean(m?.flags?.spycraft2?.attackResolution?.hit),
+              die: m?.rolls?.[0]?.dice?.[0]?.total ?? null
+            };
+          }, atkMsgId);
+          const hit = resState.hit;
+          if (!hit) {
+            return { ok: false, rollMode, reason: `Forced d20=15 attack did not hit (${rollMode}).`, resState };
+          }
+
+          // 3. Roll damage from resolved attack card
+          const beforeDmg = await gcPage.evaluate(() => [...globalThis.game.messages.keys()]);
+          const dmgBtn = gcPage
+            .locator(`#chat .chat-log .chat-message[data-message-id="${atkMsgId}"] button`)
+            .filter({ hasText: /Roll.*damage|Roll \d/i })
+            .first();
+          let dmgMsgId = null;
+          if ((await dmgBtn.count()) > 0) {
+            await dmgBtn.scrollIntoViewIfNeeded().catch(() => {});
+            await dmgBtn.click({ timeout: 5000 });
+            await gcPage.waitForTimeout(450);
+            const dlgBtn = gcPage
+              .locator(
+                'dialog[open]:last-of-type footer button[data-action="ok"], dialog[open]:last-of-type footer button[data-action="roll"], dialog[open]:last-of-type footer button.sc2-primary-action, dialog[open]:last-of-type footer button[type="submit"]:not([data-action="cancel"])'
+              )
+              .first();
+            if ((await dlgBtn.count()) > 0) {
+              await dlgBtn.click({ timeout: 5000 });
+            }
+            await gcPage
+              .waitForFunction(
+                prev => {
+                  const s = new Set(prev);
+                  return [...globalThis.game.messages.values()].some(
+                    m => !s.has(m.id) && m.flags?.spycraft2?.checkKind === "damage"
+                  );
+                },
+                beforeDmg,
+                { timeout: 6000 }
+              )
+              .catch(() => {});
+            dmgMsgId = await gcPage.evaluate(prev => {
+              const s = new Set(prev);
+              return (
+                [...globalThis.game.messages.values()]
+                  .reverse()
+                  .find(m => !s.has(m.id) && m.flags?.spycraft2?.checkKind === "damage")?.id ?? null
+              );
+            }, beforeDmg);
+          }
+          if (dmgMsgId) {
+            passIds.push(dmgMsgId);
+            // 4. Apply damage (triggers Damage Save flow for Standard NPC)
+            const applyBtn = gcPage
+              .locator(`#chat .chat-log .chat-message[data-message-id="${dmgMsgId}"] button`)
+              .filter({ hasText: /Apply|Damage save/i })
+              .first();
+            if ((await applyBtn.count()) > 0) {
+              await applyBtn.scrollIntoViewIfNeeded().catch(() => {});
+              await applyBtn.click({ timeout: 5000 });
+              await gcPage
+                .waitForFunction(
+                  prev => {
+                    const s = new Set(prev);
+                    return [...globalThis.game.messages.values()].some(m => !s.has(m.id) && m.flags?.spycraft2?.undo);
+                  },
+                  before,
+                  { timeout: 6000 }
+                )
+                .catch(() => {});
+              await gcPage.waitForTimeout(300);
+            }
+            // If a Damage Save card or button appeared, roll/settle it
+            const saveBtn = gcPage
+              .locator("#chat .chat-log .chat-message button")
+              .filter({ hasText: /Roll Damage save|Damage save/i })
+              .last();
+            if ((await saveBtn.count()) > 0) {
+              await saveBtn.scrollIntoViewIfNeeded().catch(() => {});
+              await saveBtn.click({ timeout: 5000 }).catch(() => {});
+              await gcPage.waitForTimeout(500);
+            }
+          }
+
+          // 5. Undo any Undo card created during this pass
+          const undoMsgId = await gcPage.evaluate(prev => {
+            const s = new Set(prev);
+            return (
+              [...globalThis.game.messages.values()].reverse().find(m => !s.has(m.id) && m.flags?.spycraft2?.undo)
+                ?.id ?? null
+            );
+          }, before);
+          let undoClicked = false;
+          if (undoMsgId) {
+            const undoBtn = gcPage
+              .locator(`#chat .chat-log .chat-message[data-message-id="${undoMsgId}"] button`)
+              .filter({ hasText: /Undo/i })
+              .first();
+            if ((await undoBtn.count()) > 0) {
+              await undoBtn.scrollIntoViewIfNeeded().catch(() => {});
+              await undoBtn.click({ timeout: 5000 });
+              undoClicked = true;
+              await gcPage.waitForTimeout(600);
+            }
+          }
+
+          const allNewIds = await gcPage.evaluate(prev => {
+            const s = new Set(prev);
+            return [...globalThis.game.messages.values()].filter(m => !s.has(m.id)).map(m => m.id);
+          }, before);
+          createdMsgIds.push(...allNewIds);
+
+          const gcSeesCanary = await gcPage.evaluate(
+            ({ ids, canary }) => {
+              const msgs = ids.map(id => globalThis.game.messages.get(id)).filter(Boolean);
+              const domText = ids
+                .map(id => document.querySelector(`.chat-message[data-message-id="${id}"]`)?.textContent ?? "")
+                .join("\n");
+              return domText.includes(canary) || JSON.stringify(msgs.map(m => m.toObject())).includes(canary);
+            },
+            { ids: allNewIds, canary: hiddenNameCanary }
+          );
+
+          return {
+            ok: Boolean(atkMsgId && dmgMsgId && gcSeesCanary && undoClicked),
+            rollMode,
+            atkMsgId,
+            dmgMsgId,
+            undoMsgId,
+            undoClicked,
+            gcSeesCanary,
+            messageCount: allNewIds.length
+          };
+        };
+
+        const publicPass = await runSingleAttackPass("publicroll");
+        // Reset hidden NPC health/damageTrack between passes so gmPass starts from a clean active target.
+        await gcPage.evaluate(
+          async ({ fx, tId }) => {
+            const tok = globalThis.game.scenes.get(fx.scenes.tactical)?.tokens.get(tId);
+            if (!tok?.actor) return;
+            await tok.actor.update({
+              "system.defense.misc": -15,
+              "system.damageTrack.accumulated": 0,
+              "system.damageTrack.failures": 0,
+              "system.damageTrack.state": "active"
+            });
+            const clear = [...(tok.actor.effects ?? [])]
+              .filter(e => [...(e.statuses ?? [])].some(s => ["dead", "unconscious", "dying"].includes(s)))
+              .map(e => e.id);
+            if (clear.length) await tok.actor.deleteEmbeddedDocuments("ActiveEffect", clear);
+          },
+          { fx: fixtures, tId: hiddenTokId }
+        );
+        await gcPage.waitForTimeout(300);
+        await gcPage.waitForTimeout(450);
+        const gmPass = await runSingleAttackPass("gmroll");
+
+        await player1Page.waitForTimeout(500);
+        await player2Page.waitForTimeout(500);
+
+        const secrets = [{ label: "HiddenSingleAttackCanary", value: hiddenNameCanary }];
+        // Do NOT exclude ChatMessage, Setting, or Item frames; only unavoidable core Token/ActorDelta updates if any.
+        const excludedCoreKeys = ["modifyDocument:Token", "modifyDocument:ActorDelta"];
+        const p1Scan = scanClientForLeaks({
+          frames: player1Wire.sliceSince(m1),
+          excludedCoreKeys,
+          surface: await capturePlayerSurface(player1Page),
+          consoleEntries: player1Client.consoleSince(c1),
+          secrets
+        });
+        const p2Scan = scanClientForLeaks({
+          frames: player2Wire.sliceSince(m2),
+          excludedCoreKeys,
+          surface: await capturePlayerSurface(player2Page),
+          consoleEntries: player2Client.consoleSince(c2),
+          secrets
+        });
+
+        const totalLeaks = p1Scan.totalLeaks + p2Scan.totalLeaks;
+        const preconditionsOk = publicPass.ok && gmPass.ok;
+        const ok = preconditionsOk && totalLeaks === 0;
+        return {
+          status: ok ? "pass" : "fail",
+          reason: !preconditionsOk
+            ? `Precondition failed (${totalLeaks} privacy leak(s)): public=${publicPass.ok}, gm=${gmPass.ok}.`
+            : totalLeaks > 0
+              ? `Privacy leak: hidden single-attack target name appeared (${totalLeaks} hit(s) across player chat/docs/wire/console).`
+              : "",
+          evidence: {
+            hiddenNameCanary,
+            hiddenTokId,
+            publicPass,
+            gmPass,
+            p1Scan,
+            p2Scan
+          }
+        };
+      } finally {
+        await closeOpenWindows(gcPage).catch(() => {});
+        await gcPage
+          .evaluate(
+            async ({ fx, tId, prevName, prevHidden, prevRollMode, mIds }) => {
+              const g = globalThis.game;
+              if (prevRollMode) await g.settings.set("core", "rollMode", prevRollMode);
+              const scene = g.scenes.get(fx.scenes.tactical);
+              const tok = tId ? scene?.tokens.get(tId) : null;
+              if (tok) {
+                await tok.update({ name: prevName ?? "Ungraded Dock Thug", hidden: prevHidden });
+                await tok.actor.update({
+                  name: prevName ?? "Ungraded Dock Thug",
+                  "system.defense.misc": 0,
+                  "system.damageTrack.accumulated": 0,
+                  "system.damageTrack.failures": 0,
+                  "system.damageTrack.state": "active"
+                });
+                const clearFx = [...(tok.actor.effects ?? [])]
+                  .filter(e => [...(e.statuses ?? [])].some(s => ["dead", "unconscious", "dying"].includes(s)))
+                  .map(e => e.id);
+                if (clearFx.length) await tok.actor.deleteEmbeddedDocuments("ActiveEffect", clearFx);
+              }
+              const combat = g.combats.get(fx.combatId);
+              const comb = [...(combat?.combatants ?? [])].find(c => c.tokenId === tId);
+              if (comb) await comb.update({ hidden: prevHidden });
+              for (const id of new Set(mIds))
+                await g.messages
+                  .get(id)
+                  ?.delete?.()
+                  .catch(() => {});
+            },
+            {
+              fx: fixtures,
+              tId: hiddenTokId,
+              prevName: origName,
+              prevHidden: origHidden,
+              prevRollMode: origRollMode,
+              mIds: createdMsgIds
+            }
+          )
+          .catch(() => {});
+      }
+    }
+  );
+
+  // 8. Shared operation journal privacy (#859):
+  //    Shared operationJournal world setting must keep neutral operation state only and never
+  //    expose hidden target UUIDs, names, or private adjudication payloads to player clients.
+  await runCheck(
+    report,
+    only,
+    {
+      id: "g2-operation-journal-privacy",
+      title: "Shared operation journal keeps operation state only without hidden target IDs or private data (#859)"
+    },
+    async () => {
+      const canaryName = "JournalCanaryHiddenTarget859";
+      let hiddenTokId = null;
+      let origName = null;
+      let origHidden = false;
+      let atkMsgId = null;
+      const m1 = player1Wire.mark();
+      const m2 = player2Wire.mark();
+      const c1 = player1Client.markConsole();
+      const c2 = player2Client.markConsole();
+      try {
+        await closeOpenWindows(gcPage);
+        await setForcedD20(gcPage, 15);
+        const beforeJournalCount = await gcPage.evaluate(
+          () => Object.keys(globalThis.game.settings.get("spycraft2", "operationJournal")?.entries ?? {}).length
+        );
+        const prep = await gcPage.evaluate(
+          async ({ fx, cName }) => {
+            const g = globalThis.game;
+            const scene = g.scenes.get(fx.scenes.tactical);
+            const tok = [...scene.tokens].find(t => t.actorId === fx.npcs.ungradedStandard);
+            if (!tok) return { ok: false, reason: "Missing ungradedStandard token." };
+            const prevHidden = Boolean(tok.hidden);
+            const prevName = tok.name;
+            await tok.update({ hidden: true, name: cName });
+            const attacker = g.actors.get(fx.npcs.special);
+            const weapon =
+              attacker.items.find(i => i.type === "weapon" && i.system?.equipped) ??
+              attacker.items.find(i => i.type === "weapon");
+            const prev = new Set([...g.messages.keys()]);
+            void attacker.rollAttack(weapon, {
+              target: tok.uuid,
+              targetActorUuid: tok.actor.uuid,
+              situationalModifier: 25
+            });
+            let msg = null;
+            for (let i = 0; i < 30; i++) {
+              await new Promise(r => setTimeout(r, 120));
+              msg = [...g.messages.values()]
+                .reverse()
+                .find(m => !prev.has(m.id) && m.flags?.spycraft2?.checkKind === "attack");
+              if (msg) break;
+            }
+            return {
+              ok: Boolean(msg),
+              tokId: tok.id,
+              tokenUuid: tok.uuid,
+              actorUuid: tok.actor.uuid,
+              prevHidden,
+              prevName,
+              atkMsgId: msg?.id ?? null
+            };
+          },
+          { fx: fixtures, cName: canaryName }
+        );
+        hiddenTokId = prep.tokId ?? null;
+        const hiddenActorUuid = prep.actorUuid ?? null;
+        origHidden = prep.prevHidden ?? false;
+        origName = prep.prevName ?? null;
+        atkMsgId = prep.atkMsgId ?? null;
+        if (!prep.ok || !atkMsgId) {
+          return { status: "fail", reason: prep.reason ?? "Attack against hidden NPC did not post." };
+        }
+
+        const cov = gcPage
+          .locator(`.chat-log .chat-message[data-message-id="${atkMsgId}"] select.sc2-inline-cover`)
+          .first();
+        if ((await cov.count()) > 0) await cov.selectOption({ label: "No cover" }).catch(() => {});
+        const resBtn = gcPage
+          .locator(`.chat-log .chat-message[data-message-id="${atkMsgId}"] .sc2-primary-action`)
+          .first();
+        if ((await resBtn.count()) === 0) {
+          return { status: "fail", reason: "Precondition failed: Resolve button missing on hidden attack card." };
+        }
+        await resBtn.click({ timeout: 5000 });
+        await gcPage.waitForFunction(
+          id => {
+            const m = globalThis.game?.messages?.get(id);
+            const f = m?.flags?.spycraft2;
+            return Boolean(f?.resolved || f?.attackResolution || typeof f?.successConfirmed === "boolean");
+          },
+          atkMsgId,
+          { timeout: 8000 }
+        );
+        await player1Page.waitForTimeout(450);
+        await player2Page.waitForTimeout(450);
+
+        const secrets = [
+          { label: "HiddenCanaryName", value: canaryName },
+          { label: "HiddenTokenId", value: hiddenTokId },
+          { label: "HiddenActorUuid", value: hiddenActorUuid },
+          {
+            label: "PrivateJournalPayloadKey",
+            keyPattern: /(rollEvidence|recoveryEvidence|actorUuids|targetTokenUuid|targetActorUuid)/i
+          }
+        ].filter(s => s.value || s.keyPattern);
+
+        const inspectJournal = page =>
+          page.evaluate(() => {
+            const j = globalThis.game.settings.get("spycraft2", "operationJournal") ?? null;
+            return {
+              entryCount: Object.keys(j?.entries ?? {}).length,
+              raw: j
+            };
+          });
+        const [p1Journal, p2Journal] = await Promise.all([inspectJournal(player1Page), inspectJournal(player2Page)]);
+        const p1Hits = scanForForbiddenSecrets(p1Journal.raw, secrets);
+        const p2Hits = scanForForbiddenSecrets(p2Journal.raw, secrets);
+        const p1Scan = scanClientForLeaks({
+          frames: player1Wire.sliceSince(m1),
+          excludedCoreKeys: ["modifyDocument:Token", "modifyDocument:ActorDelta"],
+          surface: await capturePlayerSurface(player1Page),
+          consoleEntries: player1Client.consoleSince(c1),
+          secrets: [{ label: "HiddenCanaryName", value: canaryName }]
+        });
+        const p2Scan = scanClientForLeaks({
+          frames: player2Wire.sliceSince(m2),
+          excludedCoreKeys: ["modifyDocument:Token", "modifyDocument:ActorDelta"],
+          surface: await capturePlayerSurface(player2Page),
+          consoleEntries: player2Client.consoleSince(c2),
+          secrets: [{ label: "HiddenCanaryName", value: canaryName }]
+        });
+        const totalLeaks = p1Hits.length + p2Hits.length + p1Scan.totalLeaks + p2Scan.totalLeaks;
+
+        return {
+          status: totalLeaks === 0 ? "pass" : "fail",
+          reason:
+            totalLeaks === 0
+              ? ""
+              : `Shared operationJournal or player wire/surface exposed hidden target data (journal=${p1Hits.length + p2Hits.length}, wire=${p1Scan.totalLeaks + p2Scan.totalLeaks}).`,
+          evidence: {
+            hiddenTokId,
+            beforeJournalCount,
+            p1EntryCount: p1Journal.entryCount,
+            p2EntryCount: p2Journal.entryCount,
+            p1LeakCount: p1Hits.length,
+            p2LeakCount: p2Hits.length,
+            p1Scan,
+            p2Scan
+          }
+        };
+      } finally {
+        await clearForcedD20(gcPage).catch(() => {});
+        await closeOpenWindows(gcPage).catch(() => {});
+        await gcPage
+          .evaluate(
+            async ({ fx, tId, prevName, prevHidden, mId }) => {
+              if (mId)
+                await globalThis.game.messages
+                  .get(mId)
+                  ?.delete?.()
+                  .catch(() => {});
+              const tok = tId ? globalThis.game.scenes.get(fx.scenes.tactical)?.tokens.get(tId) : null;
+              if (tok) await tok.update({ name: prevName ?? "Ungraded Dock Thug", hidden: prevHidden });
+            },
+            { fx: fixtures, tId: hiddenTokId, prevName: origName, prevHidden: origHidden, mId: atkMsgId }
+          )
+          .catch(() => {});
+      }
+    }
+  );
+}

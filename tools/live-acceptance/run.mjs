@@ -28,6 +28,7 @@ import {
   runGate1EmptyWorldChecks,
   runGate1PopulatedChecks
 } from "./gates/gate1-layouts.mjs";
+import { GATE2_EXPECTED_CHECK_IDS, attachRawWireCapture, runGate2PrivacyChecks } from "./gates/gate2-privacy.mjs";
 import {
   launchAcceptBrowser,
   openClient,
@@ -36,9 +37,10 @@ import {
   startDisposableFoundry
 } from "./session.mjs";
 
-const AVAILABLE_GATES = [1];
+const AVAILABLE_GATES = [1, 2];
 const EXPECTED_CHECK_IDS_BY_GATE = Object.freeze({
-  1: GATE1_EXPECTED_CHECK_IDS
+  1: GATE1_EXPECTED_CHECK_IDS,
+  2: GATE2_EXPECTED_CHECK_IDS
 });
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -324,11 +326,12 @@ async function main() {
       }
     } else {
       const runLiveGate1 = opts.gates.includes(1);
+      const runLiveGate2 = opts.gates.includes(2);
       browser = await launchAcceptBrowser({ headed: opts.headed });
 
-      // Step 1: Run minimal synthetic core-only Foundry control world for Gate 1.
+      // Step 1: Run minimal synthetic core-only Foundry control world for Gate 1 and Gate 2 baseline.
       let coreControlBaseline = null;
-      if (runLiveGate1) {
+      if (runLiveGate1 || runLiveGate2) {
         coordinator.assertNotAborted("core-only control server start");
         console.log("Running core-only Foundry control world to capture replication baseline...");
         coreControlBaseline = await runCoreOnlyControlWorld({
@@ -338,7 +341,9 @@ async function main() {
           report,
           onRegisterCleanup: coordinator.registerCleanup
         });
-        await recordCoreOnlyControlCheck({ coreControlBaseline, report, only: opts.only });
+        if (runLiveGate1) {
+          await recordCoreOnlyControlCheck({ coreControlBaseline, report, only: opts.only });
+        }
       }
 
       // Step 2: Start disposable Spycraft 2.0 Foundry v14 server in the isolated dataDir.
@@ -395,6 +400,22 @@ async function main() {
         viewport: { width: 1366, height: 768 }
       });
 
+      let player2Client = null;
+      let p1Wire = null;
+      let p2Wire = null;
+      if (runLiveGate2) {
+        player2Client = await openClient(browser, {
+          baseUrl: foundry.server.url,
+          username: FIXTURE_NAMES.player2,
+          clientName: FIXTURE_NAMES.player2,
+          report,
+          noCanvas: false,
+          viewport: { width: 1366, height: 768 }
+        });
+        p1Wire = await attachRawWireCapture(player1Client.cdp);
+        p2Wire = await attachRawWireCapture(player2Client.cdp);
+      }
+
       if (runLiveGate1) {
         console.log("Running Gate 1 populated layout checks...");
         await runGate1PopulatedChecks({
@@ -407,6 +428,27 @@ async function main() {
         });
       }
 
+      if (runLiveGate2) {
+        if (runLiveGate1) {
+          await resetFixtureHealth(gcClient.page, fixtures, {
+            extraPages: [player1Client.page, player2Client?.page].filter(Boolean)
+          });
+        }
+        console.log("Running Gate 2 wire privacy checks...");
+        await runGate2PrivacyChecks({
+          gcPage: gcClient.page,
+          player1Client,
+          player2Client,
+          p1Wire,
+          p2Wire,
+          fixtures,
+          coreControlBaseline,
+          report,
+          only: opts.only
+        });
+      }
+
+      if (player2Client) await player2Client.context.close().catch(() => {});
       await player1Client.context.close().catch(() => {});
       await gcClient.context.close().catch(() => {});
 
