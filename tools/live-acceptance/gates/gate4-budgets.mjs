@@ -1545,7 +1545,7 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           await gcPage.waitForTimeout(450);
           const pickBtn = gcPage
             .locator(
-              'dialog[open]:last-of-type button[data-condition]:visible, dialog[open]:last-of-type button[data-status]:visible, dialog[open]:last-of-type footer button[data-action="ok"]:visible'
+              "button[data-condition-id]:visible, dialog[open]:last-of-type button[data-condition]:visible, dialog[open]:last-of-type button[data-status]:visible"
             )
             .first();
           if ((await pickBtn.count()) > 0) {
@@ -1856,9 +1856,7 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           if (g.spycraft2?.gcDice?.initialize) {
             await g.spycraft2.gcDice.initialize({ playersPresent: 2, caliber: 2, replaceExisting: true });
           }
-          return Number(
-            g.spycraft2?.gcDice?.getState?.()?.remaining ?? g.settings.get("spycraft2", "gcActionDice")?.remaining ?? 0
-          );
+          return Number(g.settings.get("spycraft2", "gcActionDice")?.value ?? 0);
         });
         await gcPage.waitForTimeout(250);
 
@@ -1900,9 +1898,7 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         const snap = mergeDomIntoCounter(counter, dom);
         const afterPool = await gcPage.evaluate(() => {
           const g = globalThis.game;
-          return Number(
-            g.spycraft2?.gcDice?.getState?.()?.remaining ?? g.settings.get("spycraft2", "gcActionDice")?.remaining ?? 0
-          );
+          return Number(g.settings.get("spycraft2", "gcActionDice")?.value ?? 0);
         });
         const evalRes = evaluateInteractionBudget(snap, { maxActivations: 1, requireNoMandatoryScroll: true });
         const spentDie = afterPool < beforePool;
@@ -2027,8 +2023,10 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         await clickTracked(player1Page, rollBtn, p1Counter, "p1-selected-reply");
         await player1Page.waitForTimeout(450);
         const p1Dlg = player1Page
-          .locator('dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action')
-          .last();
+          .locator(
+            'dialog[open]:last-of-type footer button[data-action="ok"], dialog[open]:last-of-type footer button[data-action="roll"], dialog[open]:last-of-type footer button.sc2-primary-action, dialog[open]:last-of-type footer button[type="submit"]:not([data-action="cancel"])'
+          )
+          .first();
         if ((await p1Dlg.count()) > 0) {
           await clickTracked(player1Page, p1Dlg, p1Counter, "p1-selected-reply-submit");
           await player1Page.waitForTimeout(550);
@@ -2036,10 +2034,12 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         const p1Dom = await readDomAccounting(player1Page);
         const p1Snap = mergeDomIntoCounter(p1Counter, p1Dom);
         const p1Eval = evaluateInteractionBudget(p1Snap, { maxActivations: 2, requireNoMandatoryScroll: true });
-        const replyCount = await gcPage.evaluate(
-          rid => [...globalThis.game.messages.values()].filter(m => m.flags?.spycraft2?.checkRequestId === rid).length,
-          reqMsgId
-        );
+        const replyCount = await gcPage.evaluate(id => {
+          const reqId = globalThis.game.messages.get(id)?.flags?.spycraft2?.checkRequest?.id ?? null;
+          return reqId
+            ? [...globalThis.game.messages.values()].filter(m => m.flags?.spycraft2?.checkRequestId === reqId).length
+            : 0;
+        }, reqMsgId);
 
         const fullSequenceActivations = gcSnap.activations + p1Snap.activations;
         const ok = gcEval.pass && p1Eval.pass && replyCount >= 1;
@@ -2764,9 +2764,9 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
 
         const submitBtn = gcPage
           .locator(
-            'dialog[open] footer button[type="submit"]:not([disabled]), dialog[open] footer button.sc2-primary-action:not([disabled])'
+            'dialog[open]:last-of-type footer button[data-action="ok"]:not([disabled]), dialog[open]:last-of-type footer button.sc2-primary-action:not([disabled]), dialog[open]:last-of-type footer button[type="submit"]:not([disabled]):not([data-action="cancel"])'
           )
-          .last();
+          .first();
         let submitted = false;
         if ((await submitBtn.count()) > 0) {
           await clickTracked(gcPage, submitBtn, counter, "submit-mob-defaults");

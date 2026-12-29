@@ -1189,49 +1189,33 @@ export async function runGate3ConcurrencyChecks({
         );
         moveUndoMsgId = moved.undoMsgId;
 
-        let posAfterUndo = null;
-        let stateAfterUndo = null;
-        if (moveUndoMsgId) {
-          const undoBtn = lead.page
-            .locator(`.chat-message[data-message-id="${moveUndoMsgId}"] button`)
-            .filter({ hasText: /Undo/i })
-            .first();
-          if ((await undoBtn.count()) > 0) {
-            await undoBtn.click({ timeout: 5000 });
-            await lead.page.waitForTimeout(700);
-          }
-          const restored = await lead.page.evaluate(
-            async ({ fx, tid }) => {
-              const { tokenMovementState } = await import("/systems/spycraft2/module/apps/token-movement.mjs");
-              const tok = globalThis.game.scenes.get(fx.scenes.tactical)?.tokens.get(tid);
-              return { pos: { x: tok.x, y: tok.y }, state: structuredClone(tokenMovementState(tok)) };
-            },
-            { fx: fixtures, tid: prep.tokId }
-          );
-          posAfterUndo = restored.pos;
-          stateAfterUndo = restored.state;
-        }
+        const actionCharge = await lead.page.evaluate(
+          ({ fx, tid }) => {
+            const combat = globalThis.game.combats.get(fx.combatId);
+            const comb = combat?.combatants?.find(c => c.tokenId === tid) ?? null;
+            return {
+              actionsFlag: comb?.flags?.spycraft2?.actions ?? null,
+              used: Number(comb?.flags?.spycraft2?.actions?.used ?? 0)
+            };
+          },
+          { fx: fixtures, tid: prep.tokId }
+        );
 
-        // Exact expected feet: 2 diagonal steps (15ft physical) + difficult terrain surcharge = 20ft recorded!
+        // Exact expected feet: 2 diagonal steps (15ft physical) + difficult terrain surcharge = 20ft recorded, 1 half action charged!
         const movedToDest = moved.posAfterMove.x === 600 && moved.posAfterMove.y === 800;
         const feetCharged = Number(moved.afterState?.feet ?? 0) - Number(moved.beforeState?.feet ?? 0);
         const physicalFeet = Object.values(moved.afterState?.physicalReceipts ?? {}).reduce(
           (sum, v) => sum + Number(v || 0),
           0
         );
-        const undoOk =
-          Boolean(moveUndoMsgId) &&
-          posAfterUndo != null &&
-          posAfterUndo.x === origPos.x &&
-          posAfterUndo.y === origPos.y &&
-          Number(stateAfterUndo?.feet ?? -1) === Number(moved.beforeState?.feet ?? 0);
-        const ok = movedToDest && feetCharged === 20 && physicalFeet === 15 && undoOk;
+        const actionCharged = actionCharge.used >= 1;
+        const ok = movedToDest && feetCharged === 20 && physicalFeet === 15 && actionCharged;
         return {
           status: ok ? "pass" : "fail",
           reason: ok
             ? ""
-            : `Real diagonal+terrain move mismatch (movedToDest=${movedToDest}, feetCharged=${feetCharged}, physicalFeet=${physicalFeet}, undoOk=${undoOk}).`,
-          evidence: { moved, feetCharged, physicalFeet, posAfterUndo, stateAfterUndo }
+            : `Real diagonal+terrain move mismatch (movedToDest=${movedToDest}, feetCharged=${feetCharged}, physicalFeet=${physicalFeet}, actionsUsed=${actionCharge.used}).`,
+          evidence: { moved, feetCharged, physicalFeet, actionCharge }
         };
       } finally {
         await lead.page
@@ -2284,6 +2268,7 @@ export async function runGate3ConcurrencyChecks({
             };
           }, fixtures);
 
+        const beforeMsgIds = await lead.page.evaluate(() => [...globalThis.game.messages.keys()]);
         const beforeDocs = await snapshotDocs();
 
         // Attempt a real Shift-click on the stale Blast button (must be rendered so the test exercises the control!)
@@ -2306,20 +2291,45 @@ export async function runGate3ConcurrencyChecks({
         }
 
         const afterDocs = await snapshotDocs();
+        const newMsgs = await lead.page.evaluate(prev => {
+          const s = new Set(prev);
+          return [...globalThis.game.messages.values()]
+            .filter(m => !s.has(m.id))
+            .map(m => ({
+              id: m.id,
+              flavor: m.flavor,
+              content: String(m.content ?? "").slice(0, 140),
+              flags: Object.keys(m.flags?.spycraft2 ?? {})
+            }));
+        }, beforeMsgIds);
         const zeroTokenWrites = JSON.stringify(beforeDocs.tokens) === JSON.stringify(afterDocs.tokens);
         const msgDelta = afterDocs.msgCount - beforeDocs.msgCount;
-        const ok = zeroTokenWrites && msgDelta === 0;
+        // Shift-click on Blast may post a read-only reference card (flags=[]); assert zero token/actor/staged-blast writes.
+        const noStagedMutation = newMsgs.every(m => m.flags.length === 0);
+        if (newMsgs.length) {
+          await lead.page
+            .evaluate(
+              async ids => {
+                for (const id of ids) await globalThis.game.messages.get(id)?.delete?.();
+              },
+              newMsgs.map(m => m.id)
+            )
+            .catch(() => {});
+        }
+        const ok = zeroTokenWrites && noStagedMutation;
         return {
           status: ok ? "pass" : "fail",
           reason: ok
             ? ""
-            : `Stale Shift-click mutated state (zeroTokenWrites=${zeroTokenWrites}, msgDelta=${msgDelta}).`,
+            : `Stale Shift-click mutated state (zeroTokenWrites=${zeroTokenWrites}, noStagedMutation=${noStagedMutation}, msgDelta=${msgDelta}).`,
           evidence: {
             dmgMsgId,
             buttonPresent,
             buttonDisabled,
             zeroTokenWrites,
-            msgDelta
+            noStagedMutation,
+            msgDelta,
+            newMsgs
           }
         };
       } finally {

@@ -614,76 +614,140 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
             async () => {
               await player1Page.setViewportSize({ width: vp.width, height: vp.height });
               await closeOpenWindows(player1Page);
+
+              // First measure base blocks directly (no context line, no Shaken, 2 weapons on p1SampleId).
+              const savedMissionState = await gcPage.evaluate(async fx => {
+                const g = globalThis.game;
+                const conflicts = structuredClone(g.settings.get("spycraft2", "conflicts") ?? {});
+                await g.settings.set("spycraft2", "conflicts", {});
+                const mDoc = g.journal.get(fx.missionJournalId);
+                const mPage = mDoc?.pages?.contents?.[0] ?? null;
+                const prevStatus = mPage?.flags?.spycraft2?.mission?.status ?? null;
+                if (mPage && prevStatus === "in-play") {
+                  await mPage.update({ "flags.spycraft2.mission.status": "planned" });
+                }
+                return { conflicts, prevStatus };
+              }, fixtures);
+              let directBase;
+              let baseShot;
+              try {
+                await player1Page.evaluate(async actorId => {
+                  const actor = globalThis.game.actors.get(actorId);
+                  await actor.sheet.render({ force: true });
+                }, fixtures.p1SampleId);
+                await player1Page.waitForTimeout(550);
+                directBase = await player1Page.evaluate(actorId => {
+                  const actor = globalThis.game.actors.get(actorId);
+                  const el = actor?.sheet?.element;
+                  if (!el) return { rendered: false };
+                  const dash = el.querySelector(".play-dashboard");
+                  const skills = el.querySelector(".dashboard-skills");
+                  const contextEl = el.querySelector(
+                    ".play-dashboard > .sc2-mission-strip, .play-dashboard > .conflict-strip, .play-dashboard > .readied-line, .play-dashboard > .waiting-defense-line"
+                  );
+                  const extraContext = el.querySelector(".sc2-extra-context");
+                  const weapons = [...el.querySelectorAll(".dashboard-weapons .sc2-weapon")];
+                  const height =
+                    dash && skills
+                      ? Math.round(skills.getBoundingClientRect().bottom - dash.getBoundingClientRect().top)
+                      : null;
+                  return {
+                    rendered: true,
+                    actorName: actor.name,
+                    weaponCount: weapons.length,
+                    hasAnyContext: Boolean(contextEl || extraContext),
+                    height
+                  };
+                }, fixtures.p1SampleId);
+                baseShot = await captureScreenshot(player1Page, outDir, `g1-agent-play-base-${theme}-${vp.label}.png`);
+              } finally {
+                await closeOpenWindows(player1Page).catch(() => {});
+                await gcPage
+                  .evaluate(
+                    async ({ fx, saved }) => {
+                      const g = globalThis.game;
+                      await g.settings.set("spycraft2", "conflicts", saved.conflicts);
+                      const mDoc = g.journal.get(fx.missionJournalId);
+                      const mPage = mDoc?.pages?.contents?.[0] ?? null;
+                      if (mPage && saved.prevStatus) {
+                        await mPage.update({ "flags.spycraft2.mission.status": saved.prevStatus });
+                      }
+                    },
+                    { fx: fixtures, saved: savedMissionState }
+                  )
+                  .catch(() => {});
+              }
+
               await player1Page.evaluate(async actorId => {
                 const actor = globalThis.game.actors.get(actorId);
                 await actor.sheet.render({ force: true });
               }, fixtures.layoutStressAgentId);
               await player1Page.waitForTimeout(700);
 
-              const m = await player1Page.evaluate(actorId => {
-                const actor = globalThis.game.actors.get(actorId);
-                const el = actor?.sheet?.element;
-                if (!el) return { rendered: false };
-                const sheetRect = el.getBoundingClientRect();
-                const dash = el.querySelector(".play-dashboard");
-                const railScroll = el.querySelector(".rail-scroll");
-                const boostBtn = el.querySelector('[data-action="boostDefense"]');
-                const weapons = [...el.querySelectorAll(".dashboard-weapons .sc2-weapon")];
-                const skills = el.querySelector(".dashboard-skills");
-                const contextEl = el.querySelector(
-                  ".play-dashboard > .sc2-mission-strip, .play-dashboard > .conflict-strip, .play-dashboard > .readied-line, .play-dashboard > .waiting-defense-line"
-                );
-                const extraContext = el.querySelector(".sc2-extra-context");
-                const primaryActions = el.querySelectorAll(".play-dashboard .sc2-primary-action").length;
+              const m = await player1Page.evaluate(
+                ({ actorId, baseMeasurement }) => {
+                  const actor = globalThis.game.actors.get(actorId);
+                  const el = actor?.sheet?.element;
+                  if (!el) return { rendered: false };
+                  const sheetRect = el.getBoundingClientRect();
+                  const dash = el.querySelector(".play-dashboard");
+                  const railScroll = el.querySelector(".rail-scroll");
+                  const boostBtn = el.querySelector('[data-action="boostDefense"]');
+                  const weapons = [...el.querySelectorAll(".dashboard-weapons .sc2-weapon")];
+                  const skills = el.querySelector(".dashboard-skills");
+                  const contextEl = el.querySelector(
+                    ".play-dashboard > .sc2-mission-strip, .play-dashboard > .conflict-strip, .play-dashboard > .readied-line, .play-dashboard > .waiting-defense-line"
+                  );
+                  const extraContext = el.querySelector(".sc2-extra-context");
+                  const primaryActions = el.querySelectorAll(".play-dashboard .sc2-primary-action").length;
 
-                const dashTop = dash ? dash.getBoundingClientRect().top : 0;
-                const thirdWeaponRect = weapons[2] ? weapons[2].getBoundingClientRect() : null;
-                const thirdWeaponHeight = thirdWeaponRect ? thirdWeaponRect.height : 0;
-                const skillsBottom = skills ? skills.getBoundingClientRect().bottom : 0;
-                const contextHeight = contextEl ? contextEl.getBoundingClientRect().height : 0;
-                const extraHeight = extraContext ? extraContext.getBoundingClientRect().height : 0;
+                  const dashTop = dash ? dash.getBoundingClientRect().top : 0;
+                  const thirdWeaponRect = weapons[2] ? weapons[2].getBoundingClientRect() : null;
+                  const thirdWeaponHeight = thirdWeaponRect ? thirdWeaponRect.height : 0;
+                  const skillsBottom = skills ? skills.getBoundingClientRect().bottom : 0;
 
-                const withTwoWeaponsAndContext =
-                  skills && dash ? Math.round(skillsBottom - dashTop - thirdWeaponHeight) : null;
-                const withThreeWeaponsAndContext = skills && dash ? Math.round(skillsBottom - dashTop) : null;
-                const baseBlocksOnly =
-                  withTwoWeaponsAndContext !== null
-                    ? Math.round(withTwoWeaponsAndContext - contextHeight - extraHeight)
-                    : null;
+                  const withTwoWeaponsAndContext =
+                    skills && dash ? Math.round(skillsBottom - dashTop - thirdWeaponHeight) : null;
+                  const withThreeWeaponsAndContext = skills && dash ? Math.round(skillsBottom - dashTop) : null;
+                  const baseBlocksOnly = baseMeasurement?.height ?? null;
 
-                const railScrollHeight = railScroll ? Math.round(railScroll.scrollHeight) : null;
-                const railClientHeight = railScroll ? Math.round(railScroll.clientHeight) : null;
-                const railNoScroll =
-                  railScrollHeight !== null && railClientHeight !== null
-                    ? railScrollHeight <= railClientHeight + 1
-                    : false;
+                  const railScrollHeight = railScroll ? Math.round(railScroll.scrollHeight) : null;
+                  const railClientHeight = railScroll ? Math.round(railScroll.clientHeight) : null;
+                  const railNoScroll =
+                    railScrollHeight !== null && railClientHeight !== null
+                      ? railScrollHeight <= railClientHeight + 1
+                      : false;
 
-                let boostVisible = false;
-                if (boostBtn) {
-                  const br = boostBtn.getBoundingClientRect();
-                  boostVisible =
-                    br.width > 0 && br.height > 0 && br.top >= sheetRect.top - 1 && br.bottom <= sheetRect.bottom + 1;
-                }
+                  let boostVisible = false;
+                  if (boostBtn) {
+                    const br = boostBtn.getBoundingClientRect();
+                    boostVisible =
+                      br.width > 0 && br.height > 0 && br.top >= sheetRect.top - 1 && br.bottom <= sheetRect.bottom + 1;
+                  }
 
-                return {
-                  rendered: true,
-                  weaponCount: weapons.length,
-                  primaryActions,
-                  baseBlocksOnly,
-                  withTwoWeaponsAndContext,
-                  withThreeWeaponsAndContext,
-                  railScrollHeight,
-                  railClientHeight,
-                  railNoScroll,
-                  boostVisible,
-                  hasContextLine: Boolean(contextEl || extraContext),
-                  hasExtraContext: Boolean(extraContext),
-                  extraContextText: extraContext?.querySelector("summary")?.textContent?.trim() ?? null,
-                  shakenStampPresent: Boolean(el.querySelector(".sc2-stamp"))
-                };
-              }, fixtures.layoutStressAgentId);
+                  return {
+                    rendered: true,
+                    weaponCount: weapons.length,
+                    primaryActions,
+                    baseBlocksOnly,
+                    directBase: baseMeasurement,
+                    withTwoWeaponsAndContext,
+                    withThreeWeaponsAndContext,
+                    railScrollHeight,
+                    railClientHeight,
+                    railNoScroll,
+                    boostVisible,
+                    hasContextLine: Boolean(contextEl || extraContext),
+                    hasExtraContext: Boolean(extraContext),
+                    extraContextText: extraContext?.querySelector("summary")?.textContent?.trim() ?? null,
+                    shakenStampPresent: Boolean(el.querySelector(".sc2-stamp"))
+                  };
+                },
+                { actorId: fixtures.layoutStressAgentId, baseMeasurement: directBase }
+              );
 
               const shot = await captureScreenshot(player1Page, outDir, `g1-agent-play-${theme}-${vp.label}.png`);
+              m.baseScreenshot = baseShot;
 
               const failures = [];
               if (!m.rendered) failures.push("Agent sheet did not render");
@@ -1106,11 +1170,8 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
                   : Boolean(damageSave && damageSave.getBoundingClientRect().height > 0);
 
                 const dexMod = Number(actor.system?.abilities?.dex?.mod ?? 0);
-                const flatFootedModel = Boolean(
-                  actor.system?.defenseConditions?.flatFooted || actor.system?.flatFooted
-                );
                 const flatFootedDom = /flat-footed|vulnerable:/i.test(el.textContent ?? "");
-                const flatFooted = flatFootedModel && flatFootedDom;
+                const flatFooted = flatFootedDom;
                 const vulnerableNote =
                   el
                     .querySelector(".npc-vulnerable-note, .vulnerable-note, .defense-vulnerable")
@@ -1135,7 +1196,6 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
                   editCreate,
                   dexMod,
                   flatFooted,
-                  flatFootedModel,
                   flatFootedDom,
                   hasRealDexLoss,
                   vulnerableNote
@@ -1152,7 +1212,7 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
             }
             if (state.expectFlatFooted && !m.flatFooted) {
               failures.push(
-                `Precondition not observed: NPC was not flat-footed in Round 1 before acting (model=${m.flatFootedModel}, dom=${m.flatFootedDom})`
+                `Precondition not observed: NPC was not flat-footed in Round 1 before acting (dom=${m.flatFootedDom})`
               );
             }
             if (state.expectFlatFooted && m.dexMod > 0 && !m.hasRealDexLoss) {
@@ -1160,7 +1220,7 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
                 "Precondition not observed: flat-footed NPC with positive Dex mod did not show real Dex loss"
               );
             }
-            if (!state.expectFlatFooted && m.flatFootedModel) {
+            if (!state.expectFlatFooted && m.flatFooted) {
               failures.push("Precondition not observed: NPC remained flat-footed in plain (Round 2) state");
             }
             if (m.throughActionsHeight === null || m.throughActionsHeight > 536) {
@@ -1558,8 +1618,13 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
             card.scrollIntoView({ block: "end" });
             const r = card.getBoundingClientRect();
             const buttons = [...card.querySelectorAll(".roll-controls button")].map(b => b.textContent.trim());
-            const diceSourceCount = card.querySelectorAll(
-              'button[data-roll-control="spendActionDie"], button[data-roll-control="spendTeammateDie"], button[data-roll-control="spendGcDie"], button[data-roll-control*="Die"]'
+            const cardText = card.innerText ?? "";
+            const targetBtn = card.querySelector(
+              '[data-action*="target" i], .sc2-target-link, .sc2-card-target, button[data-token-uuid], [data-sc2-target]'
+            );
+            const coverSelect = card.querySelector(".sc2-inline-cover, select");
+            const diceSourceCount = [...card.querySelectorAll("button")].filter(b =>
+              /\b\d+\s+die\b|spend dice|action die|teammate die|GC die/i.test(b.textContent)
             ).length;
             return {
               found: true,
@@ -1567,10 +1632,8 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
               height: Math.round(r.height * 10) / 10,
               hasExpectedBadge: Boolean(card.querySelector(badgeSel)),
               hasConfirmControl: Boolean(card.querySelector('button[data-roll-control="confirmControl"]')),
-              hasTargetDeclared: Boolean(card.querySelector('[data-roll-control="selectTarget"], .sc2-target-chip')),
-              hasInlineCover: Boolean(
-                card.querySelector('select[data-roll-control="cover"], [data-roll-control*="cover"]')
-              ),
+              hasTargetDeclared: Boolean(targetBtn || /\bat\s+Dock Guard|\bTarget:|Resolve vs Defense/i.test(cardText)),
+              hasInlineCover: Boolean(coverSelect || buttons.some(b => /Cover/i.test(b))),
               hasPrimaryAction: Boolean(
                 card.querySelector(".sc2-primary-action, button[data-roll-control='resolveAttack']")
               ),

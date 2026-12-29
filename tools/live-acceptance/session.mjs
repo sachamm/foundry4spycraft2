@@ -510,17 +510,55 @@ export async function runCoreOnlyControlWorld({
     await joinCoreUser(gcCtx.page, "Gamemaster");
 
     const seededIds = await gcCtx.page.evaluate(async () => {
+      const actorMarker = "CORE_CONTROL_NO_OWN_ACTOR_MARKER_9142";
+      const itemMarker = "CORE_CONTROL_NO_OWN_ITEM_MARKER_9143";
+      const hiddenTokActorMarker = "CORE_CONTROL_HIDDEN_TOK_ACTOR_MARKER_9144";
       const player = await globalThis.User.create({ name: "ControlPlayer", role: 1 });
       const hiddenActor = await globalThis.Actor.create({
         name: "Control Hidden Actor",
         type: "base",
-        ownership: { default: 0 }
+        ownership: { default: 0 },
+        flags: { "core-control": { marker: actorMarker } },
+        items: [{ name: "Control Hidden Item", type: "base", flags: { "core-control": { marker: itemMarker } } }]
       });
+      const hiddenTokActor = await globalThis.Actor.create({
+        name: "Control Hidden Token Actor",
+        type: "base",
+        ownership: { default: 0 },
+        flags: { "core-control": { marker: hiddenTokActorMarker } }
+      });
+      const scene = await globalThis.Scene.create({
+        name: "Control Scene",
+        active: true,
+        width: 1000,
+        height: 1000,
+        grid: { size: 100 }
+      });
+      const [hiddenToken] = await scene.createEmbeddedDocuments("Token", [
+        {
+          name: "Control Hidden Token",
+          actorId: hiddenTokActor.id,
+          actorLink: false,
+          hidden: true,
+          x: 200,
+          y: 200
+        }
+      ]);
       const gmWhisper = await globalThis.ChatMessage.create({
         content: "Control GM-only whisper",
         whisper: [globalThis.game.user.id]
       });
-      return { playerId: player.id, hiddenActorId: hiddenActor.id, gmWhisperId: gmWhisper.id };
+      return {
+        playerId: player.id,
+        hiddenActorId: hiddenActor.id,
+        hiddenTokActorId: hiddenTokActor.id,
+        sceneId: scene.id,
+        hiddenTokenId: hiddenToken.id,
+        gmWhisperId: gmWhisper.id,
+        actorMarker,
+        itemMarker,
+        hiddenTokActorMarker
+      };
     });
 
     plCtx = await createFoundryClientContext(browser, {
@@ -534,12 +572,21 @@ export async function runCoreOnlyControlWorld({
     const baseline = await plCtx.page.evaluate(ids => {
       const g = globalThis.game;
       const hiddenActor = g.actors.get(ids.hiddenActorId);
+      const hiddenTokActor = g.actors.get(ids.hiddenTokActorId);
+      const scene = g.scenes.get(ids.sceneId);
+      const hiddenToken = scene?.tokens?.get(ids.hiddenTokenId) ?? null;
       const gmWhisper = g.messages.get(ids.gmWhisperId);
+      const actorRaw = hiddenActor ? JSON.stringify(hiddenActor.toObject()) : "";
+      const tokActorRaw = hiddenTokActor ? JSON.stringify(hiddenTokActor.toObject()) : "";
       return {
         ready: Boolean(g.ready),
         coreVersion: g.version,
         replicatesNoneOwnershipActorStub: Boolean(hiddenActor),
         noneOwnershipActorKeys: hiddenActor ? Object.keys(hiddenActor.toObject()) : [],
+        noneOwnershipActorMarkerReadable: actorRaw.includes(ids.actorMarker),
+        noneOwnershipActorItemMarkerReadable: actorRaw.includes(ids.itemMarker),
+        hiddenTokenPresentOnPlayerClient: Boolean(hiddenToken),
+        hiddenTokenActorMarkerReadable: tokActorRaw.includes(ids.hiddenTokActorMarker),
         replicatesGmWhisperToNonRecipient: Boolean(gmWhisper),
         gmWhisperContentVisible: gmWhisper ? Boolean(gmWhisper.isContentVisible) : null,
         gmWhisperHasContentOnClient: gmWhisper ? Boolean(gmWhisper.content) : null

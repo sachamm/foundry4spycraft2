@@ -261,9 +261,10 @@ export async function runGate2PrivacyChecks({
         evidence: {
           coreControlBaseline,
           documentedPlatformLimitations: [
-            `Core Foundry replicates NONE-ownership Actor stubs: ${coreControlBaseline.replicatesNoneOwnershipActorStub}`,
-            `Core Foundry replicates GM-whispered ChatMessage stubs to non-recipients: ${coreControlBaseline.replicatesGmWhisperToNonRecipient}`,
-            "Core Foundry broadcasts scene token collections (including hidden tokens) and document mutations on hidden unlinked ActorDeltas to all connected clients; generic resource-lock item transactions paired with a state update carry no action-specific metadata."
+            `Core Foundry replicates NONE-ownership Actor source data (actor marker readable=${coreControlBaseline.noneOwnershipActorMarkerReadable}, embedded item marker readable=${coreControlBaseline.noneOwnershipActorItemMarkerReadable}).`,
+            `Core Foundry replicates hidden scene Token entries (present=${coreControlBaseline.hiddenTokenPresentOnPlayerClient}) and their Actor source data (marker readable=${coreControlBaseline.hiddenTokenActorMarkerReadable}) to player clients.`,
+            `Core Foundry replicates GM-whispered ChatMessage stubs to non-recipients: ${coreControlBaseline.replicatesGmWhisperToNonRecipient} (contentVisible=${coreControlBaseline.gmWhisperContentVisible}).`,
+            "Core Foundry broadcasts document mutations on hidden unlinked ActorDeltas to all connected clients; generic resource-lock item transactions paired with a state update carry no action-specific metadata."
           ],
           p1ReadableSpycraftSettings: p1Baseline.settingsCount,
           p2ReadableSpycraftSettings: p2Baseline.settingsCount
