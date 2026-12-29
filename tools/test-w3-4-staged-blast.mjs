@@ -1137,3 +1137,45 @@ test("concurrent settleTarget calls on the same target roll once and settle once
     assert.equal((await (await openBlast(message)).journal.get("target-0")).state, "complete");
   }
 });
+
+test("Undo of a no-write blast target never reverts a concurrent token move", async () => {
+  const { tokens, targets, message } = setup(1);
+  const { locked, writes } = trackLockAndWrites(tokens);
+  tokens[0].actor.system.saves.fort.total = 20;
+  const session = await openBlast(message, { ...g, type: "bang", targets });
+  const set = game.settings.set;
+  let movedConcurrently = false;
+  game.settings.set = (...args) => {
+    const res = set(...args);
+    if (!movedConcurrently && session.data.journal?.entries["target-0"]?.receipts?.length) {
+      movedConcurrently = true;
+      tokens[0].document.x = 700;
+    }
+    return res;
+  };
+
+  await settleTarget(session, 0, null);
+  assert.equal(movedConcurrently, true);
+  assert.deepEqual(locked, []);
+  assert.deepEqual(writes, []);
+
+  await undoBlast(await openBlast(message), 0);
+  assert.deepEqual(locked, []);
+  assert.deepEqual(writes, []);
+  assert.equal(tokens[0].document.x, 700);
+  assert.equal((await (await openBlast(message)).journal.get("target-0")).state, "undone");
+});
+
+test("stale blast session pauses instead of rerolling when sealed evidence diverges", async () => {
+  const { targets, message } = setup(1);
+  const session1 = await start(message, targets);
+  const session2 = await openBlast(message);
+  const dest = exits(g, targets[0])[0];
+  const backend = CONFIG.Canvas.polygonBackends.move;
+  blockAfterRoll(backend);
+  await assert.rejects(settleTarget(session1, 0, dest), /escape path/);
+  backend.testCollision = () => false;
+
+  globalThis.Roll = NoRoll;
+  await assert.rejects(settleTarget(session2, 0, dest), /escape path/);
+});

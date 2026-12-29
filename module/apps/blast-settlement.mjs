@@ -264,16 +264,6 @@ function planWrites(plan, before) {
   );
 }
 
-function undoNeedsLock(entry, plan) {
-  return Boolean(
-    plan.move ||
-    Object.keys(plan.patch).length ||
-    Object.keys(plan.conditions).length ||
-    (entry.after?.fluid && !sameValues(entry.before?.fluid, entry.after.fluid)) ||
-    !sameValues(entry.before?.position, entry.after?.position)
-  );
-}
-
 export async function settleTarget(session, index, destination, confirmTrapped = false, confirmReplan = false) {
   const { data, journal, persist } = session,
     geometry = data.frozen,
@@ -290,7 +280,7 @@ export async function settleTarget(session, index, destination, confirmTrapped =
       const storedEntry = stored.journal?.entries?.[id];
       if (storedEntry && (storedEntry.state !== "declined" || storedEntry.receipts?.length)) return;
       if (
-        !sameValues(stored.journal ?? null, data.journal ?? null) ||
+        !sameValues(storedEntry ?? null, data.journal?.entries?.[id] ?? null) ||
         !sameValues(stored.evidence?.[id] ?? [], data.evidence?.[id] ?? []) ||
         !sameValues(stored.plans?.[id] ?? null, data.plans?.[id] ?? null)
       )
@@ -380,7 +370,7 @@ export async function settleTarget(session, index, destination, confirmTrapped =
         eventId: id,
         kind: "blast",
         captureBefore: () => before,
-        captureAfter: verifiedAfter,
+        captureAfter: writes ? verifiedAfter : () => before,
         work: async ({ recordReceipt }) => {
           guard();
           if (writes) {
@@ -453,15 +443,17 @@ export async function undoBlast(session, only = null) {
     const index = entry.result.index,
       token = resolveToken(session.data.frozen.targets[index]),
       plan = session.data.plans[entry.operationId].plan;
+    const writes = planWrites(plan, entry.before);
     const undo = () =>
       session.journal.undo(entry.operationId, {
-        readCurrentState: () => snapshot(token, plan),
+        ...(writes ? { readCurrentState: () => snapshot(token, plan) } : {}),
         applyRestore: async (_, before) => {
+          if (!writes) return;
           await restore(token, before, entry.after.values, true, entry.after.fluid);
           if (!sameValues(snapshot(token, plan), before)) throw pause();
         }
       });
-    const result = undoNeedsLock(entry, plan) ? await queueResources([token.actor], undo) : await undo();
+    const result = writes ? await queueResources([token.actor], undo) : await undo();
     if (result?.status !== "undone") throw pause();
   }
 }
