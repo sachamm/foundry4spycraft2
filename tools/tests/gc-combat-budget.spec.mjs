@@ -223,8 +223,8 @@ for (const theme of ["light", "dark"]) {
           { id: "flat-footed", name: "Flat-footed", left: "", remove: "Remove Flat-footed" }
         ];
         combatCtx.combat.acting.conditionsMoreCount = 1;
-        combatCtx.combat.acting.conditionsMoreList = "Flat-footed";
-        combatCtx.combat.acting.conditionsMoreTip = "Flat-footed";
+        combatCtx.combat.acting.conditionsMoreLabel = "1 more condition: Flat-footed. Open conditions picker";
+        combatCtx.combat.acting.conditionsMoreTip = "1 more condition: Flat-footed. Open conditions picker";
         const sampleTurns = Array.from({ length: 12 }, (_, i) => {
           const name =
             i === 0
@@ -401,7 +401,28 @@ for (const theme of ["light", "dark"]) {
             const factDefense = document.querySelector(".gc-fact-defense");
             const factTurn = document.querySelector(".gc-fact-turn");
             const factHealth = document.querySelector(".gc-fact-health");
-            const condMore = document.querySelector(".gc-condition-more");
+            const factsDl = document.querySelector("dl.gc-acting-facts");
+            const dlChildrenValid = [...factsDl.children].every(
+              el =>
+                el.tagName === "DIV" &&
+                [...el.children].every(child => child.tagName === "DT" || child.tagName === "DD")
+            );
+            const accessibleText = el => {
+              const parts = [];
+              const walk = node => {
+                if (node.nodeType === 3) {
+                  parts.push(node.textContent);
+                  return;
+                }
+                if (node.nodeType !== 1) return;
+                if (node.getAttribute("aria-hidden") === "true") return;
+                if (getComputedStyle(node).display === "none") return;
+                for (const child of node.childNodes) walk(child);
+              };
+              walk(el);
+              return parts.join("").replace(/\s+/g, " ").trim();
+            };
+            const condMore = document.querySelector('button[data-action="actingConditions"]');
 
             return {
               overflow: body.scrollWidth > body.clientWidth + 1,
@@ -421,10 +442,15 @@ for (const theme of ["light", "dark"]) {
                 orderList: rel(".gc-combat-rows"),
                 sixthBottom: Math.round(sixth.bottom - bodyTop)
               },
+              dlChildrenValid,
+              turnAccessible: accessibleText(factTurn),
+              healthAccessible: accessibleText(factHealth),
               defenseClipped: factDefense.scrollWidth > factDefense.clientWidth + 1,
               turnClipped: factTurn.scrollWidth > factTurn.clientWidth + 1,
               healthClipped: factHealth.scrollWidth > factHealth.clientWidth + 1,
               healthTooltip: factHealth.dataset.tooltip,
+              condMoreTag: condMore?.tagName ?? "",
+              condMoreHeight: condMore ? Math.round(condMore.getBoundingClientRect().height) : 0,
               condMoreLabel: condMore?.getAttribute("aria-label") ?? "",
               condMoreTip: condMore?.dataset?.tooltip ?? "",
               turnBarSingleRow: turnBtns.every(
@@ -469,12 +495,17 @@ for (const theme of ["light", "dark"]) {
         expect(metrics.actingHeadingSingleLine).toBe(true);
         expect(metrics.nextTruncated).toBe(true);
         expect(metrics.nextTooltip).toContain(longNext);
+        expect(metrics.dlChildrenValid).toBe(true);
+        expect(metrics.turnAccessible).toBe("This turn2 half actions left");
+        expect(metrics.healthAccessible).toBe("HealthDamage save +6, DC 10 before a new hit");
         expect(metrics.defenseClipped).toBe(false);
         expect(metrics.turnClipped).toBe(false);
         expect(metrics.healthTooltip).toBe("Damage save +6, DC 10 before a new hit");
         if (narrow) expect(metrics.healthClipped).toBe(false);
-        expect(metrics.condMoreLabel).toBe("Flat-footed");
-        expect(metrics.condMoreTip).toBe("Flat-footed");
+        expect(metrics.condMoreTag).toBe("BUTTON");
+        expect(metrics.condMoreHeight).toBeGreaterThanOrEqual(28);
+        expect(metrics.condMoreLabel).toBe("1 more condition: Flat-footed. Open conditions picker");
+        expect(metrics.condMoreTip).toBe("1 more condition: Flat-footed. Open conditions picker");
         expect(metrics.throughSixHeight, JSON.stringify(metrics.offsets)).toBeLessThanOrEqual(budget);
         for (const r of metrics.rowMetrics) {
           expect(r.height).toBeGreaterThanOrEqual(34);
@@ -532,6 +563,25 @@ for (const theme of ["light", "dark"]) {
         await page.keyboard.press("Escape");
         await expect(drawer).toHaveCount(0);
         await expect(condBtn).toBeFocused();
+
+        // Acting "+N" button opens the same conditions picker by mouse and keyboard and returns focus on Escape.
+        const actingMoreBtn = page.locator('button[data-action="actingConditions"][data-combatant="c2"]');
+        await actingMoreBtn.click();
+        expect(await page.evaluate(() => window.__warns)).toEqual([]);
+        await expect(drawer).toBeVisible();
+        await expect(actingMoreBtn).toHaveAttribute("aria-expanded", "true");
+        await page.keyboard.press("Escape");
+        await expect(drawer).toHaveCount(0);
+        await expect(actingMoreBtn).toHaveAttribute("aria-expanded", "false");
+        await expect(actingMoreBtn).toBeFocused();
+
+        await page.keyboard.press("Enter");
+        expect(await page.evaluate(() => window.__warns)).toEqual([]);
+        await expect(drawer).toBeVisible();
+        await expect(actingMoreBtn).toHaveAttribute("aria-expanded", "true");
+        await page.keyboard.press("Escape");
+        await expect(drawer).toHaveCount(0);
+        await expect(actingMoreBtn).toBeFocused();
       });
     }
   }

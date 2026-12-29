@@ -84,6 +84,7 @@ const NON_BLOCKING_ACTIONS = new Set([
   "openHandout",
   "afterActionNotes",
   "openCombatant",
+  "actingConditions",
   "showOpenRoll",
   "missionMenu",
   "seasonMenu",

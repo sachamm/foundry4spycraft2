@@ -474,14 +474,15 @@ export function mountPalette(
     filter();
     return rebuildPreservingState;
   }
-  function openCompactDrawer(anchor) {
+  function openCompactDrawer(anchor, { actingMore = false } = {}) {
     const doc = anchor.ownerDocument;
     const existing = activeCompactDrawers.get(doc);
     if (
       existing &&
       existing.combatantId === combatantId &&
       existing.containerId === containerId &&
-      existing.consoleRow === consoleRow
+      existing.consoleRow === consoleRow &&
+      Boolean(existing.actingMore) === actingMore
     ) {
       existing.close({ restoreFocus: true });
       return null;
@@ -494,6 +495,16 @@ export function mountPalette(
     const findAnchor = () => {
       const container = containerId ? doc.getElementById?.(containerId) : null;
       const scope = container ?? doc;
+      if (actingMore) {
+        return (
+          scope.querySelector(`button[data-action="actingConditions"][data-combatant="${CSS.escape(combatantId)}"]`) ??
+          scope.querySelector(`.gc-acting button.gc-condition[data-combatant="${CSS.escape(combatantId)}"]`) ??
+          scope.querySelector(
+            `.gc-combat-rows button[data-action="openConditions"][data-combatant="${CSS.escape(combatantId)}"]`
+          ) ??
+          (anchor.isConnected ? anchor : null)
+        );
+      }
       if (consoleRow) {
         return (
           scope.querySelector(
@@ -560,6 +571,7 @@ export function mountPalette(
       combatId,
       actor,
       consoleRow,
+      actingMore,
       containerId,
       close,
       isRelevant(changedDoc) {
@@ -650,7 +662,8 @@ export function mountPalette(
           !!existing &&
           existing.combatantId === combatantId &&
           existing.containerId === containerId &&
-          existing.consoleRow === consoleRow;
+          existing.consoleRow === consoleRow &&
+          !existing.actingMore;
       });
       for (const evt of ["pointercancel", "pointerleave"])
         open.addEventListener(evt, () => {
@@ -661,6 +674,7 @@ export function mountPalette(
       open.dataset.action = "openConditions";
       if (combatantId) open.dataset.combatant = combatantId;
       open.dataset.tooltip = loc`Apply or remove conditions, favorites and Shaken.`;
+      root._sc2OpenCompactDrawer = openCompactDrawer;
       return;
     }
     const tokens = selection(),
@@ -743,6 +757,28 @@ export function mountPalette(
   render();
 }
 
+export function openActingConditionsDrawer(anchor, combatantId, combat = globalThis.game?.combat) {
+  if (!anchor || !combatantId) return null;
+  const container =
+    anchor.closest?.("#combat, #combat-popout, .combat-sidebar, .gc-console, .application") ?? anchor.ownerDocument;
+  const rowBtn = container?.querySelector?.(
+    `.gc-combat-rows button[data-action="openConditions"][data-combatant="${CSS.escape(combatantId)}"]`
+  );
+  const opener = rowBtn?.closest?.(".sc2-conditions")?._sc2OpenCompactDrawer;
+  if (typeof opener === "function") return opener(anchor, { actingMore: true });
+  // Fallback if the acting combatant's order row palette was not mounted yet.
+  if (combat) {
+    mountOrderPalettes(container, combat);
+    const freshOpener = container
+      ?.querySelector?.(
+        `.gc-combat-rows button[data-action="openConditions"][data-combatant="${CSS.escape(combatantId)}"]`
+      )
+      ?.closest?.(".sc2-conditions")?._sc2OpenCompactDrawer;
+    if (typeof freshOpener === "function") return freshOpener(anchor, { actingMore: true });
+  }
+  return null;
+}
+
 export function mountOrderPalettes(root, combat = globalThis.game?.combat) {
   const container = root?.closest?.("#combat, #combat-popout, .combat-sidebar, .gc-console, .application") ?? root;
   const containerId = container?.id ?? "";
@@ -775,6 +811,41 @@ export function mountOrderPalettes(root, combat = globalThis.game?.combat) {
         containerId
       }
     );
+  }
+  const actingMore = root?.querySelector?.('button[data-action="actingConditions"][data-combatant]');
+  if (actingMore && !actingMore.dataset.sc2ConditionsWired) {
+    actingMore.dataset.sc2ConditionsWired = "true";
+    const id = actingMore.dataset.combatant;
+    actingMore.addEventListener("pointerdown", () => {
+      const existing = activeCompactDrawers.get(actingMore.ownerDocument);
+      actingMore._sc2ToggleClosing =
+        !!existing &&
+        existing.combatantId === id &&
+        existing.containerId === containerId &&
+        existing.consoleRow &&
+        Boolean(existing.actingMore);
+    });
+    for (const evt of ["pointercancel", "pointerleave"])
+      actingMore.addEventListener(evt, () => {
+        actingMore._sc2ToggleClosing = false;
+      });
+    actingMore.addEventListener("click", e => {
+      e.stopPropagation();
+      if (actingMore._sc2ToggleClosing) {
+        actingMore._sc2ToggleClosing = false;
+        const stillOpen = activeCompactDrawers.get(actingMore.ownerDocument);
+        if (
+          stillOpen &&
+          stillOpen.combatantId === id &&
+          stillOpen.containerId === containerId &&
+          stillOpen.consoleRow &&
+          Boolean(stillOpen.actingMore)
+        )
+          stillOpen.close({ restoreFocus: true });
+        return;
+      }
+      openActingConditionsDrawer(actingMore, id, combat);
+    });
   }
   if (session && (!session.containerId || !containerId || session.containerId === containerId)) {
     const isConsoleRoot = sawConsoleRow || !!root?.closest?.(".gc-console");

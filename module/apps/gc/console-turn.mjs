@@ -231,6 +231,12 @@ export function actingBlock(combat) {
     .slice(1)
     .map(tag => (tag.left ? `${tag.name} · ${tag.left}` : tag.name))
     .join(", ");
+  const extraCount = tags.length > 1 ? tags.length - 1 : 0;
+  const conditionsMoreLabel = extraCount
+    ? extraCount === 1
+      ? loc`1 more condition: ${extraConditions}. Open conditions picker`
+      : loc`${extraCount} more conditions: ${extraConditions}. Open conditions picker`
+    : "";
   return {
     resetOut: ready ? loc`Finish the readied half action before correcting the ordinary turn.` : "",
     defeated,
@@ -247,9 +253,9 @@ export function actingBlock(combat) {
     healthTip: health ? esc(health) : "",
     conditions: conditionNames(actor).join(", "),
     conditionTags: tags,
-    conditionsMoreCount: tags.length > 1 ? tags.length - 1 : 0,
-    conditionsMoreList: extraConditions,
-    conditionsMoreTip: extraConditions ? esc(extraConditions) : "",
+    conditionsMoreCount: extraCount,
+    conditionsMoreLabel,
+    conditionsMoreTip: conditionsMoreLabel ? esc(conditionsMoreLabel) : "",
     pendingCoverFire: pendingCoverFire(actor),
     // At no half actions left the spend buttons are off, with the reason; Give back stays.
     spentOut: !defeated && left <= 0 ? loc`No half actions left this turn.` : "",
