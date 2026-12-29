@@ -1,4 +1,5 @@
 import { characterName } from "../rules/token-numbers.mjs";
+import { TARGET_NAME_SLOT, isTargetGCHidden } from "../rules/target-visibility.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { isLeadGM } from "../writers.mjs";
@@ -137,13 +138,23 @@ export async function deliverFlatFootedEnd(message, { sender = null } = {}) {
         });
         return false;
       }
-      if (flatFooted(actor))
+      if (flatFooted(actor)) {
+        const targetHidden = check?.attackResolution?.targetNameHidden === true || isTargetGCHidden(actor);
         await withUndo(
           [actor],
-          loc`Hit ends ${characterName(actor)}'s flat-footedness`,
+          loc`Hit ends ${targetHidden ? loc`the target` : characterName(actor)}'s flat-footedness`,
           () => setConditionStatus(actor, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] }),
-          { flatFootedEndAttackUuid: message.uuid }
+          {
+            flatFootedEndAttackUuid: message.uuid,
+            ...(targetHidden
+              ? {
+                  targetNameHidden: true,
+                  labelTemplate: loc`Hit ends ${TARGET_NAME_SLOT}'s flat-footedness`
+                }
+              : {})
+          }
         );
+      }
       await message.update({ "flags.spycraft2.flatFootedEnd": { ...pending, state: "complete" } });
       return true;
     },

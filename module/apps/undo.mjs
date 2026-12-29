@@ -537,9 +537,19 @@ export async function withUndo(actors, label, work, extra = {}) {
   }
   for (const row of rows) watched.delete(row);
   try {
-    const entries = list.map((actor, index) => undoEntry(actor, before[index], snapshot(actor))).filter(Boolean);
+    const rawEntries = list.map((actor, index) => undoEntry(actor, before[index], snapshot(actor))).filter(Boolean);
     // A step that failed part way still leaves a note for what it did write, without the extras it never reached.
-    const more = failure ? {} : typeof extra === "function" ? extra(result) : extra;
+    const extraObj = typeof extra === "function" ? (failure ? {} : extra(result)) : (extra ?? {});
+    const more = failure
+      ? extraObj?.targetNameHidden
+        ? {
+            targetNameHidden: true,
+            ...(extraObj.labelTemplate ? { labelTemplate: loc`${extraObj.labelTemplate} (stopped part way)` } : {})
+          }
+        : {}
+      : extraObj;
+    const hideNames = more?.targetNameHidden === true;
+    const entries = hideNames ? rawEntries.map(entry => ({ ...entry, name: loc`the target` })) : rawEntries;
     const named = failure ? loc`${label} (stopped part way)` : label;
     // A nested effect can roll and apply a standard NPC's save without returning its card to the outer step.
     const saves = resultMessages()

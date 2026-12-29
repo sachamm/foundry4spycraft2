@@ -163,7 +163,8 @@ export async function applyElectricalOutcome(actor, message, { undo = true } = {
       ? await withUndo(
           [actor],
           loc`Electrical conditions: ${targetHidden ? loc`the target` : characterName(actor)}`,
-          prepareConditions
+          prepareConditions,
+          targetHidden ? { targetNameHidden: true, labelTemplate: loc`Electrical conditions: ${TARGET_NAME_SLOT}` } : {}
         )
       : await prepareConditions();
     if (!plan) throw new Refusal(loc`Electrical effects are busy. Apply this result again.`);

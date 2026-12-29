@@ -66,6 +66,8 @@ globalThis.ChatMessage = {
     const msg = {
       id: `msg-${createdMessages.length + 1}`,
       uuid: `ChatMessage.msg-${createdMessages.length + 1}`,
+      author: globalThis.game?.user,
+      isAuthor: true,
       ...data
     };
     createdMessages.push(msg);
@@ -105,7 +107,9 @@ globalThis.Roll = class FakeRoll {
 
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 await import("../module/apps/actor-prompts/index.mjs");
-const { rollReportedSave } = await import("../module/apps/damage-application.mjs");
+const { rollReportedSave, settleAttackResolution } = await import("../module/apps/damage-application.mjs");
+const { deliverFlatFootedEnd } = await import("../module/apps/flat-footed-delivery.mjs");
+const { applyUndo } = await import("../module/apps/undo.mjs");
 const { hazardSaveResolvers } = await import("../module/apps/hazards.mjs");
 const { applyElectricalOutcome } = await import("../module/apps/electrical-outcomes.mjs");
 
@@ -352,4 +356,212 @@ test("isHiddenCombatant counts only started combats and real updateToken hook ig
 
   for (const fn of updateTokenHooks) fn(tokenDoc, { hidden: false });
   assert.deepEqual(redrawn, ["m-flag"], "token hidden change must redraw flagged card");
+});
+
+test("flat-footed end Undo notes mask hidden targets on both direct and queued delivery paths, keep visible targets unchanged, and Undo restores flat-footed", async () => {
+  const prevFromUuid = globalThis.fromUuid;
+  const prevStatusEffects = globalThis.CONFIG.statusEffects;
+  try {
+    globalThis.CONFIG.statusEffects = [
+      ...prevStatusEffects,
+      { id: "flat-footed", name: "Flat-footed", img: "icons/svg/paralysis.svg" }
+    ];
+
+    const attachFlatFooted = actor => {
+      const ffEffect = {
+        id: "eff-ff",
+        _id: "eff-ff",
+        name: "Flat-footed",
+        statuses: new Set(["flat-footed"]),
+        flags: {},
+        toObject: () => ({ _id: "eff-ff", name: "Flat-footed", statuses: ["flat-footed"], flags: {} })
+      };
+      actor.effects = [ffEffect];
+      actor.appliedEffects = [ffEffect];
+      actor.statuses = new Set(["flat-footed"]);
+      actor.toObject = () => ({ system: actor.system, flags: actor.flags });
+      actor.deleteEmbeddedDocuments = async (_type, ids) => {
+        actor.effects = actor.effects.filter(e => !ids.includes(e.id));
+        actor.appliedEffects = [...actor.effects];
+        if (!actor.effects.some(e => e.statuses?.has("flat-footed"))) actor.statuses.delete("flat-footed");
+      };
+      actor.createEmbeddedDocuments = async (_type, docs) => {
+        for (const d of docs) {
+          const eff = {
+            ...d,
+            id: d._id ?? "eff-restored",
+            statuses: new Set(d.statuses ?? []),
+            toObject: () => ({ ...d })
+          };
+          actor.effects.push(eff);
+          actor.appliedEffects = [...actor.effects];
+          for (const s of eff.statuses) actor.statuses.add(s);
+        }
+        return docs;
+      };
+      actor.toggleStatusEffect = async (statusId, { active }) => {
+        if (!active) await actor.deleteEmbeddedDocuments("ActiveEffect", ["eff-ff"]);
+      };
+    };
+
+    // 1) Direct GC-owned hidden target path (settleAttackResolution)
+    createdMessages = [];
+    const quoted = 'Sam "Ace" O\'Neil';
+    const { npc: hiddenNpc } = makeSpecialNpc({ name: quoted, hidden: true });
+    attachFlatFooted(hiddenNpc);
+    const attacker = new SpycraftActor();
+    Object.assign(attacker, {
+      id: "atk-1",
+      uuid: "Actor.atk-1",
+      documentName: "Actor",
+      type: "npc",
+      name: "Patrol",
+      isOwner: true,
+      system: { activeFeatNames: [], classLevels: {} },
+      confirmCheckOutcome: async () => {}
+    });
+    const attackMsg = {
+      id: "atk-msg-1",
+      uuid: "ChatMessage.atk-msg-1",
+      isAuthor: true,
+      author: { id: "gm1", isGM: true },
+      flags: {
+        spycraft2: {
+          actorUuid: attacker.uuid,
+          checkKind: "attack",
+          rawTotal: 19,
+          effectiveTotal: 19,
+          weaponProficiency: "handgun",
+          attackContext: { targetActorUuid: hiddenNpc.uuid, targetNameHidden: true }
+        }
+      },
+      update: async patch => {
+        if (patch["flags.spycraft2.attackResolution"]) {
+          attackMsg.flags.spycraft2.attackResolution = patch["flags.spycraft2.attackResolution"];
+        }
+        return attackMsg;
+      }
+    };
+    globalThis.fromUuid = async uuid =>
+      uuid === hiddenNpc.uuid ? hiddenNpc : uuid === attacker.uuid ? attacker : null;
+    globalThis.fromUuidSync = uuid => (uuid === hiddenNpc.uuid ? hiddenNpc : uuid === attacker.uuid ? attacker : null);
+
+    await settleAttackResolution(attackMsg, attacker, hiddenNpc, {
+      targetUuid: hiddenNpc.uuid,
+      targetNameHidden: true,
+      defense: 14,
+      defenseHidden: true,
+      total: 19,
+      hit: true,
+      hits: 1,
+      margin: 5
+    });
+
+    assert.equal(hiddenNpc.statuses.has("flat-footed"), false, "hit must clear flat-footed");
+    const directUndo = createdMessages.find(m => m.flags?.spycraft2?.undo?.flatFootedEndAttackUuid === attackMsg.uuid);
+    assert.ok(directUndo, "direct flat-footed end must post an Undo note");
+    const directRecord = directUndo.flags.spycraft2.undo;
+    assert.equal(directRecord.label, "Hit ends the target's flat-footedness");
+    assert.equal(directRecord.targetNameHidden, true);
+    assert.equal(directRecord.labelTemplate, `Hit ends ${TARGET_NAME_SLOT}'s flat-footedness`);
+    assert.equal(directRecord.entries[0].name, "the target");
+    assert.ok(!JSON.stringify({ content: directUndo.content, flags: directUndo.flags }).includes("Sam"));
+    assert.ok(!JSON.stringify({ content: directUndo.content, flags: directUndo.flags }).includes("Neil"));
+
+    // Undo restores flat-footed on the hidden target
+    directUndo.isAuthor = true;
+    directUndo.update = async () => directUndo;
+    const restoredNames = await applyUndo(directUndo);
+    assert.ok(restoredNames, "applyUndo must succeed");
+    assert.equal(hiddenNpc.statuses.has("flat-footed"), true, "Undo must restore flat-footed on hidden target");
+
+    // 2) Queued delivery hidden target path (deliverFlatFootedEnd)
+    createdMessages = [];
+    const queuedMsg = {
+      id: "atk-msg-2",
+      uuid: "ChatMessage.atk-msg-2",
+      isAuthor: true,
+      author: { id: "gm1", isGM: true },
+      flags: {
+        spycraft2: {
+          actorUuid: attacker.uuid,
+          checkKind: "attack",
+          attackResolution: { targetUuid: hiddenNpc.uuid, targetNameHidden: true, hit: true, hits: 1 },
+          flatFootedEnd: {
+            state: "waiting",
+            targetUuid: hiddenNpc.uuid,
+            attackerUuid: attacker.uuid,
+            sources: JSON.stringify([["eff-ff", null, null]]),
+            combat: null
+          }
+        }
+      },
+      update: async patch => {
+        if (patch["flags.spycraft2.flatFootedEnd"]) {
+          queuedMsg.flags.spycraft2.flatFootedEnd = patch["flags.spycraft2.flatFootedEnd"];
+        }
+        return queuedMsg;
+      }
+    };
+    const delivered = await deliverFlatFootedEnd(queuedMsg);
+    assert.equal(delivered, true);
+    assert.equal(hiddenNpc.statuses.has("flat-footed"), false);
+    const queuedUndo = createdMessages.find(m => m.flags?.spycraft2?.undo?.flatFootedEndAttackUuid === queuedMsg.uuid);
+    assert.ok(queuedUndo, "queued flat-footed delivery must post an Undo note");
+    const queuedRecord = queuedUndo.flags.spycraft2.undo;
+    assert.equal(queuedRecord.label, "Hit ends the target's flat-footedness");
+    assert.equal(queuedRecord.targetNameHidden, true);
+    assert.equal(queuedRecord.labelTemplate, `Hit ends ${TARGET_NAME_SLOT}'s flat-footedness`);
+    assert.equal(queuedRecord.entries[0].name, "the target");
+    assert.ok(!JSON.stringify({ content: queuedUndo.content, flags: queuedUndo.flags }).includes("Sam"));
+
+    // Undo restores flat-footed after queued delivery too
+    queuedUndo.isAuthor = true;
+    queuedUndo.update = async () => queuedUndo;
+    assert.ok(await applyUndo(queuedUndo));
+    assert.equal(hiddenNpc.statuses.has("flat-footed"), true, "Undo must restore flat-footed after queued delivery");
+
+    // 3) Visible target control: identical to main (real name stored, no targetNameHidden or labelTemplate)
+    createdMessages = [];
+    const { npc: visNpc } = makeSpecialNpc({ name: "Visible Guard", hidden: false });
+    attachFlatFooted(visNpc);
+    globalThis.fromUuid = async uuid => (uuid === visNpc.uuid ? visNpc : uuid === attacker.uuid ? attacker : null);
+    globalThis.fromUuidSync = uuid => (uuid === visNpc.uuid ? visNpc : uuid === attacker.uuid ? attacker : null);
+    const visMsg = {
+      id: "atk-msg-3",
+      uuid: "ChatMessage.atk-msg-3",
+      isAuthor: true,
+      author: { id: "gm1", isGM: true },
+      flags: {
+        spycraft2: {
+          actorUuid: attacker.uuid,
+          checkKind: "attack",
+          rawTotal: 19,
+          effectiveTotal: 19,
+          weaponProficiency: "handgun",
+          attackContext: { targetActorUuid: visNpc.uuid }
+        }
+      },
+      update: async () => visMsg
+    };
+    await settleAttackResolution(visMsg, attacker, visNpc, {
+      targetUuid: visNpc.uuid,
+      targetName: "Visible Guard",
+      defense: 14,
+      defenseHidden: true,
+      total: 19,
+      hit: true,
+      hits: 1,
+      margin: 5
+    });
+    const visUndo = createdMessages.find(m => m.flags?.spycraft2?.undo?.flatFootedEndAttackUuid === visMsg.uuid);
+    assert.ok(visUndo);
+    assert.equal(visUndo.flags.spycraft2.undo.label, "Hit ends Visible Guard's flat-footedness");
+    assert.equal(visUndo.flags.spycraft2.undo.targetNameHidden, undefined);
+    assert.equal(visUndo.flags.spycraft2.undo.labelTemplate, undefined);
+    assert.equal(visUndo.flags.spycraft2.undo.entries[0].name, "Visible Guard");
+  } finally {
+    globalThis.fromUuid = prevFromUuid;
+    globalThis.CONFIG.statusEffects = prevStatusEffects;
+  }
 });
