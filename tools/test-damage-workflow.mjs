@@ -4147,7 +4147,11 @@ test("a hidden named target retains a one-press GC request and its damage report
     assert.equal(target.system.vitality.value, 15);
     const entry = appliedDamageEntries(damage.flags.spycraft2)[0];
     assert.equal(entry.name, "the target");
-    assert.equal(JSON.stringify(entry.report).includes(target.name), false);
+    assert.equal(entry.report, undefined);
+    const reportCard = posted.find(m => m.flags?.spycraft2?.damageReport);
+    assert.ok(reportCard);
+    assert.ok(Array.isArray(reportCard.whisper) && reportCard.whisper.length > 0);
+    assert.equal(reportCard.content.includes(target.name), false);
   } finally {
     Object.assign(game, previous);
     registry.set(target.uuid, target);

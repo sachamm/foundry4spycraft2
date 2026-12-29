@@ -99,17 +99,42 @@ function hasVisibleCombatant(actor) {
   return false;
 }
 
+function isOwnerFor(actor, user) {
+  if (!actor || !user) return false;
+  if (typeof actor.testUserPermission === "function") return actor.testUserPermission(user, "OWNER") === true;
+  return user === globalThis.game?.user && actor.isOwner === true;
+}
+
+/**
+ * Whisper recipient user IDs for a private result card about a GC-hidden target:
+ * all GMs plus any non-GC player who owns `actor` (so a hidden player-owned character's owner still sees
+ * its result and is offered any pending save).
+ */
+export function hiddenTargetRecipients(actor) {
+  const gmIds = (globalThis.ChatMessage?.getWhisperRecipients?.("GM") ?? []).map(u => u?.id ?? u).filter(Boolean);
+  const users = values(globalThis.game?.users);
+  const ownerIds = actor
+    ? users
+        .filter(u => u && !u.isGM && isOwnerFor(actor, u))
+        .map(u => u.id)
+        .filter(Boolean)
+    : [];
+  const all = [...new Set([...gmIds, ...ownerIds])];
+  if (!all.length && globalThis.game?.user?.isGM && globalThis.game.user.id) all.push(globalThis.game.user.id);
+  return all;
+}
+
 /**
  * Whether a card flagged `targetNameHidden: true` may show `actor`'s live name to `user`.
  * - Missing actors return false (everyone gets neutral wording).
- * - The GC always sees the live name.
- * - Non-GC players fail closed: the name is revealed only when the target is not a hidden combatant AND
+ * - The GC and the actor's owner always see the live name.
+ * - Other non-GC players fail closed: the name is revealed only when the target is not a hidden combatant AND
  *   at least one located token (or an active combatant when no token is present) is positively visible.
- *   A deleted hidden token or a token on another scene therefore stays neutral for players.
+ *   A deleted hidden token or a token on another scene therefore stays neutral for non-owning players.
  */
 export function canRevealHiddenTargetTo(actor, { user = globalThis.game?.user, tokenUuid = "" } = {}) {
   if (!actor) return false;
-  if (user?.isGM === true) return true;
+  if (user?.isGM === true || isOwnerFor(actor, user)) return true;
   if (isHiddenCombatant(actor)) return false;
   const tokens = findTargetTokens(actor, { tokenUuid });
   if (tokens.length) {
