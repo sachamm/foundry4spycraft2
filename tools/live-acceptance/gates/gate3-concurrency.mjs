@@ -367,7 +367,7 @@ export async function runGate3ConcurrencyChecks({
     only,
     {
       id: "g3-aim-brace-invalidation-refund",
-      title: "Real Aim & Brace actions refund via Undo and invalidate cleanly across displacement + reload"
+      title: "Real Aim & Brace (via sheet action) refund via action pip and invalidate across displacement + reload"
     },
     async () => {
       let tempAimWeaponId = null;
@@ -410,7 +410,7 @@ export async function runGate3ConcurrencyChecks({
           const idx = combat.turns.findIndex(c => c.actorId === actor.id);
           if (idx >= 0) await combat.update({ turn: idx });
           const combatant = combat.turns[idx];
-          if (combatant) await combatant.unsetFlag("spycraft2", "actions").catch(() => {});
+          if (combatant?.getFlag?.("spycraft2", "actions")) await combatant.unsetFlag("spycraft2", "actions");
           if (actor.getFlag("spycraft2", "aim")) await actor.unsetFlag("spycraft2", "aim");
           if (actor.getFlag("spycraft2", "brace")) await actor.unsetFlag("spycraft2", "brace");
 
@@ -440,14 +440,21 @@ export async function runGate3ConcurrencyChecks({
             return { ok: false, reason: "Missing [data-action='takeAim'] on Play sheet." };
           await aimBtn.click({ timeout: 5000 });
           await lead.page.waitForTimeout(500);
-          const aimDlgBtn = lead.page
-            .locator('dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action')
-            .first();
-          if ((await aimDlgBtn.count()) > 0) {
+          const openDlg = lead.page.locator("dialog[open]").last();
+          if ((await openDlg.count()) > 0) {
+            const aimDlgBtn = openDlg.locator('footer button[type="submit"], footer button.sc2-primary-action').first();
+            if ((await aimDlgBtn.count()) === 0) {
+              return { ok: false, reason: "Aim dialog opened without a submit button." };
+            }
             await aimDlgBtn.click({ timeout: 5000 });
-            await lead.page.waitForTimeout(500);
+            await openDlg.waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+            if ((await openDlg.count()) > 0) {
+              return { ok: false, reason: "Aim dialog did not close after submit." };
+            }
+            await lead.page.waitForTimeout(400);
+            return { ok: true, dialogOpenedAndSubmitted: true };
           }
-          return { ok: true };
+          return { ok: true, dialogOpenedAndSubmitted: false };
         };
 
         // --- Part A: Aim -> action-pip refund (toggleHalfAction) -> re-Aim -> target displacement (> 5 ft.) + reload invalidation ---
@@ -521,10 +528,29 @@ export async function runGate3ConcurrencyChecks({
           };
         }
 
-        // Re-Aim -> displace target > 5 ft. -> reload -> verify Aim cleared
+        // Re-Aim -> verify Aim flag & half-action set -> displace target > 5 ft. -> reload -> verify Aim cleared
         const aimClick2 = await clickAim();
         if (!aimClick2.ok) {
           return { status: "fail", reason: `Precondition not observed on re-Aim: ${aimClick2.reason}` };
+        }
+        const afterAim2 = await lead.page.evaluate(
+          ({ fx, cId }) => {
+            const g = globalThis.game;
+            const actor = g.actors.get(fx.p1SampleId);
+            const combatant = g.combats.get(fx.combatId)?.combatants.get(cId);
+            return {
+              hasAimFlag: Boolean(actor.getFlag("spycraft2", "aim")),
+              actionsUsed: Number(combatant?.getFlag?.("spycraft2", "actions")?.used ?? 0)
+            };
+          },
+          { fx: fixtures, cId: prep.combatantId }
+        );
+        if (!afterAim2.hasAimFlag || afterAim2.actionsUsed <= prep.actionsBefore) {
+          return {
+            status: "fail",
+            reason: `Precondition not observed: second Aim did not set flag and spend half-action before target move (${JSON.stringify(afterAim2)}).`,
+            evidence: { prep, afterAim1, afterAimRefund, afterAim2 }
+          };
         }
         await closeOpenWindows(lead.page);
         await lead.page.evaluate(
@@ -569,7 +595,7 @@ export async function runGate3ConcurrencyChecks({
               const g = globalThis.game;
               const actor = g.actors.get(fx.p1SampleId);
               const combatant = g.combats.get(fx.combatId)?.combatants.get(cId);
-              if (combatant) await combatant.unsetFlag("spycraft2", "actions").catch(() => {});
+              if (combatant?.getFlag?.("spycraft2", "actions")) await combatant.unsetFlag("spycraft2", "actions");
               const actionsBefore = Number(combatant?.getFlag?.("spycraft2", "actions")?.used ?? 0);
               await actor.sheet.render({ force: true });
               const btn = document.createElement("button");
@@ -640,10 +666,14 @@ export async function runGate3ConcurrencyChecks({
           };
         }
 
-        // Re-Brace -> move attacker > 5 ft. -> reload -> verify Brace cleared
+        // Re-Brace -> verify Brace flag & half-action set -> move attacker > 5 ft. -> reload -> verify Brace cleared
         const afterBrace2 = await invokeBrace();
-        if (!afterBrace2.hasBraceFlag) {
-          return { status: "fail", reason: "Precondition not observed: re-Brace did not set brace flag." };
+        if (!afterBrace2.hasBraceFlag || afterBrace2.actionsUsed <= afterBrace2.actionsBefore) {
+          return {
+            status: "fail",
+            reason: `Precondition not observed: second Brace did not set flag and spend half-action before attacker move (${JSON.stringify(afterBrace2)}).`,
+            evidence: { afterBrace1, afterBraceRefund, afterBrace2 }
+          };
         }
         await closeOpenWindows(lead.page);
         await lead.page.evaluate(
@@ -1488,7 +1518,7 @@ export async function runGate3ConcurrencyChecks({
 
         const coverSel = lead.page.locator(`.chat-message[data-message-id="${msgId}"] select.sc2-inline-cover`).first();
         if ((await coverSel.count()) > 0) {
-          await coverSel.selectOption({ label: "No cover" }).catch(() => {});
+          await coverSel.selectOption({ label: "No cover" });
           await lead.page.waitForTimeout(200);
         }
 
@@ -1507,10 +1537,33 @@ export async function runGate3ConcurrencyChecks({
         if ((await resolveBtn.count()) === 0) {
           return { status: "fail", reason: "Precondition not observed: Resolve button missing on attack card." };
         }
-        await Promise.all([
-          resolveBtn.click({ timeout: 5000 }).catch(() => {}),
-          resolveBtn.click({ timeout: 5000 }).catch(() => {})
-        ]);
+        // Dispatch two real click events on the same Resolve button in one page task and verify both were delivered.
+        const dispatch = await lead.page.evaluate(mId => {
+          const card = document.querySelector(`.chat-message[data-message-id="${mId}"]`);
+          const btn = [...(card?.querySelectorAll("button.sc2-primary-action") ?? [])].find(b =>
+            /Resolve/i.test(b.textContent ?? "")
+          );
+          if (!btn) return { delivered: 0, found: false };
+          let delivered = 0;
+          const onCapture = () => {
+            delivered += 1;
+          };
+          btn.addEventListener("click", onCapture, { capture: true });
+          try {
+            btn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
+            btn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
+          } finally {
+            btn.removeEventListener("click", onCapture, { capture: true });
+          }
+          return { delivered, found: true };
+        }, msgId);
+        if (!dispatch.found || dispatch.delivered !== 2) {
+          return {
+            status: "fail",
+            reason: `Precondition not observed: expected 2 click events delivered on Resolve button, got ${dispatch.delivered}.`,
+            evidence: { msgId, dispatch }
+          };
+        }
         await lead.page.waitForTimeout(900);
 
         const after = await lead.page.evaluate(
@@ -1637,8 +1690,11 @@ export async function runGate3ConcurrencyChecks({
           }
           // Put the first linked token on turn, clear targets so clicking Take Aim opens the real target-picker dialog guarded by staleStampReason.
           const turnIdx = combat.turns.findIndex(c => c.id === combatants[0].id);
+          const secondIdx = combat.turns.findIndex(c => c.id === combatants[1].id);
+          const otherIdx = combat.turns.findIndex(c => c.actorId !== linkedActor.id);
           if (turnIdx >= 0) await combat.update({ turn: turnIdx });
-          await combatants[0].unsetFlag("spycraft2", "actions").catch(() => {});
+          if (combatants[0].getFlag?.("spycraft2", "actions")) await combatants[0].unsetFlag("spycraft2", "actions");
+          if (combatants[1].getFlag?.("spycraft2", "actions")) await combatants[1].unsetFlag("spycraft2", "actions");
           if (linkedActor.getFlag("spycraft2", "aim")) await linkedActor.unsetFlag("spycraft2", "aim");
           for (const t of globalThis.canvas.tokens.placeables) {
             if (t.isTargeted) t.setTarget(false, { user: g.user, releaseOthers: false });
@@ -1649,11 +1705,15 @@ export async function runGate3ConcurrencyChecks({
           return {
             ok: true,
             prevTurn,
+            turnIdx,
+            secondIdx,
+            otherIdx,
+            comb0Id: combatants[0].id,
+            comb1Id: combatants[1].id,
             extraTokenId: dupTok.id,
             extraCombatantId: dupComb.id,
             linkedTokenCount: linkedTokens.length,
-            distinctStamps: stampA.combatantId !== stampB.combatantId,
-            beforeMsgCount: g.messages.size
+            distinctStamps: stampA.combatantId !== stampB.combatantId
           };
         }, fixtures);
         origTurn = prep.prevTurn ?? null;
@@ -1662,53 +1722,74 @@ export async function runGate3ConcurrencyChecks({
         if (!prep.ok) return { status: "fail", reason: prep.reason, evidence: prep };
         await lead.page.waitForTimeout(500);
 
-        // Click the real Aim button on the Agent Play sheet to open the real target-picker dialog (guarded by staleStampReason)
-        const aimBtn = lead.page.locator('.spycraft2.sheet.agent [data-action="takeAim"]').first();
-        if ((await aimBtn.count()) === 0) {
-          return {
-            status: "fail",
-            reason: "Precondition not observed: [data-action='takeAim'] button missing on Agent Play sheet.",
-            evidence: prep
-          };
-        }
-        await aimBtn.click({ timeout: 5000 });
-        const dlgSubmit = lead.page
-          .locator('dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action')
-          .first();
-        await dlgSubmit.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
-        if ((await dlgSubmit.count()) === 0) {
-          return {
-            status: "fail",
-            reason: "Precondition not observed: Aim target-picker dialog did not open.",
-            evidence: prep
-          };
-        }
+        const runDriftCase = async (label, targetTurnIdx) => {
+          // Reset to combatants[0]'s turn and open the real Aim dialog from the Agent Play sheet
+          await lead.page.evaluate(
+            async ({ cid, tIdx }) => {
+              const combat = globalThis.game.combats.get(cid);
+              if (combat && combat.turn !== tIdx) await combat.update({ turn: tIdx });
+            },
+            { cid: fixtures.combatId, tIdx: prep.turnIdx }
+          );
+          await lead.page.waitForTimeout(250);
+          const aimBtn = lead.page.locator('.spycraft2.sheet.agent [data-action="takeAim"]').first();
+          if ((await aimBtn.count()) === 0) {
+            return { ok: false, label, reason: "Precondition not observed: [data-action='takeAim'] missing." };
+          }
+          await aimBtn.click({ timeout: 5000 });
+          const dlgSubmit = lead.page
+            .locator('dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action')
+            .first();
+          await dlgSubmit.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+          if ((await dlgSubmit.count()) === 0) {
+            return { ok: false, label, reason: "Precondition not observed: Aim target-picker dialog did not open." };
+          }
 
-        // Advance the combat turn while the dialog is open (turn drift!)
-        const turnMoved = await lead.page.evaluate(async cid => {
-          const combat = globalThis.game.combats.get(cid);
-          const before = combat?.turn ?? null;
-          const next = before !== null ? (before + 1) % combat.turns.length : null;
-          if (next !== null) await combat.update({ turn: next });
-          return { before, after: combat?.turn ?? null, moved: before !== null && combat?.turn !== before };
-        }, fixtures.combatId);
-        if (!turnMoved.moved) {
-          return {
-            status: "fail",
-            reason: `Precondition not observed: combat turn did not advance (${JSON.stringify(turnMoved)}).`,
-            evidence: { prep, turnMoved }
-          };
-        }
-        await lead.page.waitForTimeout(300);
+          // Snapshot actor flags, both combatants' actions, weapon ammo, and message count BEFORE turn drift + stale submit
+          const snapState = () =>
+            lead.page.evaluate(
+              ({ fx, c0, c1 }) => {
+                const g = globalThis.game;
+                const actor = g.actors.get(fx.p1SampleId);
+                const combat = g.combats.get(fx.combatId);
+                return {
+                  msgCount: g.messages.size,
+                  actorFlags: structuredClone(actor?.flags?.spycraft2 ?? null),
+                  comb0Actions: structuredClone(combat?.combatants.get(c0)?.flags?.spycraft2?.actions ?? null),
+                  comb1Actions: structuredClone(combat?.combatants.get(c1)?.flags?.spycraft2?.actions ?? null),
+                  weaponAmmo: [...(actor?.items ?? [])]
+                    .filter(i => i.type === "weapon")
+                    .map(w => ({ id: w.id, shotsLoaded: w.system?.shotsLoaded ?? null }))
+                };
+              },
+              { fx: fixtures, c0: prep.comb0Id, c1: prep.comb1Id }
+            );
+          const beforeSnap = await snapState();
 
-        // Submit the stale dialog and verify refusal + zero document writes
-        await dlgSubmit.click({ timeout: 5000 });
-        await lead.page.waitForTimeout(500);
+          // Advance the combat turn to targetTurnIdx while the dialog is open
+          const turnMoved = await lead.page.evaluate(
+            async ({ cid, nextIdx }) => {
+              const combat = globalThis.game.combats.get(cid);
+              const before = combat?.turn ?? null;
+              await combat.update({ turn: nextIdx });
+              return { before, after: combat?.turn ?? null, moved: combat?.turn === nextIdx && nextIdx !== before };
+            },
+            { cid: fixtures.combatId, nextIdx: targetTurnIdx }
+          );
+          if (!turnMoved.moved) {
+            return {
+              ok: false,
+              label,
+              reason: `Precondition not observed: turn did not move (${JSON.stringify(turnMoved)}).`
+            };
+          }
+          await lead.page.waitForTimeout(300);
 
-        const after = await lead.page.evaluate(
-          ({ fx, beforeCount }) => {
-            const g = globalThis.game;
-            const linkedActor = g.actors.get(fx.p1SampleId);
+          // Submit the stale dialog and require explicit refusal text + zero writes across all snapshotted state
+          await dlgSubmit.click({ timeout: 5000 });
+          await lead.page.waitForTimeout(500);
+          const afterSnap = await snapState();
+          const uiDiag = await lead.page.evaluate(() => {
             const openDlg = [...document.querySelectorAll("dialog[open]")].at(-1);
             const validationText = openDlg?.textContent?.trim() ?? "";
             const notifs = [...document.querySelectorAll("#notifications .notification")]
@@ -1716,26 +1797,34 @@ export async function runGate3ConcurrencyChecks({
               .slice(-4);
             return {
               dialogStillOpen: Boolean(openDlg),
-              refusalMentioned: /turn moved on|changed|close it/i.test(`${validationText}\n${notifs.join("\n")}`),
-              aimFlagAfter: linkedActor.getFlag("spycraft2", "aim") ?? null,
-              msgDelta: g.messages.size - beforeCount,
+              refusalMentioned: /turn moved on|changed|close it|own turn/i.test(
+                `${validationText}\n${notifs.join("\n")}`
+              ),
+              validationText: validationText.slice(0, 200),
               notifs
             };
-          },
-          { fx: fixtures, beforeCount: prep.beforeMsgCount }
-        );
+          });
+          // Close the held-open stale dialog before the next case
+          await lead.page.evaluate(() => {
+            for (const d of document.querySelectorAll("dialog[open]")) d.close?.();
+          });
+          const zeroWrites = JSON.stringify(beforeSnap) === JSON.stringify(afterSnap);
+          const caseOk = uiDiag.refusalMentioned && zeroWrites && afterSnap.actorFlags?.aim == null;
+          return { ok: caseOk, label, turnMoved, zeroWrites, uiDiag, beforeSnap, afterSnap };
+        };
 
-        const ok =
-          prep.distinctStamps &&
-          after.aimFlagAfter === null &&
-          after.msgDelta === 0 &&
-          (after.dialogStillOpen || after.refusalMentioned);
+        // Case 1: drift to the SAME actor's second linked token (combatants[1])
+        const sameActorDrift = await runDriftCase("same-actor-second-linked-token", prep.secondIdx);
+        // Case 2: drift to a different actor's combatant
+        const otherActorDrift = await runDriftCase("other-actor-combatant", prep.otherIdx);
+
+        const ok = prep.distinctStamps && sameActorDrift.ok && otherActorDrift.ok;
         return {
           status: ok ? "pass" : "fail",
           reason: ok
             ? ""
-            : `Stale linked-token dialog was not refused cleanly with zero writes (${JSON.stringify(after)}).`,
-          evidence: { prep, after }
+            : `Stale linked-token drift check failed (sameActorOk=${sameActorDrift.ok}, otherActorOk=${otherActorDrift.ok}).`,
+          evidence: { prep, sameActorDrift, otherActorDrift }
         };
       } finally {
         await closeOpenWindows(lead.page).catch(() => {});
@@ -1817,19 +1906,24 @@ export async function runGate3ConcurrencyChecks({
         await lead.page.waitForTimeout(450);
 
         const snapshotDocs = () =>
-          lead.page.evaluate(fx => {
-            const scene = globalThis.game.scenes.get(fx.scenes.tactical);
-            return {
-              msgCount: globalThis.game.messages.size,
-              tokens: [...scene.tokens].map(t => ({
-                id: t.id,
-                x: t.x,
-                y: t.y,
-                acc: t.actor?.system?.damageTrack?.accumulated ?? 0,
-                vit: t.actor?.system?.vitality?.value ?? null
-              }))
-            };
-          }, fixtures);
+          lead.page.evaluate(
+            ({ fx, mId }) => {
+              const scene = globalThis.game.scenes.get(fx.scenes.tactical);
+              const srcMsg = globalThis.game.messages.get(mId);
+              return {
+                msgCount: globalThis.game.messages.size,
+                sourceCardFlags: structuredClone(srcMsg?.flags?.spycraft2 ?? null),
+                tokens: [...scene.tokens].map(t => ({
+                  id: t.id,
+                  x: t.x,
+                  y: t.y,
+                  acc: t.actor?.system?.damageTrack?.accumulated ?? 0,
+                  vit: t.actor?.system?.vitality?.value ?? null
+                }))
+              };
+            },
+            { fx: fixtures, mId: dmgMsgId }
+          );
 
         const beforeMsgIds = await lead.page.evaluate(() => [...globalThis.game.messages.keys()]);
         const beforeDocs = await snapshotDocs();
@@ -1841,6 +1935,10 @@ export async function runGate3ConcurrencyChecks({
           .first();
         const buttonPresent = (await blastBtn.count()) > 0;
         const buttonDisabled = buttonPresent ? await blastBtn.isDisabled() : false;
+        const buttonLabel = buttonPresent ? ((await blastBtn.textContent())?.trim() ?? "") : "";
+        const buttonTooltip = buttonPresent
+          ? ((await blastBtn.getAttribute("data-tooltip")) ?? (await blastBtn.getAttribute("title")) ?? "")
+          : "";
         if (!buttonPresent) {
           return {
             status: "fail",
@@ -1848,51 +1946,65 @@ export async function runGate3ConcurrencyChecks({
             evidence: { dmgMsgId, buttonPresent }
           };
         }
+        const outcomeCase = buttonDisabled ? "button-disabled" : "shift-clicked";
         if (!buttonDisabled) {
           await blastBtn.click({ modifiers: ["Shift"], timeout: 5000 });
           await lead.page.waitForTimeout(500);
         }
 
         const afterDocs = await snapshotDocs();
-        const newMsgs = await lead.page.evaluate(prev => {
+        const afterUi = await lead.page.evaluate(prev => {
           const s = new Set(prev);
-          return [...globalThis.game.messages.values()]
+          const added = [...globalThis.game.messages.values()]
             .filter(m => !s.has(m.id))
             .map(m => ({
               id: m.id,
               flavor: m.flavor,
-              content: String(m.content ?? "").slice(0, 140),
+              content: String(m.content ?? "").slice(0, 160),
               flags: Object.keys(m.flags?.spycraft2 ?? {})
             }));
+          const notifs = [...document.querySelectorAll("#notifications .notification")]
+            .map(n => n.textContent?.trim())
+            .slice(-4);
+          const groundZeroPrompt = notifs.some(n => /ground zero|place.*blast|click.*map/i.test(n));
+          const openBlastDialog = [...document.querySelectorAll("dialog[open]")].some(d =>
+            /blast|ground zero/i.test(d.textContent ?? "")
+          );
+          return { added, notifs, groundZeroPrompt, openBlastDialog };
         }, beforeMsgIds);
+        const newMsgs = afterUi.added;
         const zeroTokenWrites = JSON.stringify(beforeDocs.tokens) === JSON.stringify(afterDocs.tokens);
+        const sourceCardFlagsUnchanged =
+          JSON.stringify(beforeDocs.sourceCardFlags) === JSON.stringify(afterDocs.sourceCardFlags);
         const msgDelta = afterDocs.msgCount - beforeDocs.msgCount;
-        // Shift-click on Blast may post a read-only reference card (flags=[]); assert zero token/actor/staged-blast writes.
-        const noStagedMutation = newMsgs.every(m => m.flags.length === 0);
-        if (newMsgs.length) {
-          await lead.page
-            .evaluate(
-              async ids => {
-                for (const id of ids) await globalThis.game.messages.get(id)?.delete?.();
-              },
-              newMsgs.map(m => m.id)
-            )
-            .catch(() => {});
-        }
-        const ok = zeroTokenWrites && noStagedMutation;
+        // Shift-click on a superseded card must NOT open Ground Zero placement or mutate source card / staged blast flags;
+        // the read-only reference button posts a plain reference card (flags=[]) or shows a refusal/tooltip reason.
+        const noStagedMutation =
+          newMsgs.every(m => m.flags.length === 0) && !afterUi.groundZeroPrompt && !afterUi.openBlastDialog;
+        const userReasonShown = Boolean(
+          (buttonDisabled && buttonTooltip) ||
+          newMsgs.some(m => m.content.length > 0) ||
+          afterUi.notifs.some(n => /superseded|replaced|blast/i.test(n))
+        );
+        const ok = zeroTokenWrites && sourceCardFlagsUnchanged && noStagedMutation && userReasonShown;
         return {
           status: ok ? "pass" : "fail",
           reason: ok
             ? ""
-            : `Stale Shift-click mutated state (zeroTokenWrites=${zeroTokenWrites}, noStagedMutation=${noStagedMutation}, msgDelta=${msgDelta}).`,
+            : `Stale Shift-click failed (case=${outcomeCase}, buttonLabel=${buttonLabel}, zeroTokenWrites=${zeroTokenWrites}, sourceCardFlagsUnchanged=${sourceCardFlagsUnchanged}, noStagedMutation=${noStagedMutation}, userReasonShown=${userReasonShown}, groundZeroPrompt=${afterUi.groundZeroPrompt}).`,
           evidence: {
             dmgMsgId,
+            outcomeCase,
             buttonPresent,
             buttonDisabled,
+            buttonLabel,
+            buttonTooltip,
             zeroTokenWrites,
+            sourceCardFlagsUnchanged,
             noStagedMutation,
+            userReasonShown,
             msgDelta,
-            newMsgs
+            afterUi
           }
         };
       } finally {
