@@ -43,6 +43,7 @@ async function captureRecipientCards(page, msgIds) {
 export async function runGate3Part2Checks({
   browser,
   baseUrl,
+  handles,
   gc1,
   gc2,
   lead,
@@ -1470,6 +1471,7 @@ export async function runGate3Part2Checks({
           if (disconnectedWasGc1) gc1 = reopened;
           else gc2 = reopened;
           ({ lead, standby } = await detectLeadPair(gc1, gc2));
+          if (handles) Object.assign(handles, { gc1, gc2, lead, standby });
         }
       }
     }
@@ -1604,6 +1606,7 @@ export async function runGate3Part2Checks({
         await expandSidebar(lead.page, "chat");
         // Re-detect active lead GM after reload (the standby GC promotes while the reloaded client is offline).
         ({ lead, standby } = await detectLeadPair(gc1, gc2));
+        if (handles) Object.assign(handles, { gc1, gc2, lead, standby });
 
         // Re-open mobAttackDialog: if pairs remained outstanding, the Resume dialog MUST appear!
         await lead.page.evaluate(async cid => {
@@ -1894,22 +1897,31 @@ export async function runGate3Part2Checks({
           { fx: fixtures, mId: origMoverPos.id, cId: fireCardId, zPx: activeZonePx }
         );
 
-        // 3. Real turn-advance expiry: advance combat to expiresRound/expiresTurn so updateCombat hook cleans up the Region!
+        // 3. Real turn-advance expiry: advance combat to expiresRound first, then to the shooter's turn so
+        // fluid-initiative round transitions cannot leave turn < shooterTurn and updateCombat cleans up the Region!
         const afterExpiry = await lead.page.evaluate(
-          async ({ cid, rUuid, expRound, expTurn }) => {
+          async ({ cid, rUuid, cId, expRound, expTurn }) => {
             const g = globalThis.game;
             const combat = g.combats.get(cid);
-            await combat.update({ round: expRound, turn: expTurn });
-            for (let i = 0; i < 20; i++) {
+            const tokUuid = g.messages.get(cId)?.flags?.spycraft2?.suppression?.tokenUuid ?? null;
+            await combat.update({ round: expRound });
+            await new Promise(r => setTimeout(r, 300));
+            const shooterTurn = tokUuid ? combat.turns.findIndex(t => t.token?.uuid === tokUuid) : -1;
+            const targetTurn = shooterTurn >= 0 ? shooterTurn : expTurn;
+            if (combat.turn !== targetTurn) {
+              await combat.update({ turn: targetTurn });
+            }
+            for (let i = 0; i < 25; i++) {
               await new Promise(r => setTimeout(r, 150));
               const reg = await globalThis.fromUuid(rUuid);
-              if (!reg) return { regionRemoved: true };
+              if (!reg) return { regionRemoved: true, round: combat.round, turn: combat.turn, targetTurn };
             }
-            return { regionRemoved: false };
+            return { regionRemoved: false, round: combat.round, turn: combat.turn, targetTurn };
           },
           {
             cid: fixtures.combatId,
             rUuid: placed.regionUuid,
+            cId: fireCardId,
             expRound: placed.expiresRound,
             expTurn: placed.expiresTurn
           }

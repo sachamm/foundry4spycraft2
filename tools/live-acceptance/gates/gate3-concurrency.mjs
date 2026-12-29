@@ -253,12 +253,20 @@ export async function runGate3ConcurrencyChecks({
   await expandSidebar(gc2.page, "chat");
 
   const { lead, standby } = await detectLeadPair(gc1, gc2);
-  const getLiveGcPage = () => (!lead?.page?.isClosed?.() ? lead.page : !gc1?.page?.isClosed?.() ? gc1.page : gc2?.page);
+  const handles = { gc1, gc2, lead, standby };
+  const getLiveGcPage = () =>
+    !handles.lead?.page?.isClosed?.()
+      ? handles.lead.page
+      : !handles.gc1?.page?.isClosed?.()
+        ? handles.gc1.page
+        : handles.gc2?.page;
   const runCheck = (rep, onlyFilter, meta, fn) =>
     runCheckWithSweep(rep, onlyFilter, meta, fn, getLiveGcPage, async () => {
       const p = getLiveGcPage();
       if (p && !p.isClosed?.()) {
-        const extras = [gc1?.page, gc2?.page, p1Page, p2Page].filter(ep => ep && ep !== p && !ep.isClosed?.());
+        const extras = [handles.gc1?.page, handles.gc2?.page, p1Page, p2Page].filter(
+          ep => ep && ep !== p && !ep.isClosed?.()
+        );
         await resetFixtureHealth(p, fixtures, { extraPages: extras });
       }
     });
@@ -2511,6 +2519,7 @@ export async function runGate3ConcurrencyChecks({
   ({ gc1, gc2 } = await runGate3Part2Checks({
     browser,
     baseUrl,
+    handles,
     gc1,
     gc2,
     lead,
