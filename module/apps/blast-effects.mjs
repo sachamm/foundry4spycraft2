@@ -13,7 +13,13 @@ import { blastTypes } from "../rules/staged-blast.mjs";
 import { stillStandingTakedownPlan } from "../rules/still-standing.mjs";
 import { evasionSaveContext, reflexDamagePlan } from "../rules/save-avoidance.mjs";
 import { damageResistancePlan } from "../rules/resistances.mjs";
-import { lethalHitPlan, drForAttack, reducedDamage, nonLethalHitPlan } from "../rules/damage-application.mjs";
+import {
+  lethalHitPlan,
+  drForAttack,
+  reducedDamage,
+  nonLethalHitPlan,
+  woundState
+} from "../rules/damage-application.mjs";
 import { nonLethalTotals } from "./non-lethal-damage.mjs";
 import { currentInjuryEffects, currentCampaignRules } from "../rules/gc/campaign.mjs";
 import { ignoresSuccessfulHalfSave } from "../rules/campaign-combat.mjs";
@@ -177,8 +183,9 @@ export async function blastEffects(actor, row, geometry, roll) {
         { damage: net, critical },
         currentInjuryEffects()
       );
+      const storeWounds = value => (actor.type === "npc" ? Math.max(0, value) : value);
       patch["system.vitality.value"] = hit.vitality;
-      patch["system.wounds.value"] = hit.wounds;
+      patch["system.wounds.value"] = storeWounds(hit.wounds);
       woundLoss = hit.woundLoss;
       result.woundLoss = woundLoss;
       if (hit.fatigued) conditions.fatigued = 0;
@@ -188,9 +195,16 @@ export async function blastEffects(actor, row, geometry, roll) {
       if (hit.massive && !(await save("injury", "fort", hit.massive.dc)).success) {
         result.secondary.push({ injury: true, dc: hit.massive.dc });
         if (hit.massive.toMinusNine) {
-          patch["system.wounds.value"] = Math.min(-9, hit.wounds);
-          conditions.dying = 0;
-          conditions.unconscious = 0;
+          const massiveWounds = Math.min(-9, hit.wounds);
+          patch["system.wounds.value"] = storeWounds(massiveWounds);
+          const massiveState = woundState(massiveWounds, system.deathThreshold);
+          if (["unconscious", "dying"].includes(massiveState)) conditions.unconscious = 0;
+          if (massiveState === "dying") conditions.dying = 0;
+          if (["dead", "destroyed"].includes(massiveState)) {
+            delete conditions.dying;
+            delete conditions.unconscious;
+            conditions.dead = 0;
+          }
         }
       }
     }
