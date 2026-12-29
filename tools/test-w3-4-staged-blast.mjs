@@ -944,3 +944,196 @@ for (const hidden of [true, false])
     await undoBlast(session);
     assert.equal(actor.system.failedSaves, 1);
   });
+
+function trackLockAndWrites(tokens) {
+  const locked = [];
+  const writes = [];
+  game.spycraft2 = {
+    resourceLocks: {
+      run: async (actors, work) => {
+        locked.push(actors.map(a => a.uuid));
+        return work();
+      }
+    }
+  };
+  for (const token of tokens) {
+    const actor = token.actor;
+    for (const method of ["update", "createEmbeddedDocuments", "deleteEmbeddedDocuments"]) {
+      const orig = actor[method].bind(actor);
+      actor[method] = async (...args) => {
+        writes.push(`${actor.uuid}:${method}`);
+        return orig(...args);
+      };
+    }
+    const origMove = token.document.update.bind(token.document);
+    token.document.update = async (...args) => {
+      writes.push(`${token.document.uuid}:update`);
+      return origMove(...args);
+    };
+  }
+  return { locked, writes };
+}
+
+test("unchanged blast targets skip actor locks and document writes on settle and Undo", async () => {
+  const { tokens, targets, message } = setup(3);
+  CONFIG.statusEffects.push({ id: "deaf", name: "Deaf" }, { id: "sprawled", name: "Sprawled" });
+  const { locked, writes } = trackLockAndWrites(tokens);
+  // Target 0: Bang save succeeds with no effects.
+  tokens[0].actor.system.saves.fort.total = 20;
+  // Target 1: Stopped by cover (damage 0).
+  targets[1] = { ...targets[1], route: "blocked", damage: 0 };
+  // Target 2: Bang save fails and applies stun.
+  tokens[2].actor.system.saves.fort.total = -10;
+  const bang = { ...g, type: "bang", targets };
+  const session = await openBlast(message, bang);
+
+  await settleTarget(session, 0, null);
+  assert.deepEqual(locked, []);
+  assert.deepEqual(writes, []);
+  const entry0 = await session.journal.get("target-0");
+  assert.equal(entry0.state, "complete");
+  assert.equal(entry0.receipts.length, 1);
+
+  globalThis.Roll = NoRoll;
+  await settleTarget(session, 1, null);
+  assert.deepEqual(locked, []);
+  assert.deepEqual(writes, []);
+  assert.equal(await session.journal.get("target-1"), null);
+
+  // Target 2 changes and still takes the actor lock and writes.
+  globalThis.Roll = class {
+    constructor(formula) {
+      this.total = formula === "1d4" ? 2 : 10;
+    }
+    evaluate() {
+      return this;
+    }
+  };
+  await settleTarget(session, 2, null);
+  assert.deepEqual(locked, [[tokens[2].actor.uuid]]);
+  assert.ok(writes.some(w => w.startsWith(`${tokens[2].actor.uuid}:`)));
+  assert.equal((await session.journal.get("target-2")).state, "complete");
+
+  // Undo of unchanged target 0 does not lock or write to target 0.
+  locked.length = 0;
+  writes.length = 0;
+  await undoBlast(await openBlast(message), 0);
+  assert.deepEqual(locked, []);
+  assert.deepEqual(writes, []);
+  assert.equal((await (await openBlast(message)).journal.get("target-0")).state, "undone");
+
+  // Undo of changed target 2 still locks and restores target 2.
+  await undoBlast(await openBlast(message), 2);
+  assert.deepEqual(locked, [[tokens[2].actor.uuid]]);
+  assert.ok(writes.some(w => w.startsWith(`${tokens[2].actor.uuid}:`)));
+  assert.equal((await (await openBlast(message)).journal.get("target-2")).state, "undone");
+});
+
+test("moved explosive target with no damage still locks on settle and Undo", async () => {
+  const { tokens, targets, message } = setup(1);
+  const { locked, writes } = trackLockAndWrites(tokens);
+  tokens[0].actor.system.saves.ref.total = 20;
+  // Resistance 8 does not negate 16 before the save, but negates the halved 8 after a successful Reflex escape.
+  tokens[0].actor.system.survivalStats.resistances.EX = 8;
+  const session = await start(message, targets);
+  const dest = exits(g, targets[0])[0];
+
+  await settleTarget(session, 0, dest);
+  assert.deepEqual(locked, [[tokens[0].actor.uuid]]);
+  assert.deepEqual(writes, [`${tokens[0].document.uuid}:update`]);
+  assert.equal((await session.journal.get("target-0")).state, "complete");
+
+  locked.length = 0;
+  writes.length = 0;
+  await undoBlast(await openBlast(message), 0);
+  assert.deepEqual(locked, [[tokens[0].actor.uuid]]);
+  assert.deepEqual(writes, [`${tokens[0].document.uuid}:update`]);
+  assert.deepEqual(boxOf(tokens[0]), targets[0].box);
+});
+
+test("state changed between planning and acquiring the actor lock triggers stale-plan pause and reuses dice", async () => {
+  const { tokens, targets, message } = setup(1);
+  const { writes } = trackLockAndWrites(tokens);
+  let mutateOnLock = true;
+  let lockCalls = 0;
+  game.spycraft2.resourceLocks.run = async (actors, work) => {
+    lockCalls++;
+    if (mutateOnLock) {
+      mutateOnLock = false;
+      tokens[0].actor.system.vitality.value = 25;
+    }
+    return work();
+  };
+  const session = await start(message, targets);
+  const dest = exits(g, targets[0])[0];
+
+  await assert.rejects(settleTarget(session, 0, dest), /escape path/);
+  assert.equal(lockCalls, 1);
+  assert.deepEqual(writes, []);
+  assert.equal(tokens[0].actor.system.vitality.value, 25);
+
+  globalThis.Roll = NoRoll;
+  const resumed = await openBlast(message);
+  await assert.rejects(settleTarget(resumed, 0, dest), /escape path/);
+  await settleTarget(resumed, 0, dest, false, true);
+  assert.equal(lockCalls, 2);
+  assert.equal(tokens[0].actor.system.vitality.value, 17);
+});
+
+test("retry after lock interruption reuses recorded dice without rerolling", async () => {
+  const { tokens, targets, message } = setup(1);
+  const { writes } = trackLockAndWrites(tokens);
+  let failOnce = true;
+  game.spycraft2.resourceLocks.run = async (actors, work) => {
+    if (failOnce) {
+      failOnce = false;
+      throw new Error("lock busy");
+    }
+    return work();
+  };
+  const session = await start(message, targets);
+  const dest = exits(g, targets[0])[0];
+
+  await assert.rejects(settleTarget(session, 0, dest), /lock busy/);
+  assert.deepEqual(writes, []);
+
+  globalThis.Roll = NoRoll;
+  await settleTarget(await openBlast(message), 0, dest);
+  assert.equal((await (await openBlast(message)).journal.get("target-0")).state, "complete");
+  assert.equal(tokens[0].actor.system.vitality.value, 22);
+});
+
+test("concurrent settleTarget calls on the same target roll once and settle once", async () => {
+  for (const unchanged of [true, false]) {
+    const { tokens, targets, message } = setup(1);
+    CONFIG.statusEffects.push({ id: "deaf", name: "Deaf" }, { id: "sprawled", name: "Sprawled" });
+    const { locked, writes } = trackLockAndWrites(tokens);
+    tokens[0].actor.system.saves.fort.total = unchanged ? 20 : -10;
+    let rolls = 0;
+    globalThis.Roll = class {
+      constructor(formula) {
+        this.formula = formula;
+      }
+      async evaluate() {
+        rolls++;
+        await new Promise(resolve => setTimeout(resolve, 10));
+        this.total = this.formula === "1d4" ? 2 : 20;
+        return this;
+      }
+    };
+    const session1 = await openBlast(message, { ...g, type: "bang", targets });
+    const session2 = await openBlast(message);
+
+    const results = await Promise.all([
+      settleTarget(session1, 0, null),
+      settleTarget(session1, 0, null),
+      settleTarget(session2, 0, null)
+    ]);
+    assert.equal(results.filter(Boolean).length, 1);
+    assert.equal(rolls, unchanged ? 1 : 2);
+    assert.deepEqual(locked, unchanged ? [] : [[tokens[0].actor.uuid]]);
+    if (unchanged) assert.deepEqual(writes, []);
+    else assert.ok(writes.length > 0);
+    assert.equal((await (await openBlast(message)).journal.get("target-0")).state, "complete");
+  }
+});
