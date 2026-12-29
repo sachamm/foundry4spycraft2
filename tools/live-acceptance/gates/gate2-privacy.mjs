@@ -2406,8 +2406,13 @@ export async function runGate2PrivacyChecks({
               raw: j
             };
           });
-        // Scan EVERY captured spycraft2.operationJournal Setting update on the wire (decoding its serialized JSON value)
-        // with the full secret list so intermediate leaks later overwritten are never missed.
+        // Scan EVERY captured spycraft2.operationJournal Setting create OR update on the wire
+        // (Foundry Setting update frames identify the setting by `_id` without repeating `key`),
+        // decoding its serialized JSON value and scanning with the full secret list.
+        const journalSettingId = await gcPage.evaluate(
+          () =>
+            globalThis.game.settings.storage.get("world")?.find(s => s.key === "spycraft2.operationJournal")?.id ?? null
+        );
         const scanOperationJournalWireFrames = frames => {
           let updatesScanned = 0;
           const leaks = [];
@@ -2420,7 +2425,9 @@ export async function runGate2PrivacyChecks({
               ...(Array.isArray(body?.operation?.data) ? body.operation.data : [])
             ];
             for (const entry of candidates) {
-              if (entry?.key !== "spycraft2.operationJournal") continue;
+              const isJournal =
+                entry?.key === "spycraft2.operationJournal" || (journalSettingId && entry?._id === journalSettingId);
+              if (!isJournal || entry?.value === undefined) continue;
               updatesScanned += 1;
               let decoded = entry.value;
               if (typeof decoded === "string") {
