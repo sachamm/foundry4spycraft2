@@ -940,25 +940,31 @@ export async function runGate3ConcurrencyChecks({
         );
         strafeMsgId = result.msgId;
 
-        // Resolve the Strafe card through its real Resolve button -> "Strafe cover" -> "Strafe damage" dialogs
-        let resolution = { resolved: false, hits: [], hitTargetMatchesLarge: false };
+        // Resolve the Strafe card through its real "Count the shots that hit" button -> "Strafe cover" -> "Strafe damage" dialogs
+        let resolution = { buttonFound: false, resolved: false, hits: [], hitTargetMatchesLarge: false };
         if (strafeMsgId && result.bothSquaresHitLarge) {
           const resolveBtn = lead.page
             .locator(`.chat-message[data-message-id="${strafeMsgId}"] button`)
-            .filter({ hasText: /Resolve|Strafe/i })
+            .filter({ hasText: /Count the shots that hit/i })
             .first();
           if ((await resolveBtn.count()) > 0) {
+            resolution.buttonFound = true;
             await resolveBtn.click({ timeout: 5000 });
-            for (let step = 0; step < 3; step++) {
-              await lead.page.waitForTimeout(450);
-              const dlgBtn = lead.page
-                .locator('dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action')
-                .first();
-              if ((await dlgBtn.count()) > 0) {
-                await dlgBtn.click({ timeout: 5000 });
-              } else {
-                break;
-              }
+            for (let step = 0; step < 5; step++) {
+              await lead.page.waitForTimeout(550);
+              const clicked = await lead.page.evaluate(() => {
+                const dlgs = [...document.querySelectorAll("dialog[open]")].filter(
+                  d => !d.classList.contains("closing") && d.offsetParent !== null
+                );
+                const dlg = dlgs.at(-1);
+                const btn = dlg?.querySelector(
+                  'footer button[type="submit"], footer button[data-action="ok"], footer button.sc2-primary-action'
+                );
+                if (!btn) return false;
+                btn.click();
+                return true;
+              });
+              if (!clicked) break;
             }
             await lead.page.waitForTimeout(500);
             resolution = await lead.page.evaluate(
@@ -967,6 +973,7 @@ export async function runGate3ConcurrencyChecks({
                 const sr = msg?.flags?.spycraft2?.strafeResult ?? null;
                 const hits = Array.isArray(sr?.hits) ? sr.hits : [];
                 return {
+                  buttonFound: true,
                   resolved: Boolean(sr),
                   hits,
                   hitTargetMatchesLarge:
