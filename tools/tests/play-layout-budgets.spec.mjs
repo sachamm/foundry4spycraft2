@@ -467,6 +467,183 @@ test("W4.2b Agent Play consolidates multiple context lines and keeps 4 primary t
   await expect(page.locator(".play-dashboard > .conflict-cue .conflict-safety")).toBeVisible();
 });
 
+test("Agent Play active Dramatic Conflict strip keeps base + context within 594px in light and dark at 1280x720 and 1366x768", async ({
+  page
+}) => {
+  const foundryBaseline = `*{box-sizing:border-box}body{margin:0;font:14px/1.4 "Signika",system-ui,sans-serif}button{height:36px}`;
+  const env = createEnvironment();
+  const buildStrip = (overrides = {}, { actorUuid = "Actor.p2", promptOpen = false } = {}) => {
+    const [strip] = conflictStrips(
+      { uuid: actorUuid, type: "agent", isOwner: true },
+      {
+        user: { id: "u1", isGM: false },
+        conflicts: {
+          "c-1": {
+            name: "Rooftop pursuit",
+            type: "chase",
+            round: 2,
+            lead: 5,
+            step: "strategies",
+            predator: { actorUuid: "Actor.p1" },
+            prey: { actorUuid: "Actor.p2" },
+            predatorStrategySubmitted: false,
+            preyStrategySubmitted: false,
+            ...overrides
+          }
+        },
+        promptOpen: () => promptOpen
+      }
+    );
+    return strip;
+  };
+  const baseContext = strip => ({
+    startedCharacterCombat: true,
+    halfActionsPerTurn: "2 half",
+    roundActions: [
+      { index: 0, spent: false, label: "Half action 1 of 2: free", tip: "Free" },
+      { index: 1, spent: false, label: "Half action 2 of 2: free", tip: "Free" }
+    ],
+    roundActionsLeft: 2,
+    ownTurn: true,
+    turnHeading: "Your turn",
+    playContextPrimary: { kind: "conflict", ...strip },
+    playContextExtras: [
+      { kind: "mission", name: "Operation Glass Wake", caliberLabel: "Caliber II", briefingLabel: "Briefing" }
+    ],
+    playContextExtrasLabel: "1 waiting",
+    playMoreActionsLabel: "More actions",
+    playSkillActionLabel: "Skill…",
+    turnAttack: { id: "w1", label: "Attack: Walther PPK", ariaLabel: "Roll attack with Walther PPK +6" },
+    endTurnLabel: "End turn",
+    canEndTurn: true,
+    endTurnPrimary: false,
+    weapons: [
+      {
+        item: { id: "w1", name: "Walther PPK", system: { damage: "1d10+1" } },
+        attack: { total: 6 },
+        aim: { id: "w1", label: "Aim", ariaLabel: "Aim Walther PPK", taken: false },
+        shots: { loaded: 7, capacity: 7, empty: false },
+        facts: "20 ft · 20"
+      },
+      {
+        item: { id: "w2", name: "Combat Knife", system: { damage: "1d6+1" } },
+        attack: { total: 5 },
+        secondaryAttack: true,
+        facts: "Melee · 19–20"
+      }
+    ],
+    playSkills: [
+      { key: "notice", name: "Notice", totalsLabel: "+7", rollLabel: "Roll Notice +7" },
+      { key: "sneak", name: "Sneak", totalsLabel: "+6", rollLabel: "Roll Sneak +6" },
+      { key: "bluff", name: "Bluff", totalsLabel: "+5", rollLabel: "Roll Bluff +5" },
+      { key: "search", name: "Search", totalsLabel: "+5", rollLabel: "Roll Search +5" }
+    ],
+    playLabels: { allSkills: "All skills", allSkillsHint: "Open all skills", reload: "Reload" },
+    system: { speed: 30, postureMovement: { prone: false } }
+  });
+
+  const pendingStrip = buildStrip();
+  const pendingHtml = env.render("systems/spycraft2/templates/actor/play/dashboard.hbs", baseContext(pendingStrip));
+
+  for (const vp of [
+    { width: 1280, height: 720 },
+    { width: 1366, height: 768 }
+  ]) {
+    await page.setViewportSize(vp);
+    for (const theme of ["theme-light", "theme-dark"]) {
+      await page.setContent(
+        `<style>${foundryBaseline}${css}</style><body class="${theme}"><div class="spycraft2 sheet agent application play-mode ${theme}" style="width:376px"><div class="window-content" style="padding:8px">${pendingHtml}</div></div></body>`
+      );
+      const metrics = await page.evaluate(() => {
+        const dash = document.querySelector(".play-dashboard");
+        const top = dash.getBoundingClientRect().top;
+        const stripEl = dash.querySelector(".conflict-strip");
+        const extraEl = dash.querySelector(".sc2-extra-context");
+        const skills = dash.querySelector(".dashboard-skills").getBoundingClientRect();
+        const stripRect = stripEl.getBoundingClientRect();
+        const controls = [...stripEl.querySelectorAll("button, [tabindex='0']")].map(el => ({
+          text: el.textContent?.trim() || el.getAttribute("aria-label"),
+          rect: el.getBoundingClientRect(),
+          scrollW: el.scrollWidth,
+          clientW: el.clientWidth
+        }));
+        const issues = [];
+        for (const c of controls) {
+          if (c.rect.height < 27.5) issues.push({ kind: "short", text: c.text, height: c.rect.height });
+          if (c.rect.right > stripRect.right + 0.5) issues.push({ kind: "overflow", text: c.text });
+          if (c.clientW > 0 && c.scrollW > c.clientW + 1) issues.push({ kind: "clipped", text: c.text });
+        }
+        for (let i = 0; i < controls.length; i++) {
+          for (let j = i + 1; j < controls.length; j++) {
+            const a = controls[i].rect,
+              b = controls[j].rect;
+            if (
+              Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
+              Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1
+            ) {
+              issues.push({ kind: "overlap", a: controls[i].text, b: controls[j].text });
+            }
+          }
+        }
+        return {
+          totalHeight: Math.round((skills.bottom - top) * 10) / 10,
+          stripHeight: Math.round(stripRect.height * 10) / 10,
+          baseHeight:
+            Math.round((skills.bottom - top - stripRect.height - extraEl.getBoundingClientRect().height) * 10) / 10,
+          stripOverflowX: stripEl.scrollWidth > stripEl.clientWidth + 1,
+          issues
+        };
+      });
+      // Saving >= 73px from the 143.8px baseline keeps live Foundry (661px -> <= 588px) within the 594px budget.
+      expect(metrics.stripHeight, `${vp.width}x${vp.height} ${theme} strip height`).toBeLessThanOrEqual(70);
+      expect(metrics.totalHeight, `${vp.width}x${vp.height} ${theme} base+context height`).toBeLessThanOrEqual(594);
+      expect(metrics.baseHeight, `${vp.width}x${vp.height} ${theme} base height`).toBeLessThanOrEqual(482);
+      expect(metrics.stripOverflowX, `${vp.width}x${vp.height} ${theme} strip overflowX`).toBe(false);
+      expect(metrics.issues, `${vp.width}x${vp.height} ${theme} control geometry`).toEqual([]);
+
+      // Required visible facts & button without opening anything.
+      const strip = page.locator(".conflict-strip");
+      await expect(strip).toContainText("Rooftop pursuit");
+      await expect(strip).toContainText(/Round 2|round 2/);
+      await expect(strip).toContainText("Lead 5");
+      await expect(strip).toContainText("Prey");
+      await expect(strip).toContainText(/pending/i);
+      const askBtn = strip.locator('button[data-action="askStrategyPrompt"]');
+      await expect(askBtn).toBeVisible();
+      await expect(askBtn).toHaveText("Send my Strategy prompt again");
+
+      // Explanation of winning Leads & secrecy is reachable by mouse, keyboard, and screen reader.
+      const help = strip.getByRole("img", { name: /Predator wins at Lead 0, Prey at Lead 10.*secret/ });
+      await expect(help).toBeVisible();
+      await expect(help).toHaveAttribute("tabindex", "0");
+      await expect(help).toHaveAttribute("data-tooltip", /Predator wins at Lead 0, Prey at Lead 10.*secret/);
+      await help.focus();
+      await expect(help).toBeFocused();
+    }
+  }
+
+  // Other conflict states (waiting on opponent, prompt open, revealed, predator side, long name) stay readable without overflow.
+  for (const state of [
+    { label: "waiting on opponent", opts: { preyStrategySubmitted: true } },
+    { label: "prompt open", opts: {}, extra: { promptOpen: true } },
+    { label: "revealed", opts: { step: "check" } },
+    { label: "predator side", opts: {}, extra: { actorUuid: "Actor.p1" } },
+    { label: "long name", opts: { name: "High-Speed Motorcade Extraction Across the Harbor Bridge" } }
+  ]) {
+    const html = env.render(
+      "systems/spycraft2/templates/actor/play/dashboard.hbs",
+      baseContext(buildStrip(state.opts, state.extra))
+    );
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.setContent(
+      `<style>${foundryBaseline}${css}</style><body class="theme-light"><div class="spycraft2 sheet agent application play-mode theme-light" style="width:376px"><div class="window-content" style="padding:8px">${html}</div></div></body>`
+    );
+    const overflowX = await page.locator(".conflict-strip").evaluate(el => el.scrollWidth > el.clientWidth + 1);
+    expect(overflowX, `${state.label} overflowX`).toBe(false);
+    await expect(page.locator(".conflict-strip")).toBeVisible();
+  }
+});
+
 test("W4.2e & W4.3d conflict self-receipt stays private and opt-in GC NPC badge respects npcIsSpecial()", () => {
   // Submitting player sees their own Strategy name; opponent never sees it.
   recordOwnSubmittedStrategy("c-1", "predator", 2, "Break away");
