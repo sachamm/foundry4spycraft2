@@ -480,10 +480,11 @@ export async function runGate3ConcurrencyChecks({
         const coverSel = lead.page
           .locator(`.chat-message[data-message-id="${rolled.msgId}"] select.sc2-inline-cover`)
           .first();
-        if ((await coverSel.count()) > 0) {
-          await coverSel.selectOption({ label: "1/2 (+4)" }).catch(() => {});
-          await lead.page.waitForTimeout(250);
+        if ((await coverSel.count()) === 0) {
+          return { status: "fail", reason: "Inline cover picker missing on Burst attack card." };
         }
+        await coverSel.selectOption({ label: "1/2 (+4)" });
+        await lead.page.waitForTimeout(250);
         await lead.page
           .locator(`.chat-message[data-message-id="${rolled.msgId}"] .sc2-primary-action`)
           .first()
@@ -548,7 +549,7 @@ export async function runGate3ConcurrencyChecks({
 
         const targetDamaged =
           after.accAfter > setup.accBefore || after.failAfter > setup.failBefore || after.trackState !== "active";
-        const ok = after.resolved && after.hit && after.coverRecorded && targetDamaged;
+        const ok = after.resolved && after.hit && after.hits >= 2 && after.coverRecorded && targetDamaged;
         return {
           status: ok ? "pass" : "fail",
           reason: ok
@@ -705,7 +706,8 @@ export async function runGate3ConcurrencyChecks({
           pass1.shotsRecorded > 0 &&
           pass2.shotsRecorded > 0 &&
           pass2.shotsRecorded < pass1.shotsRecorded &&
-          (spent1 === 0 || spent2 < spent1);
+          spent1 > 0 &&
+          spent2 < spent1;
         return {
           status: ok ? "pass" : "fail",
           reason: ok
@@ -1443,6 +1445,8 @@ export async function runGate3ConcurrencyChecks({
     },
     async () => {
       let pendingMsgId = null;
+      let closedLead = false;
+      let reconnected = null;
       const disconnectedUsername = leadMeta.name || FIXTURE_NAMES.gc1;
       const wasGc1Lead = lead === gc1;
       try {
@@ -1469,6 +1473,7 @@ export async function runGate3ConcurrencyChecks({
 
         // Close lead GC abruptly while the attack card is awaiting settlement!
         await lead.context.close();
+        closedLead = true;
 
         await standby.page
           .waitForFunction(
@@ -1513,7 +1518,7 @@ export async function runGate3ConcurrencyChecks({
         );
 
         // Reconnect the disconnected GC using its real fixture username
-        const reconnected = await openClient(browser, {
+        reconnected = await openClient(browser, {
           baseUrl,
           username: disconnectedUsername,
           clientName: disconnectedUsername,
@@ -1539,8 +1544,26 @@ export async function runGate3ConcurrencyChecks({
           evidence: { disconnectedUsername, pendingMsgId, origTotal, failover, leadAfterReconnect: leadMeta }
         };
       } finally {
+        if (closedLead && !reconnected) {
+          reconnected = await openClient(browser, {
+            baseUrl,
+            username: disconnectedUsername,
+            clientName: disconnectedUsername,
+            report,
+            noCanvas: false,
+            viewport: { width: 1366, height: 768 }
+          }).catch(() => null);
+          if (reconnected) {
+            await dismissWelcomeTourAndModals(reconnected.page).catch(() => {});
+            await expandSidebar(reconnected.page, "chat").catch(() => {});
+            if (wasGc1Lead) gc1 = reconnected;
+            else gc2 = reconnected;
+            ({ lead, standby, leadMeta } = await detectLeadPair(gc1, gc2));
+          }
+        }
         if (pendingMsgId) {
-          await lead.page.evaluate(id => globalThis.game.messages.get(id)?.delete?.(), pendingMsgId).catch(() => {});
+          const cleanupPage = reconnected ? lead.page : standby.page;
+          await cleanupPage.evaluate(id => globalThis.game.messages.get(id)?.delete?.(), pendingMsgId).catch(() => {});
         }
       }
     }
@@ -1632,9 +1655,7 @@ export async function runGate3ConcurrencyChecks({
           { cid: fixtures.combatId, prevIds: beforeMsgIds }
         );
 
-        const ok =
-          (afterReload.attackCount >= 1 && afterReload.attackCount === afterReload.uniqueAttackers) ||
-          Boolean(afterReload.mobFlagAfter?.batchId && Array.isArray(afterReload.mobFlagAfter?.pairs));
+        const ok = afterReload.attackCount >= 1 && afterReload.attackCount === afterReload.uniqueAttackers;
         return {
           status: ok ? "pass" : "fail",
           reason: ok
@@ -1784,15 +1805,22 @@ export async function runGate3ConcurrencyChecks({
 
         const beforeDocs = await snapshotDocs();
 
-        // Attempt a real Shift-click on the stale Blast button (if rendered)
+        // Attempt a real Shift-click on the stale Blast button (must be rendered so the test exercises the control!)
         const blastBtn = lead.page
           .locator(`.chat-message[data-message-id="${dmgMsgId}"] button`)
           .filter({ hasText: /Place Ground Zero|Blast/i })
           .first();
         const buttonPresent = (await blastBtn.count()) > 0;
-        const buttonDisabled = buttonPresent ? await blastBtn.isDisabled() : true;
-        if (buttonPresent && !buttonDisabled) {
-          await blastBtn.click({ modifiers: ["Shift"], timeout: 4000 }).catch(() => {});
+        const buttonDisabled = buttonPresent ? await blastBtn.isDisabled() : false;
+        if (!buttonPresent) {
+          return {
+            status: "fail",
+            reason: "Precondition not observed: Blast button was not rendered on the superseded damage card.",
+            evidence: { dmgMsgId, buttonPresent }
+          };
+        }
+        if (!buttonDisabled) {
+          await blastBtn.click({ modifiers: ["Shift"], timeout: 5000 });
           await lead.page.waitForTimeout(500);
         }
 

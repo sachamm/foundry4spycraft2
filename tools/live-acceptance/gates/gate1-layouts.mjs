@@ -399,34 +399,38 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
       }
 
       // Open GC Console while tour is active and check whether tour tooltip overlaps GC dice controls.
-      await gcPage.evaluate(async () => {
-        const { openGCConsole } = await import("/systems/spycraft2/module/apps/gc/console.mjs");
-        await openGCConsole({ window: true });
-      });
-      await gcPage.waitForTimeout(450);
+      let overlapCheck;
+      let shot;
+      try {
+        await gcPage.evaluate(async () => {
+          const { openGCConsole } = await import("/systems/spycraft2/module/apps/gc/console.mjs");
+          await openGCConsole({ window: true });
+        });
+        await gcPage.waitForTimeout(450);
 
-      const overlapCheck = await gcPage.evaluate(() => {
-        const tourEl = document.querySelector(".tour");
-        const diceEl = document.querySelector(".gc-top-widgets, .gc-dice, [data-action='shellSetUpDice']");
-        if (!tourEl || !diceEl) {
-          return { measured: false, overlaps: false };
-        }
-        const a = tourEl.getBoundingClientRect();
-        const b = diceEl.getBoundingClientRect();
-        const overlaps = !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom);
-        return {
-          measured: true,
-          overlaps,
-          tourRect: { x: Math.round(a.x), y: Math.round(a.y), w: Math.round(a.width), h: Math.round(a.height) },
-          diceRect: { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height) }
-        };
-      });
+        overlapCheck = await gcPage.evaluate(() => {
+          const tourEl = document.querySelector(".tour");
+          const diceEl = document.querySelector(".gc-top-widgets, .gc-dice, [data-action='shellSetUpDice']");
+          if (!tourEl || !diceEl) {
+            return { measured: false, overlaps: false };
+          }
+          const a = tourEl.getBoundingClientRect();
+          const b = diceEl.getBoundingClientRect();
+          const overlaps = !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom);
+          return {
+            measured: true,
+            overlaps,
+            tourRect: { x: Math.round(a.x), y: Math.round(a.y), w: Math.round(a.width), h: Math.round(a.height) },
+            diceRect: { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height) }
+          };
+        });
 
-      const shot = await captureScreenshot(gcPage, outDir, "g1-welcome-tour-gc.png");
-
-      await dismissWelcomeTourAndModals(gcPage);
-      await dismissWelcomeTourAndModals(player1Page);
-      await closeOpenWindows(gcPage);
+        shot = await captureScreenshot(gcPage, outDir, "g1-welcome-tour-gc.png");
+      } finally {
+        await dismissWelcomeTourAndModals(gcPage).catch(() => {});
+        await dismissWelcomeTourAndModals(player1Page).catch(() => {});
+        await closeOpenWindows(gcPage).catch(() => {});
+      }
       await gcPage.waitForTimeout(300);
 
       const afterDismiss = await detectTourOrModalOverlap(gcPage);
@@ -1156,11 +1160,22 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
     if (createdTempNpcCombat && npcCombatId) {
       await gcPage
         .evaluate(
-          async ({ tempId, mainId }) => {
+          async ({ tempId, mainId, sceneId, actorIds }) => {
             await globalThis.game.combats.get(tempId)?.delete?.();
             await globalThis.game.combats.get(mainId)?.activate?.();
+            const scene = globalThis.game.scenes.get(sceneId);
+            for (const tok of scene?.tokens ?? []) {
+              if (actorIds.includes(tok.actorId) && tok.actor?.statuses?.has?.("flat-footed")) {
+                await tok.actor.toggleStatusEffect("flat-footed", { active: false }).catch(() => {});
+              }
+            }
           },
-          { tempId: npcCombatId, mainId: fixtures.combatId }
+          {
+            tempId: npcCombatId,
+            mainId: fixtures.combatId,
+            sceneId: fixtures.scenes.tactical,
+            actorIds: [fixtures.p1SampleId, ...npcMatrix.map(n => n.actorId)]
+          }
         )
         .catch(() => {});
     }

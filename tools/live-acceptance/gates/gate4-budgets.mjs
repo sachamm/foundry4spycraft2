@@ -109,7 +109,7 @@ function mergeDomIntoCounter(counter, dom) {
 }
 
 /** Check whether clicking a locator requires scrolling its container (mandatory scroll). */
-async function clickTracked(page, locator, counter, label) {
+async function clickTracked(page, locator, counter, label, { modifiers } = {}) {
   const needsScroll = await locator.evaluate(el => {
     const r = el.getBoundingClientRect();
     const scroller = el.closest(".window-content, .rail-scroll, .gc-console, dialog");
@@ -118,7 +118,7 @@ async function clickTracked(page, locator, counter, label) {
     return r.top < sr.top - 1 || r.bottom > sr.bottom + 1;
   });
   if (needsScroll) counter.recordScroll(`mandatory-scroll:${label}`);
-  await locator.click({ timeout: 5000 });
+  await locator.click(modifiers ? { modifiers, timeout: 5000 } : { timeout: 5000 });
   counter.recordClick(label);
 }
 
@@ -161,8 +161,7 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           return { status: "fail", reason: "No skill roll button found on Agent Play sheet." };
         }
         // Shift-click plain skill check (1 activation) or click + submit dialog (<= 2 activations)
-        await skillBtn.click({ modifiers: ["Shift"], timeout: 5000 });
-        counter.recordClick("shift-skill-roll");
+        await clickTracked(player1Page, skillBtn, counter, "shift-skill-roll", { modifiers: ["Shift"] });
         await player1Page.waitForTimeout(550);
 
         const dlgSubmit = player1Page
@@ -211,18 +210,26 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
     },
     async () => {
       const createdIds = [];
+      let origTgt = null;
       try {
         await closeOpenWindows(player1Page);
+        // Move target adjacent via GC (Player1 lacks permission to move NPC tokens) and save original coords for cleanup.
+        origTgt = await gcPage.evaluate(async fx => {
+          const scene = globalThis.game.scenes.get(fx.scenes.tactical);
+          const p1Tok = [...scene.tokens].find(t => t.actorId === fx.p1SampleId);
+          const tgtTok = [...scene.tokens].find(t => t.actorId === fx.npcs.gradedStandard);
+          if (!p1Tok || !tgtTok) return null;
+          const prev = { id: tgtTok.id, x: tgtTok.x, y: tgtTok.y, elevation: tgtTok.elevation ?? 0 };
+          await tgtTok.update({ x: p1Tok.x + 100, y: p1Tok.y, elevation: 0 }, { animate: false, teleport: true });
+          return prev;
+        }, fixtures);
+        await player1Page.waitForTimeout(400);
+
         const beforeIds = await player1Page.evaluate(async fx => {
           const g = globalThis.game;
           const actor = g.actors.get(fx.p1SampleId);
           const scene = g.scenes.get(fx.scenes.tactical);
-          const p1Tok = [...scene.tokens].find(t => t.actorId === fx.p1SampleId);
           const tgtTok = [...scene.tokens].find(t => t.actorId === fx.npcs.gradedStandard);
-          if (p1Tok && tgtTok) {
-            // Place target adjacent to Player1 so melee or ranged quick-attack is in range
-            await tgtTok.update({ x: p1Tok.x + 100, y: p1Tok.y, elevation: 0 }, { animate: false, teleport: true });
-          }
           const placeable = globalThis.canvas.tokens.placeables.find(t => t.id === tgtTok?.id);
           if (placeable) placeable.setTarget(true, { user: g.user, releaseOthers: true });
           await actor.sheet.render({ force: true });
@@ -241,16 +248,14 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           await readDomAccounting(player1Page);
           return { status: "fail", reason: "No weapon rollAttack button found on Agent Play sheet." };
         }
-        await atkBtn.click({ modifiers: ["Shift"], timeout: 5000 });
-        counter.recordClick("shift-roll-attack");
+        await clickTracked(player1Page, atkBtn, counter, "shift-roll-attack", { modifiers: ["Shift"] });
         await player1Page.waitForTimeout(600);
 
         const dmgBtn = player1Page
           .locator('.spycraft2.sheet.agent .dashboard-weapons [data-action="rollDamage"]')
           .first();
         if ((await dmgBtn.count()) > 0) {
-          await dmgBtn.click({ modifiers: ["Shift"], timeout: 5000 });
-          counter.recordClick("shift-roll-damage");
+          await clickTracked(player1Page, dmgBtn, counter, "shift-roll-damage", { modifiers: ["Shift"] });
           await player1Page.waitForTimeout(600);
         }
 
@@ -279,7 +284,23 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           evidence: { posted, ...evalRes }
         };
       } finally {
+        await readDomAccounting(player1Page).catch(() => {});
         await closeOpenWindows(player1Page).catch(() => {});
+        await player1Page.evaluate(() => globalThis.game.user?.updateTokenTargets?.([])).catch(() => {});
+        if (origTgt) {
+          await gcPage
+            .evaluate(
+              async ({ fx, prev }) => {
+                const tok = globalThis.game.scenes.get(fx.scenes.tactical)?.tokens.get(prev.id);
+                await tok?.update(
+                  { x: prev.x, y: prev.y, elevation: prev.elevation },
+                  { animate: false, teleport: true }
+                );
+              },
+              { fx: fixtures, prev: origTgt }
+            )
+            .catch(() => {});
+        }
         for (const id of createdIds) {
           await gcPage.evaluate(mid => globalThis.game.messages.get(mid)?.delete?.(), id).catch(() => {});
         }
@@ -700,28 +721,45 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           .locator(`.chat-message[data-message-id="${reqMsgId}"] button`)
           .filter({ hasText: /Roll/i })
           .first();
-        if ((await rollBtn.count()) > 0) {
-          await clickTracked(player1Page, rollBtn, p1Counter, "player-reply-roll");
-          await player1Page.waitForTimeout(450);
-          const p1DlgBtn = player1Page
-            .locator('dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action')
-            .first();
-          if ((await p1DlgBtn.count()) > 0) {
-            await clickTracked(player1Page, p1DlgBtn, p1Counter, "player-reply-submit");
-            await player1Page.waitForTimeout(600);
-          }
+        const hasRollBtn = (await rollBtn.count()) > 0;
+        if (!hasRollBtn) {
+          await readDomAccounting(player1Page).catch(() => {});
+          return { status: "fail", reason: "No Roll reply button rendered on Player1's Party check request card." };
+        }
+        await clickTracked(player1Page, rollBtn, p1Counter, "player-reply-roll");
+        await player1Page.waitForTimeout(450);
+        const p1DlgBtn = player1Page
+          .locator('dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action')
+          .first();
+        if ((await p1DlgBtn.count()) > 0) {
+          await clickTracked(player1Page, p1DlgBtn, p1Counter, "player-reply-submit");
+          await player1Page.waitForTimeout(600);
         }
         const p1Dom = await readDomAccounting(player1Page);
         const p1Snap = mergeDomIntoCounter(p1Counter, p1Dom);
         const p1Eval = evaluateInteractionBudget(p1Snap, { maxActivations: 2, requireNoMandatoryScroll: true });
 
-        const ok = gcEval.pass && p1Eval.pass;
+        // Verify Player1 actually posted a reply receipt linked to this checkRequest!
+        const replyCheck = await gcPage.evaluate(id => {
+          const reqId = globalThis.game.messages.get(id)?.flags?.spycraft2?.checkRequest?.id ?? null;
+          const replies = reqId
+            ? [...globalThis.game.messages.values()].filter(m => m.flags?.spycraft2?.checkRequestId === reqId)
+            : [];
+          return { reqId, replyCount: replies.length };
+        }, reqMsgId);
+
+        const ok = gcEval.pass && p1Eval.pass && replyCheck.replyCount >= 1;
         return {
           status: ok ? "pass" : "fail",
-          reason: [...gcEval.violations, ...p1Eval.violations].join("; "),
-          evidence: { reqMsgId, gcEval, p1Eval }
+          reason:
+            replyCheck.replyCount < 1
+              ? "Player1 reply did not post a checkRequestId receipt."
+              : [...gcEval.violations, ...p1Eval.violations].join("; "),
+          evidence: { reqMsgId, replyCheck, gcEval, p1Eval }
         };
       } finally {
+        await readDomAccounting(gcPage).catch(() => {});
+        await readDomAccounting(player1Page).catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});
         await closeOpenWindows(player1Page).catch(() => {});
         if (reqMsgId) {
@@ -761,6 +799,7 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           };
         }
 
+        const beforeText = await gcPage.locator(".gc-console").first().innerText();
         const counter = createInteractionCounter("GC1");
         await startDomAccounting(gcPage);
         await clickTracked(gcPage, clockBtn, counter, "console-clock-advance");
@@ -768,13 +807,17 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         const dom = await readDomAccounting(gcPage);
         const snap = mergeDomIntoCounter(counter, dom);
         const evalRes = evaluateInteractionBudget(snap, { maxActivations: 1, requireNoMandatoryScroll: true });
+        const afterText = await gcPage.locator(".gc-console").first().innerText();
+        const stateChanged = beforeText !== afterText;
 
+        const ok = stateChanged && evalRes.pass;
         return {
-          status: evalRes.pass ? "pass" : "fail",
-          reason: evalRes.violations.join("; "),
-          evidence: evalRes
+          status: ok ? "pass" : "fail",
+          reason: !stateChanged ? "Clock/stage advance click produced no state change." : evalRes.violations.join("; "),
+          evidence: { stateChanged, ...evalRes }
         };
       } finally {
+        await readDomAccounting(gcPage).catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});
       }
     }

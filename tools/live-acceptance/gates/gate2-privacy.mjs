@@ -1336,11 +1336,16 @@ export async function runGate2PrivacyChecks({
           );
 
           const stateChanged = JSON.stringify(stateBefore) !== JSON.stringify(stateAfter);
+          const posChanged = stateBefore.x !== stateAfter.x || stateBefore.y !== stateAfter.y;
+          const damageOrStatusChanged =
+            stateBefore.accumulated !== stateAfter.accumulated ||
+            stateBefore.failures !== stateAfter.failures ||
+            stateBefore.trackState !== stateAfter.trackState ||
+            JSON.stringify(stateBefore.statuses) !== JSON.stringify(stateAfter.statuses);
+          const modeStateOk =
+            mode === "moved" ? posChanged : mode === "damaged" ? damageOrStatusChanged : !stateChanged;
           const settlementComplete = mode === "stopped-by-cover" ? true : journalCheck.settledState === "complete";
-          const preconditionOk =
-            gcSeesHidden &&
-            settlementComplete &&
-            (mode === "saved-no-change" ? !stateChanged : mode === "stopped-by-cover" ? !stateChanged : stateChanged);
+          const preconditionOk = gcSeesHidden && settlementComplete && modeStateOk;
 
           await closeOpenWindows(gcPage);
           const ok =
