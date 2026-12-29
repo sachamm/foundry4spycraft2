@@ -1597,8 +1597,10 @@ export function renderUndo(message, html) {
   const record = message.flags?.spycraft2?.undo;
   if (!record || !(message.isAuthor || (game.user?.isGM && !message.author?.isGM))) return;
   const displayLabel = undoLabelForViewer(record, game.user);
-  const noteLine = html.querySelector?.(".sc2-undo-note p");
-  if (noteLine && displayLabel && noteLine.textContent !== displayLabel) noteLine.textContent = displayLabel;
+  if (record.targetNameHidden) {
+    const noteLine = html.querySelector?.(".sc2-undo-note p");
+    if (noteLine && displayLabel && noteLine.textContent !== displayLabel) noteLine.textContent = displayLabel;
+  }
   const row = document.createElement("div");
   row.className = "spycraft2 roll-controls";
   if (!message.isAuthor && message.author?.name) {

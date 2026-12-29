@@ -81,16 +81,40 @@ export function isTargetGCHidden(actor, { tokenUuid = "" } = {}) {
   return actor.token?.hidden === true;
 }
 
+/** Whether `actor` has a non-hidden combatant in active combat on the current scene. */
+function hasVisibleCombatant(actor) {
+  if (!actor?.uuid) return false;
+  const sceneId = viewedOrActiveScene()?.id ?? null;
+  const activeCombat = globalThis.game?.combat ?? null;
+  const combats = [activeCombat, ...values(globalThis.game?.combats)].filter(
+    (combat, idx, arr) => combat && arr.indexOf(combat) === idx && (combat === activeCombat || combat.started === true)
+  );
+  for (const combat of combats) {
+    if (sceneId && combat.scene?.id && combat.scene.id !== sceneId) continue;
+    for (const combatant of values(combat.combatants ?? combat.turns)) {
+      if (combatant?.actor?.uuid === actor.uuid && combatant.hidden !== true) return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Whether a card flagged `targetNameHidden: true` may show `actor`'s live name to `user`.
- * - Deleted/missing actors return false (everyone gets neutral wording).
+ * - Missing actors return false (everyone gets neutral wording).
  * - The GC always sees the live name.
- * - Players see the live name once the GC has revealed the target (no longer GC-hidden).
+ * - Non-GC players fail closed: the name is revealed only when the target is not a hidden combatant AND
+ *   at least one located token (or an active combatant when no token is present) is positively visible.
+ *   A deleted hidden token or a token on another scene therefore stays neutral for players.
  */
 export function canRevealHiddenTargetTo(actor, { user = globalThis.game?.user, tokenUuid = "" } = {}) {
   if (!actor) return false;
   if (user?.isGM === true) return true;
-  return !isTargetGCHidden(actor, { tokenUuid });
+  if (isHiddenCombatant(actor)) return false;
+  const tokens = findTargetTokens(actor, { tokenUuid });
+  if (tokens.length) {
+    return tokens.some(tok => (tok.document ?? tok).hidden !== true);
+  }
+  return hasVisibleCombatant(actor);
 }
 
 /** Whether an attack check was recorded with a GC-hidden target. */

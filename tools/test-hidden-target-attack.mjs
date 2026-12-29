@@ -206,7 +206,24 @@ test("GC-hidden NPC token stores neutral flavor + flag and omits name before and
       new RegExp(`Against ${secretName}: a hit\\.`)
     );
 
-    // 5) Deleted flagged target: everyone (GC and player) falls back to natural neutral wording
+    // 5) World-linked actor whose hidden token is deleted (actor still exists): player fails closed (neutral)
+    targetActor.token = null;
+    targetActor.getActiveTokens = () => [];
+    globalThis.canvas.scene.tokens = Object.assign([], { get: () => null });
+    globalThis.fromUuidSync = uuid => (uuid === targetActor.uuid ? targetActor : null);
+    assert.equal(canRevealHiddenTargetTo(targetActor, { user: playerUser, tokenUuid: targetTokenDoc.uuid }), false);
+    assert.doesNotMatch(checkFlavor(hitCheck, { forViewer: true, user: playerUser }), new RegExp(secretName));
+    assert.equal(attackResolutionNote(hitCheck, { forViewer: true, user: playerUser }), "Against the target: a hit.");
+    // GC still resolves the linked actor's name
+    assert.equal(canRevealHiddenTargetTo(targetActor, { user: gmUser, tokenUuid: targetTokenDoc.uuid }), true);
+
+    // 6) Player viewing a different scene without the hidden token: fails closed (neutral)
+    globalThis.canvas.scene = { id: "s2", tokenVision: false, tokens: Object.assign([], { get: () => null }) };
+    globalThis.game.scenes.viewed = globalThis.canvas.scene;
+    assert.equal(canRevealHiddenTargetTo(targetActor, { user: playerUser }), false);
+    assert.doesNotMatch(checkFlavor(hitCheck, { forViewer: true, user: playerUser }), new RegExp(secretName));
+
+    // 7) Deleted actor altogether: everyone (GC and player) falls back to natural neutral wording
     globalThis.fromUuidSync = () => null;
     assert.match(checkFlavor(hitCheck, { forViewer: true, user: gmUser }), /^Attack: Beretta 92 · at the target/);
     assert.equal(attackResolutionNote(hitCheck, { forViewer: true, user: gmUser }), "Against the target: a hit.");
