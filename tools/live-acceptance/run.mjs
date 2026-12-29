@@ -27,6 +27,7 @@ import {
   runGate1PopulatedChecks
 } from "./gates/gate1-layouts.mjs";
 import { attachRawWireCapture, runGate2PrivacyChecks } from "./gates/gate2-privacy.mjs";
+import { runGate3ConcurrencyChecks } from "./gates/gate3-concurrency.mjs";
 import { launchAcceptBrowser, openClient, runCoreOnlyControlWorld, startDisposableFoundry } from "./session.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -110,22 +111,26 @@ async function main() {
 
   const runLiveGate1 = opts.gates.includes(1);
   const runLiveGate2 = opts.gates.includes(2);
-  const needsFoundry = runLiveGate1 || runLiveGate2;
+  const runLiveGate3 = opts.gates.includes(3);
+  const needsFoundry = runLiveGate1 || runLiveGate2 || runLiveGate3;
 
   try {
     if (needsFoundry) {
       browser = await launchAcceptBrowser({ headed: opts.headed });
 
-      // Step 1: Run minimal synthetic core-only Foundry control world first (stops server & cleans dataDir).
-      console.log("Running core-only Foundry control world to capture replication baseline...");
-      const coreControlBaseline = await runCoreOnlyControlWorld({
-        browser,
-        dataDir: opts.dataDir,
-        foundryAppPath: opts.foundryApp,
-        report
-      });
-      if (runLiveGate1) {
-        await recordCoreOnlyControlCheck({ coreControlBaseline, report, only: opts.only });
+      // Step 1: Run minimal synthetic core-only Foundry control world when Gate 1 or Gate 2 runs.
+      let coreControlBaseline = null;
+      if (runLiveGate1 || runLiveGate2) {
+        console.log("Running core-only Foundry control world to capture replication baseline...");
+        coreControlBaseline = await runCoreOnlyControlWorld({
+          browser,
+          dataDir: opts.dataDir,
+          foundryAppPath: opts.foundryApp,
+          report
+        });
+        if (runLiveGate1) {
+          await recordCoreOnlyControlCheck({ coreControlBaseline, report, only: opts.only });
+        }
       }
 
       // Step 2: Start disposable Spycraft 2.0 Foundry v14 server in the isolated dataDir.
@@ -136,7 +141,10 @@ async function main() {
         foundryAppPath: opts.foundryApp
       });
       report.meta.foundryVersion = foundry.foundryVersion;
-      console.log(`Foundry v${foundry.foundryVersion} ready at ${foundry.server.url}`);
+      report.meta.builtCommit = foundry.builtCommit;
+      console.log(
+        `Foundry v${foundry.foundryVersion} ready at ${foundry.server.url} (served build ${foundry.builtCommit.slice(0, 8)})`
+      );
 
       // Gate 1 pre-seed empty-world matrix checks run before seeding the world.
       if (runLiveGate1) {
@@ -179,7 +187,7 @@ async function main() {
 
       let player2Client = null;
       let player2Wire = null;
-      if (runLiveGate2) {
+      if (runLiveGate2 || runLiveGate3) {
         player2Client = await openClient(browser, {
           baseUrl: foundry.server.url,
           username: FIXTURE_NAMES.player2,
@@ -218,18 +226,41 @@ async function main() {
         });
       }
 
+      let gc2Client = null;
+      if (runLiveGate3) {
+        // Open GC2 only when Gate 3 starts so GC1 remains sole lead GM during Gates 1 and 2.
+        gc2Client = await openClient(browser, {
+          baseUrl: foundry.server.url,
+          username: FIXTURE_NAMES.gc2,
+          clientName: FIXTURE_NAMES.gc2,
+          report,
+          noCanvas: false,
+          viewport: { width: 1366, height: 768 }
+        });
+        console.log("Running Gate 3 concurrency, invalidation & recovery checks...");
+        await runGate3ConcurrencyChecks({
+          browser,
+          baseUrl: foundry.server.url,
+          gcClient,
+          gc2Client,
+          player1Client,
+          player2Client,
+          fixtures,
+          report,
+          only: opts.only
+        });
+      }
+
       player1Wire.detach();
       player2Wire?.detach();
+      await gc2Client?.context.close().catch(() => {});
       await player2Client?.context.close().catch(() => {});
       await player1Client.context.close().catch(() => {});
       await gcClient.context.close().catch(() => {});
     }
 
-    // Placeholder not-tested entries for Gates 3 and 4 when requested before Stages C-D land.
-    const stagedGates = [
-      { gate: 3, id: "g3-pending-stage-c", title: "Gate 3: Concurrency, Stationary-Pointer Invalidation & Recovery" },
-      { gate: 4, id: "g4-pending-stage-d", title: "Gate 4: Full Interaction Accounting (§3)" }
-    ];
+    // Placeholder not-tested entry for Gate 4 when requested before Stage D lands.
+    const stagedGates = [{ gate: 4, id: "g4-pending-stage-d", title: "Gate 4: Full Interaction Accounting (§3)" }];
     for (const pending of stagedGates) {
       if (opts.gates.includes(pending.gate)) {
         addCheck(report, {
@@ -237,7 +268,7 @@ async function main() {
           id: pending.id,
           title: pending.title,
           status: "not-tested",
-          reason: `Scheduled for Stage ${pending.gate === 3 ? "C" : "D"} after Stage B PM review.`
+          reason: "Scheduled for Stage D after Stage C PM review."
         });
       }
     }

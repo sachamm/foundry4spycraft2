@@ -16,7 +16,8 @@ import { createInteractionCounter, evaluateInteractionBudget } from "./live-acce
 import {
   diffCapturedPayloads,
   isSpycraftOriginatedError,
-  scanForForbiddenSecrets
+  scanForForbiddenSecrets,
+  validateHiddenTokenBlastFrames
 } from "./live-acceptance/lib/payload-diff.mjs";
 import {
   addCheck,
@@ -214,4 +215,90 @@ test("Payload diffing and secret scanning detect unauthorized wire disclosures",
     true
   );
   assert.equal(isSpycraftOriginatedError({ stack: "at bar (http://127.0.0.1:30000/scripts/foundry.mjs:10)" }), false);
+});
+
+test("Hidden Blast frame validator allows clean lock+state-update pairs and catches Blast fields or orphan locks", () => {
+  const tokId = "TokHidden123";
+  const parentDelta = `Scene.S1.Token.${tokId}.ActorDelta.${tokId}`;
+  const makeFrame = (seq, body) => ({
+    seq,
+    key: `modifyDocument:${body.type}`,
+    payload: ["modifyDocument", body],
+    raw: `42${JSON.stringify(["modifyDocument", body])}`
+  });
+
+  const cleanLockCreate = makeFrame(1, {
+    type: "Item",
+    action: "create",
+    operation: { parentUuid: parentDelta },
+    result: [
+      {
+        _id: "sc2ResourceLock1",
+        name: "Spycraft resource transaction",
+        type: "gear",
+        flags: { spycraft2: { resourceLock: { token: "abc", userId: "gc1", started: 123 } } }
+      }
+    ]
+  });
+  const stateUpdate = makeFrame(2, {
+    type: "Token",
+    action: "update",
+    operation: { parentUuid: "Scene.S1" },
+    result: [{ _id: tokId, y: 800 }]
+  });
+  const cleanLockDelete = makeFrame(3, {
+    type: "Item",
+    action: "delete",
+    operation: { parentUuid: parentDelta },
+    result: ["sc2ResourceLock1"]
+  });
+
+  // Valid case: lock create -> real state update -> lock delete
+  const valid = validateHiddenTokenBlastFrames([cleanLockCreate, stateUpdate, cleanLockDelete], {
+    hiddenTokId: tokId,
+    forbiddenBlastTerms: ["Fragmentation Grenade", "msgBlast99"]
+  });
+  assert.equal(valid.pass, true);
+  assert.equal(valid.lockPairCount, 1);
+  assert.equal(valid.stateUpdateCount, 1);
+
+  // Negative control 1: lock item with an added Blast field MUST fail!
+  const taintedLockCreate = makeFrame(1, {
+    type: "Item",
+    action: "create",
+    operation: { parentUuid: parentDelta },
+    result: [
+      {
+        _id: "sc2ResourceLock1",
+        name: "Spycraft resource transaction",
+        type: "gear",
+        flags: {
+          spycraft2: {
+            resourceLock: { token: "abc", userId: "gc1", started: 123, blastMsg: "msgBlast99" }
+          }
+        }
+      }
+    ]
+  });
+  const tainted = validateHiddenTokenBlastFrames([taintedLockCreate, stateUpdate, cleanLockDelete], {
+    hiddenTokId: tokId,
+    forbiddenBlastTerms: ["Fragmentation Grenade", "msgBlast99"]
+  });
+  assert.equal(tainted.pass, false);
+  assert.ok(tainted.violations.some(v => v.kind === "invalid-lock-item"));
+
+  // Negative control 2: orphan lock create/delete with NO intervening state update MUST fail!
+  const orphan = validateHiddenTokenBlastFrames([cleanLockCreate, cleanLockDelete], {
+    hiddenTokId: tokId,
+    forbiddenBlastTerms: ["Fragmentation Grenade"]
+  });
+  assert.equal(orphan.pass, false);
+  assert.ok(orphan.violations.some(v => v.kind === "lock-without-state-update"));
+
+  // Stopped by cover: requireZeroFrames fails if ANY frame mentions hidden token
+  const stoppedFail = validateHiddenTokenBlastFrames([stateUpdate], {
+    hiddenTokId: tokId,
+    requireZeroFrames: true
+  });
+  assert.equal(stoppedFail.pass, false);
 });

@@ -1203,10 +1203,9 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
           if (!weapon) throw new Error("No weapon found on Layout Stress Agent for real attack roll.");
 
           const beforeIds = new Set([...g.messages.keys()]);
-          // Fire-and-forget so an interactive attack dialog never deadlocks evaluate().
+          // Open the real attack roll dialog with a normal-length target explicitly declared so the
+          // posted card renders the target button, inline Cover picker, and both action-dice sources.
           void attacker.rollAttack(weapon, {
-            dialog: false,
-            skipDialog: true,
             target: targetDoc?.uuid ?? null
           });
 
@@ -1215,12 +1214,23 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
           for (let i = 0; i < 30; i++) {
             await new Promise(r => setTimeout(r, 150));
             if (!submittedDialog) {
-              const dlgSubmit = document.querySelector(
-                'dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action, .application.dialog footer button[type="submit"]'
-              );
-              if (dlgSubmit) {
-                dlgSubmit.click();
-                submittedDialog = true;
+              const dlg = [...document.querySelectorAll("dialog[open], .application.dialog")].at(-1);
+              if (dlg) {
+                const targetSel = dlg.querySelector('select[name="target"], select[name="targetUuid"]');
+                if (targetSel && targetDoc) {
+                  const opt = [...targetSel.options].find(
+                    o => o.value === targetDoc.uuid || o.textContent.includes(targetDoc.name)
+                  );
+                  if (opt) {
+                    targetSel.value = opt.value;
+                    targetSel.dispatchEvent(new Event("change", { bubbles: true }));
+                  }
+                }
+                const dlgSubmit = dlg.querySelector('footer button[type="submit"], footer button.sc2-primary-action');
+                if (dlgSubmit) {
+                  dlgSubmit.click();
+                  submittedDialog = true;
+                }
               }
             }
             newMsg = [...g.messages.values()]
@@ -1249,8 +1259,15 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
               const r = card.getBoundingClientRect();
               const coverSelect = card.querySelector(".sc2-inline-cover, select");
               const primaryBtn = card.querySelector(".sc2-primary-action");
+              const targetBtn = card.querySelector(
+                '[data-action*="target" i], .sc2-target-link, .sc2-card-target, button[data-token-uuid], [data-sc2-target]'
+              );
               const diceButtons = [...card.querySelectorAll("button")].filter(b =>
-                /action die|teammate die|GC die/i.test(b.textContent)
+                /\b\d+\s+die\b|action die|teammate die|GC die/i.test(b.textContent)
+              );
+              const cardText = card.innerText ?? "";
+              const hasTargetDeclared = Boolean(
+                targetBtn || /\bat\s+Dock Guard/i.test(cardText) || /\bTarget:\s*/i.test(cardText)
               );
               return {
                 viewer: viewerName,
@@ -1259,6 +1276,8 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
                 height: Math.round(r.height * 10) / 10,
                 hasInlineCover: Boolean(coverSelect),
                 hasPrimaryAction: Boolean(primaryBtn),
+                hasTargetDeclared,
+                hasTargetButton: Boolean(targetBtn),
                 diceSourceCount: diceButtons.length,
                 diceButtonLabels: diceButtons.map(b => b.textContent.trim())
               };
@@ -1346,6 +1365,7 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
         const failures = [];
         if (!tempState.msgId || !gcCard.found) failures.push("Real system attack roll did not post an attack card");
         if (!gcCard.hasPrimaryAction) failures.push("Primary Resolve action button missing on attack card (GC1 view)");
+        if (!gcCard.hasTargetDeclared) failures.push("Declared target missing on attack card (GC1 view)");
         if (!gcCard.hasInlineCover) failures.push("Inline Cover control missing on attack card (GC1 view)");
         if ((gcCard.diceSourceCount ?? 0) < 2) {
           failures.push(`expected >= 2 action-dice source buttons on card, found ${gcCard.diceSourceCount ?? 0}`);

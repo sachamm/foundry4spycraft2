@@ -7,7 +7,9 @@
  * Strictly loopback-only, isolated data directory, always stops server/browser and deletes
  * the data directory (including copied license.json) on exit or failure.
  */
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "@playwright/test";
 
@@ -419,6 +421,38 @@ export async function startDisposableFoundry({ repoRoot, dataDir, foundryAppPath
     throw new Error('Compendium packs are not built. Run "npm run build" before running live acceptance.');
   }
 
+  // Verify built packs are not older than src/data/*.json (prevents running against stale packs after a merge).
+  const maxMtimeInDir = dir => {
+    if (!existsSync(dir)) return 0;
+    let latest = 0;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        const sub = maxMtimeInDir(full);
+        if (sub > latest) latest = sub;
+      } else {
+        const mt = statSync(full).mtimeMs;
+        if (mt > latest) latest = mt;
+      }
+    }
+    return latest;
+  };
+  const srcDataLatest = maxMtimeInDir(join(repoRoot, "src", "data"));
+  const packsLatest = maxMtimeInDir(join(repoRoot, "packs"));
+  if (srcDataLatest > packsLatest + 1000) {
+    throw new Error(
+      `Stale build: packs/ (mtime ${new Date(packsLatest).toISOString()}) is older than src/data/ (${new Date(srcDataLatest).toISOString()}). Run "npm run build" before live acceptance.`
+    );
+  }
+
+  let headCommit = "unknown";
+  try {
+    headCommit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repoRoot, encoding: "utf8" }).trim();
+  } catch {}
+  const hashFile = filePath => createHash("sha256").update(readFileSync(filePath)).digest("hex");
+  const expectedCssHash = hashFile(join(repoRoot, "styles", "spycraft2.css"));
+  const expectedEntryHash = hashFile(join(repoRoot, "spycraft2.mjs"));
+
   // Clean any leftover isolated dataDir before staging, strictly guarded by assertSafeBenchDataDir.
   if (existsSync(dataDir)) {
     assertSafeBenchDataDir(dataDir);
@@ -448,6 +482,20 @@ export async function startDisposableFoundry({ repoRoot, dataDir, foundryAppPath
   try {
     ensureFoundryLicense({ dataDir });
     await stageSystem({ repoRoot, dataDir, mode: "dev" });
+    writeFileSync(
+      join(dataDir, "Data", "systems", "spycraft2", "accept-build-meta.json"),
+      JSON.stringify(
+        {
+          builtCommit: headCommit,
+          cssSha256: expectedCssHash,
+          entrySha256: expectedEntryHash,
+          stagedAt: new Date().toISOString()
+        },
+        null,
+        2
+      ),
+      "utf8"
+    );
     ensureWorldManifest({
       repoRoot,
       dataDir,
@@ -464,8 +512,32 @@ export async function startDisposableFoundry({ repoRoot, dataDir, foundryAppPath
       port,
       startupTimeoutMs: 90000
     });
+
+    // Verify the files Foundry actually serves over HTTP match the checkout's HEAD and exact bytes.
+    const metaResp = await fetch(`${server.url}/systems/spycraft2/accept-build-meta.json`);
+    if (!metaResp.ok) {
+      throw new Error(`Served build metadata missing from Foundry (HTTP ${metaResp.status}).`);
+    }
+    const servedMeta = await metaResp.json();
+    const cssResp = await fetch(`${server.url}/systems/spycraft2/styles/spycraft2.css`);
+    const servedCssHash = createHash("sha256")
+      .update(Buffer.from(await cssResp.arrayBuffer()))
+      .digest("hex");
+    if (servedMeta.builtCommit !== headCommit || servedCssHash !== expectedCssHash) {
+      throw new Error(
+        `Served system mismatch: Foundry serves commit ${servedMeta.builtCommit} (css=${servedCssHash.slice(0, 12)}) vs checkout HEAD ${headCommit} (css=${expectedCssHash.slice(0, 12)}). Rebuild and restart.`
+      );
+    }
+
     const foundryMeta = readFoundryVersion(resolvedApp);
-    return { server, foundryAppPath: resolvedApp, foundryVersion: foundryMeta.version, worldId, cleanup };
+    return {
+      server,
+      foundryAppPath: resolvedApp,
+      foundryVersion: foundryMeta.version,
+      builtCommit: servedMeta.builtCommit,
+      worldId,
+      cleanup
+    };
   } catch (err) {
     await cleanup();
     throw err;
