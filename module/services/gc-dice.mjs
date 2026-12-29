@@ -2,6 +2,7 @@ import { Refusal } from "../error-notices.mjs";
 import {
   queueResourceScope,
   GC_RESOURCE_LOCK_ID,
+  JOURNAL_RESOURCE_LOCK_ID,
   nativeResourceTransactionsEnabled,
   refreshWorldSetting,
   recoverResourceTransaction
@@ -70,32 +71,43 @@ const requireValidBalance = (pool, { allowAwardReview = false } = {}) => {
       loc`Review the saved GC action-die balance before spending, awarding or adjusting it. Explicit pool replacement can correct it.`
     );
 };
-const oldestActor = () =>
-  [...(game.actors ?? [])]
-    .filter(actor => !actor.isToken)
-    .sort(
-      (a, b) => (a._stats?.createdTime ?? 0) - (b._stats?.createdTime ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
-    )[0] ?? null;
+const oldestActor = (world = globalThis.game) => {
+  const actors = world?.actors;
+  const list =
+    typeof actors?.values === "function"
+      ? [...actors.values()]
+      : typeof actors?.[Symbol.iterator] === "function"
+        ? [...actors]
+        : [];
+  return (
+    list
+      .filter(actor => actor && !actor.isToken)
+      .sort(
+        (a, b) =>
+          (a._stats?.createdTime ?? 0) - (b._stats?.createdTime ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+      )[0] ?? null
+  );
+};
 /** The fixed bookkeeping parent avoids introducing a dummy Actor or privileged socket handler. */
-export function gcDiceController({ required = true } = {}) {
-  if (!nativeResourceTransactionsEnabled()) return null;
-  const id = gcDiceStatus().controllerId,
-    actor = id ? game.actors.get(id) : oldestActor();
+export function gcDiceController({ required = true, world = globalThis.game } = {}) {
+  if (!nativeResourceTransactionsEnabled(world)) return null;
+  const id = world?.settings?.get?.("spycraft2", "gcActionDice")?.controllerId,
+    actor = id ? world?.actors?.get?.(id) : oldestActor(world);
   if (!actor && required)
-    throw new Error(
+    throw new Refusal(
       id
-        ? loc`The GC resource bookkeeping actor was removed. Recover GC bookkeeping before spending.`
-        : loc`Create a character before initializing tracked GC resources.`
+        ? loc`The GC resource bookkeeping actor was removed. Recover GC bookkeeping before continuing.`
+        : loc`Create a character before running tracked GC operations.`
     );
   return actor ?? null;
 }
-export async function refreshGCDiceTransaction(controller, { allowRebind = false } = {}) {
-  if (!nativeResourceTransactionsEnabled()) return;
-  await refreshWorldSetting("spycraft2", "usagePeriods");
-  await refreshWorldSetting("spycraft2", "usagePeriodReview");
-  await refreshWorldSetting("spycraft2", "gcActionDice");
-  const id = gcDiceStatus().controllerId;
-  if (!allowRebind && id && controller && id !== controller.id)
+export async function refreshGCDiceTransaction(controller, { allowRebind = false, world = globalThis.game } = {}) {
+  if (!nativeResourceTransactionsEnabled(world)) return;
+  await refreshWorldSetting("spycraft2", "usagePeriods", world);
+  await refreshWorldSetting("spycraft2", "usagePeriodReview", world);
+  await refreshWorldSetting("spycraft2", "gcActionDice", world);
+  const current = gcDiceController({ required: !allowRebind, world });
+  if (!allowRebind && controller && current?.id !== controller.id)
     throw new Refusal(loc`GC resource bookkeeping changed; retry using the current controller.`);
 }
 async function guarded(work) {
@@ -550,6 +562,8 @@ export async function recoverGCBookkeeping({ confirmed = false } = {}) {
   if (!controller) throw new Refusal(loc`Create a character before recovering GC bookkeeping.`);
   if (previous?.items.has(GC_RESOURCE_LOCK_ID))
     await recoverResourceTransaction(previous, { confirmed: true, scope: GC_RESOURCE_LOCK_ID });
+  if (previous?.items.has(JOURNAL_RESOURCE_LOCK_ID))
+    await recoverResourceTransaction(previous, { confirmed: true, scope: JOURNAL_RESOURCE_LOCK_ID });
   return queueResourceScope(controller, GC_RESOURCE_LOCK_ID, async () => {
     await refreshGCDiceTransaction(controller, { allowRebind: true });
     const pool = { ...(game.settings.get("spycraft2", "gcActionDice") ?? {}) };
