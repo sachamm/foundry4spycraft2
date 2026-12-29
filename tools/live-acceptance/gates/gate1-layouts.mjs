@@ -23,6 +23,8 @@
  *   2 dice sources + inline Cover), recording viewer identity
  * - Zero Spycraft-originated page errors and console TypeErrors (full stacks preserved)
  */
+import fs from "node:fs";
+import path from "node:path";
 import { addCheck } from "../lib/report.mjs";
 import { matchesOnlyFilter } from "../lib/cli.mjs";
 import {
@@ -278,6 +280,12 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
         }
 
         await gcPage.waitForTimeout(500);
+        // If inline Cover is rendered on the card, select "No cover" so cover validation does not block Resolve.
+        const inlineCover = gcPage.locator(`.chat-message[data-message-id="${msgId}"] select.sc2-inline-cover`).first();
+        if ((await inlineCover.count()) > 0) {
+          await inlineCover.selectOption("none").catch(() => {});
+          await gcPage.waitForTimeout(250);
+        }
         // Click the primary Resolve button on the posted card and check whether it resolves without error/refusal.
         const resolveBtn = gcPage.locator(`.chat-message[data-message-id="${msgId}"] .sc2-primary-action`).first();
         const hasResolveBtn = (await resolveBtn.count()) > 0;
@@ -959,148 +967,199 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
     { key: "plain", label: "plain (not flat-footed)", round: 2, turn: 0, expectFlatFooted: false }
   ];
 
-  for (const state of npcStates) {
-    const anyNpcSelected = npcMatrix.some(npc => matchesOnlyFilter(`g1-npc-play-${npc.id}-${state.key}`, only));
-    if (!anyNpcSelected) continue;
+  const anyNpcCheckSelected = npcStates.some(st =>
+    npcMatrix.some(npc => matchesOnlyFilter(`g1-npc-play-${npc.id}-${st.key}`, only))
+  );
 
-    // Position combat in Round 1 Turn 0 (clearing acted flags and resetting initiatives so every NPC
-    // is strictly after Turn 0 in Round 1) or step REAL turns through Round 1 into Round 2 for `plain`.
-    await gcPage.evaluate(
-      async ({ combatId, expectFlatFooted }) => {
-        const combat = globalThis.game.combats.get(combatId);
-        if (!combat) return;
-        if (expectFlatFooted) {
-          for (const c of combat.combatants) {
-            if (c.flags?.spycraft2?.acted) {
-              await c.unsetFlag("spycraft2", "acted");
-            }
+  // Create a fresh temporary Combat for the NPC flat-footed/plain checks so the real start-of-combat
+  // flat-footed hook (`flatFootedFights` runs once per Combat id) fires cleanly for all 5 NPC kinds,
+  // and real `nextTurn()` stepping cleanly transitions every combatant to plain state in Round 2.
+  let npcCombatId = fixtures.combatId;
+  let createdTempNpcCombat = false;
+  if (anyNpcCheckSelected) {
+    const tempId = await gcPage.evaluate(
+      async ({ sceneId, p1SampleId, npcIds }) => {
+        const g = globalThis.game;
+        const scene = g.scenes.get(sceneId);
+        if (!scene) return null;
+        const tokens = [...scene.tokens];
+        const leadAgentTok = tokens.find(t => t.actorId === p1SampleId);
+        const npcToks = npcIds.map(id => tokens.find(t => t.actorId === id)).filter(Boolean);
+        const participants = [leadAgentTok, ...npcToks].filter(Boolean);
+        // Clear any leftover flat-footed status on those actors before starting the fresh fight
+        for (const tok of participants) {
+          if (tok.actor?.statuses?.has?.("flat-footed")) {
+            await tok.actor.toggleStatusEffect("flat-footed", { active: false }).catch(() => {});
           }
-          // Ensure an agent is strictly highest initiative (turn 0) so every NPC (including partner) is flat-footed.
-          const updates = combat.combatants.map((c, idx) => ({
-            _id: c.id,
-            initiative: c.actor?.type === "agent" ? 40 - idx : 15 - idx
-          }));
-          await combat.updateEmbeddedDocuments("Combatant", updates);
-          await combat.update({ round: 1, turn: 0 });
-        } else {
-          // Step real turns through the rest of Round 1 until Round 2 begins so every combatant has acted.
+        }
+        const fresh = await globalThis.Combat.create({ scene: scene.id, active: true });
+        await fresh.createEmbeddedDocuments(
+          "Combatant",
+          participants.map((tok, idx) => ({
+            tokenId: tok.id,
+            sceneId: scene.id,
+            actorId: tok.actorId,
+            initiative: idx === 0 ? 40 : 20 - idx
+          }))
+        );
+        await fresh.startCombat();
+        await new Promise(r => setTimeout(r, 500));
+        return fresh.id;
+      },
+      {
+        sceneId: fixtures.scenes.tactical,
+        p1SampleId: fixtures.p1SampleId,
+        npcIds: npcMatrix.map(n => n.actorId)
+      }
+    );
+    if (tempId) {
+      npcCombatId = tempId;
+      createdTempNpcCombat = true;
+    }
+  }
+
+  try {
+    for (const state of npcStates) {
+      const anyNpcSelected = npcMatrix.some(npc => matchesOnlyFilter(`g1-npc-play-${npc.id}-${state.key}`, only));
+      if (!anyNpcSelected) continue;
+
+      if (!state.expectFlatFooted) {
+        // Step REAL turns through all of Round 1 with a settle pause after each `nextTurn()` so every
+        // combatant's async `turnStart` hook clears its `flat-footed` status before Round 2 begins.
+        await gcPage.evaluate(async combatId => {
+          const combat = globalThis.game.combats.get(combatId);
+          if (!combat) return;
           const total = combat.turns.length;
           for (let step = 0; step < total + 2; step++) {
             if (combat.round >= 2) break;
             await combat.nextTurn();
+            await new Promise(r => setTimeout(r, 220));
           }
-        }
-      },
-      { combatId: fixtures.combatId, expectFlatFooted: state.expectFlatFooted }
-    );
-    await gcPage.waitForTimeout(450);
+        }, npcCombatId);
+        await gcPage.waitForTimeout(500);
+      }
 
-    for (const npc of npcMatrix) {
-      await runCheck(
-        report,
-        only,
-        {
-          id: `g1-npc-play-${npc.id}-${state.key}`,
-          title: `NPC Play sheet (${npc.label}, ${state.label}) at 480x640: <= 536px, Weapons + health visible, 0 Edit buttons`
-        },
-        async () => {
-          await closeOpenWindows(gcPage);
-          // Open the live combatant's actor (synthetic token actor for unlinked NPCs) so combat flat-footed state applies.
-          const targetUuid = await gcPage.evaluate(
-            async ({ combatId, actorId }) => {
-              const combat = globalThis.game.combats.get(combatId);
-              const combatant = combat?.combatants?.find(c => c.actorId === actorId) ?? null;
-              const actor = combatant?.actor ?? globalThis.game.actors.get(actorId);
-              const sheet = await actor.sheet.render({ force: true });
-              sheet?.setPosition?.({ left: 60, top: 30, width: 480, height: 640 });
-              return actor.uuid;
-            },
-            { combatId: fixtures.combatId, actorId: npc.actorId }
-          );
-          await gcPage.waitForTimeout(500);
+      for (const npc of npcMatrix) {
+        await runCheck(
+          report,
+          only,
+          {
+            id: `g1-npc-play-${npc.id}-${state.key}`,
+            title: `NPC Play sheet (${npc.label}, ${state.label}) at 480x640: <= 536px, Weapons + health visible, 0 Edit buttons`
+          },
+          async () => {
+            await closeOpenWindows(gcPage);
+            // Open the live combatant's actor (synthetic token actor for unlinked NPCs) so combat flat-footed state applies.
+            const targetUuid = await gcPage.evaluate(
+              async ({ combatId, actorId }) => {
+                const combat = globalThis.game.combats.get(combatId);
+                const combatant = combat?.combatants?.find(c => c.actorId === actorId) ?? null;
+                const actor = combatant?.actor ?? globalThis.game.actors.get(actorId);
+                const sheet = await actor.sheet.render({ force: true });
+                sheet?.setPosition?.({ left: 60, top: 30, width: 480, height: 640 });
+                return actor.uuid;
+              },
+              { combatId: npcCombatId, actorId: npc.actorId }
+            );
+            await gcPage.waitForTimeout(500);
 
-          const m = await gcPage.evaluate(
-            async ({ uuid, expectSpecial }) => {
-              const actor = await globalThis.fromUuid(uuid);
-              const el = actor?.sheet?.element;
-              if (!el) return { rendered: false };
-              const sheetBody = el.querySelector(".spycraft2-sheet.npc") ?? el.querySelector(".window-content");
-              const top = sheetBody.getBoundingClientRect().top;
-              const weapons = el.querySelector(".npc-weapons-block");
-              const actions = el.querySelector(".npc-actions");
-              const damageSave = el.querySelector(".npc-damage-save");
-              const specialHealth = el.querySelector(".npc-special-health");
-              const editBrowse = el.querySelectorAll('[data-action="browse"]').length;
-              const editCreate = el.querySelectorAll('[data-action="createItem"]').length;
-              const throughActionsHeight = actions ? Math.round(actions.getBoundingClientRect().bottom - top) : null;
-              const weaponsVisible = Boolean(weapons && weapons.getBoundingClientRect().height > 0);
-              const healthVisible = expectSpecial
-                ? Boolean(specialHealth && specialHealth.getBoundingClientRect().height > 0)
-                : Boolean(damageSave && damageSave.getBoundingClientRect().height > 0);
+            const m = await gcPage.evaluate(
+              async ({ uuid, expectSpecial }) => {
+                const actor = await globalThis.fromUuid(uuid);
+                const el = actor?.sheet?.element;
+                if (!el) return { rendered: false };
+                const sheetBody = el.querySelector(".spycraft2-sheet.npc") ?? el.querySelector(".window-content");
+                const top = sheetBody.getBoundingClientRect().top;
+                const weapons = el.querySelector(".npc-weapons-block");
+                const actions = el.querySelector(".npc-actions");
+                const damageSave = el.querySelector(".npc-damage-save");
+                const specialHealth = el.querySelector(".npc-special-health");
+                const editBrowse = el.querySelectorAll('[data-action="browse"]').length;
+                const editCreate = el.querySelectorAll('[data-action="createItem"]').length;
+                const throughActionsHeight = actions ? Math.round(actions.getBoundingClientRect().bottom - top) : null;
+                const weaponsVisible = Boolean(weapons && weapons.getBoundingClientRect().height > 0);
+                const healthVisible = expectSpecial
+                  ? Boolean(specialHealth && specialHealth.getBoundingClientRect().height > 0)
+                  : Boolean(damageSave && damageSave.getBoundingClientRect().height > 0);
 
-              const dexMod = Number(actor.system?.abilities?.dex?.mod ?? 0);
-              const flatFooted = Boolean(
-                actor.system?.defenseConditions?.flatFooted ||
-                actor.system?.flatFooted ||
-                /flat-footed/i.test(el.textContent ?? "")
-              );
-              const vulnerableNote =
-                el.querySelector(".npc-vulnerable-note, .vulnerable-note, .defense-vulnerable")?.textContent?.trim() ??
-                [...el.querySelectorAll("p, div")]
-                  .find(n => /^Vulnerable:/i.test(n.textContent?.trim() ?? ""))
-                  ?.textContent?.trim() ??
-                null;
-              const hasRealDexLoss = flatFooted && dexMod > 0;
+                const dexMod = Number(actor.system?.abilities?.dex?.mod ?? 0);
+                const flatFooted = Boolean(
+                  actor.system?.defenseConditions?.flatFooted ||
+                  actor.system?.flatFooted ||
+                  /flat-footed/i.test(el.textContent ?? "")
+                );
+                const vulnerableNote =
+                  el
+                    .querySelector(".npc-vulnerable-note, .vulnerable-note, .defense-vulnerable")
+                    ?.textContent?.trim() ??
+                  [...el.querySelectorAll("p, div")]
+                    .find(n => /^Vulnerable:/i.test(n.textContent?.trim() ?? ""))
+                    ?.textContent?.trim() ??
+                  null;
+                const hasRealDexLoss = flatFooted && dexMod > 0;
 
-              return {
-                rendered: true,
-                expectSpecial,
-                sheetWidth: Math.round(el.getBoundingClientRect().width),
-                sheetHeight: Math.round(el.getBoundingClientRect().height),
-                throughActionsHeight,
-                weaponsVisible,
-                healthVisible,
-                hasDamageSave: Boolean(damageSave),
-                hasSpecialHealth: Boolean(specialHealth),
-                editBrowse,
-                editCreate,
-                dexMod,
-                flatFooted,
-                hasRealDexLoss,
-                vulnerableNote
-              };
-            },
-            { uuid: targetUuid, expectSpecial: npc.special }
-          );
+                return {
+                  rendered: true,
+                  expectSpecial,
+                  sheetWidth: Math.round(el.getBoundingClientRect().width),
+                  sheetHeight: Math.round(el.getBoundingClientRect().height),
+                  throughActionsHeight,
+                  weaponsVisible,
+                  healthVisible,
+                  hasDamageSave: Boolean(damageSave),
+                  hasSpecialHealth: Boolean(specialHealth),
+                  editBrowse,
+                  editCreate,
+                  dexMod,
+                  flatFooted,
+                  hasRealDexLoss,
+                  vulnerableNote
+                };
+              },
+              { uuid: targetUuid, expectSpecial: npc.special }
+            );
 
-          const shot = await captureScreenshot(gcPage, outDir, `g1-npc-${npc.id}-${state.key}.png`);
-          const failures = [];
-          if (!m.rendered) failures.push("NPC sheet did not render");
-          if (state.expectFlatFooted && !m.flatFooted) {
-            failures.push("Precondition not observed: NPC was not flat-footed in Round 1 before acting");
+            const shot = await captureScreenshot(gcPage, outDir, `g1-npc-${npc.id}-${state.key}.png`);
+            const failures = [];
+            if (!m.rendered) failures.push("NPC sheet did not render");
+            if (state.expectFlatFooted && !m.flatFooted) {
+              failures.push("Precondition not observed: NPC was not flat-footed in Round 1 before acting");
+            }
+            if (!state.expectFlatFooted && m.flatFooted) {
+              failures.push("Precondition not observed: NPC remained flat-footed in plain (Round 2) state");
+            }
+            if (m.throughActionsHeight === null || m.throughActionsHeight > 536) {
+              failures.push(`height through .npc-actions ${m.throughActionsHeight}px > 536px`);
+            }
+            if (!m.weaponsVisible) failures.push("Weapons block not visible");
+            if (!m.healthVisible) {
+              failures.push(npc.special ? "Special health block not visible" : "Damage Save block not visible");
+            }
+            if (m.editBrowse > 0 || m.editCreate > 0) {
+              failures.push(`Edit buttons visible in Play mode (browse=${m.editBrowse}, createItem=${m.editCreate})`);
+            }
+
+            return {
+              status: failures.length === 0 ? "pass" : "fail",
+              reason: failures.join("; "),
+              evidence: m,
+              screenshot: shot
+            };
           }
-          if (!state.expectFlatFooted && m.flatFooted) {
-            failures.push("Precondition not observed: NPC remained flat-footed in plain (Round 2) state");
-          }
-          if (m.throughActionsHeight === null || m.throughActionsHeight > 536) {
-            failures.push(`height through .npc-actions ${m.throughActionsHeight}px > 536px`);
-          }
-          if (!m.weaponsVisible) failures.push("Weapons block not visible");
-          if (!m.healthVisible) {
-            failures.push(npc.special ? "Special health block not visible" : "Damage Save block not visible");
-          }
-          if (m.editBrowse > 0 || m.editCreate > 0) {
-            failures.push(`Edit buttons visible in Play mode (browse=${m.editBrowse}, createItem=${m.editCreate})`);
-          }
-
-          return {
-            status: failures.length === 0 ? "pass" : "fail",
-            reason: failures.join("; "),
-            evidence: m,
-            screenshot: shot
-          };
-        }
-      );
+        );
+      }
+    }
+  } finally {
+    if (createdTempNpcCombat && npcCombatId) {
+      await gcPage
+        .evaluate(
+          async ({ tempId, mainId }) => {
+            await globalThis.game.combats.get(tempId)?.delete?.();
+            await globalThis.game.combats.get(mainId)?.activate?.();
+          },
+          { tempId: npcCombatId, mainId: fixtures.combatId }
+        )
+        .catch(() => {});
     }
   }
   await closeOpenWindows(gcPage);
@@ -1211,6 +1270,79 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
         const p1Card = await measureCard(player1Page, "Player1");
         const shot = await captureScreenshot(gcPage, outDir, "g1-chat-card-300px.png");
 
+        // Save detailed breakdown (outerHTML, screenshot, and per-part top/height/margin/lineCount at 292px)
+        // beside the report in gitignored outDir for #841 diagnosis.
+        let breakdownPath = null;
+        if (tempState.msgId && outDir) {
+          const cardDiag = await gcPage.evaluate(id => {
+            const card = document.querySelector(`.chat-message[data-message-id="${id}"]`);
+            if (!card) return null;
+            const cr = card.getBoundingClientRect();
+            const parts = [];
+            const walk = el => {
+              const st = getComputedStyle(el);
+              if (st.display === "none" || st.visibility === "hidden") return;
+              const r = el.getBoundingClientRect();
+              if (r.width <= 0 || r.height <= 0) return;
+              const lh = parseFloat(st.lineHeight) || parseFloat(st.fontSize) * 1.2 || 16;
+              const padV = (parseFloat(st.paddingTop) || 0) + (parseFloat(st.paddingBottom) || 0);
+              const borV = (parseFloat(st.borderTopWidth) || 0) + (parseFloat(st.borderBottomWidth) || 0);
+              const contentH = Math.max(0, r.height - padV - borV);
+              const lineCount = Math.max(1, Math.round(contentH / lh));
+              const tag = el.tagName.toLowerCase();
+              const cls = [...el.classList].map(c => `.${c}`).join("");
+              const label = `${tag}${cls}`;
+              const text = (el.innerText ?? "").replace(/\s+/g, " ").trim().slice(0, 72);
+              parts.push({
+                part: label,
+                top: Math.round((r.top - cr.top) * 10) / 10,
+                height: Math.round(r.height * 10) / 10,
+                margin: `${st.marginTop} ${st.marginRight} ${st.marginBottom} ${st.marginLeft}`,
+                lineCount,
+                text
+              });
+              for (const child of el.children) walk(child);
+            };
+            walk(card);
+            return {
+              width: Math.round(cr.width * 10) / 10,
+              height: Math.round(cr.height * 10) / 10,
+              outerHTML: card.outerHTML,
+              parts
+            };
+          }, tempState.msgId);
+
+          if (cardDiag) {
+            breakdownPath = path.join(outDir, "g1-chat-card-300px-breakdown.md");
+            const rows = cardDiag.parts
+              .map(
+                p =>
+                  `| \`${p.part.replace(/\|/g, "\\|")}\` | ${p.top}px | ${p.height}px | \`${p.margin}\` | ${p.lineCount} | ${p.text.replace(/\|/g, "\\|")} |`
+              )
+              .join("\n");
+            const md = [
+              "# Gate 1 Chat Card Layout Breakdown (GC1 view)",
+              "",
+              `- **Card dimensions:** ${cardDiag.width}px × ${cardDiag.height}px (budget: ≤ 230px)`,
+              `- **Screenshot:** ${shot ? path.resolve(shot) : "none"}`,
+              "",
+              "## Visible Parts",
+              "",
+              "| Part | Top | Height | Margin (T R B L) | Lines | Text |",
+              "|---|---:|---:|---|---:|---|",
+              rows,
+              "",
+              "## Full `outerHTML`",
+              "",
+              "```html",
+              cardDiag.outerHTML,
+              "```",
+              ""
+            ].join("\n");
+            fs.writeFileSync(breakdownPath, md, "utf8");
+          }
+        }
+
         const failures = [];
         if (!tempState.msgId || !gcCard.found) failures.push("Real system attack roll did not post an attack card");
         if (!gcCard.hasPrimaryAction) failures.push("Primary Resolve action button missing on attack card (GC1 view)");
@@ -1220,12 +1352,13 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
         }
         if (gcCard.height > 230) failures.push(`GC1 card height ${gcCard.height}px > 230px`);
         if (p1Card.found && p1Card.height > 230) failures.push(`Player1 card height ${p1Card.height}px > 230px`);
-        if (gcCard.width > 305) failures.push(`card width ${gcCard.width}px > 305px (expected ~300px sidebar)`);
+        if (gcCard.width > 296)
+          failures.push(`card width ${gcCard.width}px > 296px (expected real 292px sidebar width)`);
 
         return {
           status: failures.length === 0 ? "pass" : "fail",
           reason: failures.join("; "),
-          evidence: { weaponName: tempState.weaponName, gcCard, p1Card },
+          evidence: { weaponName: tempState.weaponName, gcCard, p1Card, breakdownPath },
           screenshot: shot
         };
       } finally {
