@@ -465,6 +465,14 @@
 .gc-console-body.gc-narrow .gc-label-short {
   display: inline;
 }
+@container (max-width: 520px) {
+  .gc-console-body .gc-acting-facts .gc-label-full {
+    display: none;
+  }
+  .gc-console-body .gc-acting-facts .gc-label-short {
+    display: inline;
+  }
+}
 @container (max-width: 380px) {
   .gc-console-body .gc-label-full {
     display: none;
