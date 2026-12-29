@@ -254,10 +254,11 @@ export async function runGate3Part2Checks({
                   .filter({ hasText: /Review cover|Finish cover|Penetration/i })
                   .first();
           if ((await nextCardBtn.count()) > 0) {
+            await lead.page.waitForTimeout(250);
             const label = (await nextCardBtn.textContent())?.trim() ?? "";
-            await nextCardBtn.click({ timeout: 5000 });
+            await nextCardBtn.click({ timeout: 8000 });
             stepsTaken.push(`card:${label}`);
-            await lead.page.waitForTimeout(700);
+            await lead.page.waitForTimeout(800);
           } else {
             break;
           }
@@ -1303,7 +1304,7 @@ export async function runGate3Part2Checks({
     },
     async () => {
       const disconnectedWasGc1 = lead === gc1;
-      const disconnectedUsername = disconnectedWasGc1 ? "Gamemaster" : FIXTURE_NAMES.gc2;
+      const disconnectedUsername = disconnectedWasGc1 ? FIXTURE_NAMES.gc1 : FIXTURE_NAMES.gc2;
       const disconnectedClientName = disconnectedWasGc1 ? FIXTURE_NAMES.gc1 : FIXTURE_NAMES.gc2;
       let closedLead = false;
       try {
