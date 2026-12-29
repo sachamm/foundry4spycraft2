@@ -198,8 +198,9 @@ export async function npcDamageSave(actor, input = null) {
     input = { ...input, damage: typedResistance?.net ?? resistance.net };
     if (!input.damage) {
       const targetHidden = isTargetGCHidden(actor);
-      const lineSuffix = loc`: no ${input.kind} damage remains after campaign modifiers and resistance; no Damage save is needed.`;
-      const line = `${targetHidden ? loc`the target` : esc(characterName(actor))}${lineSuffix}`;
+      const noteText = who =>
+        loc`${who}: no ${input.kind} damage remains after campaign modifiers and resistance; no Damage save is needed.`;
+      const line = noteText(targetHidden ? loc`the target` : esc(characterName(actor)));
       await ChatMessage.create({
         speaker: targetHidden ? { alias: loc`Damage save` } : ChatMessage.getSpeaker({ actor }),
         ...(targetHidden ? { whisper: (ChatMessage.getWhisperRecipients?.("GM") ?? []).map(u => u?.id ?? u) } : {}),
@@ -212,7 +213,7 @@ export async function npcDamageSave(actor, input = null) {
               ? {
                   targetNameHidden: true,
                   damageReport: [line],
-                  reportTemplates: [`${TARGET_NAME_SLOT}${lineSuffix}`]
+                  reportTemplates: [noteText(TARGET_NAME_SLOT)]
                 }
               : {}),
             npcDamagePrevented: { resistance, ...(typedResistance ? { typedResistance } : {}) }

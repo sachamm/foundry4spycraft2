@@ -514,11 +514,11 @@ export const ActorRolls = Base =>
         threatConfirmed: false,
         triumphed: false
       };
+      if (options.hideSpeakerName) check.targetNameHidden = true;
       await options.recordRolledResult?.({ check, roll, alternativeRolls });
       // What the card held when posted: anything a rule writes later counts as settled from it (narration.mjs).
       check.postedKeys = postedKeys(check);
       const speaker = options.hideSpeakerName ? { alias: loc`Save` } : ChatMessage.getSpeaker({ actor: this });
-      if (options.hideSpeakerName) check.targetNameHidden = true;
       try {
         if (check.drivingStance)
           return await ChatMessage.create({
