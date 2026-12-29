@@ -1146,7 +1146,7 @@ export async function runGate2PrivacyChecks({
                 "system.damageTrack.accumulated": 0,
                 "system.damageTrack.failures": 0,
                 "system.damageTrack.state": "active",
-                "system.saves.ref.base": m === "damaged" ? -20 : 0,
+                "system.saves.ref.base": m === "damaged" ? -20 : m === "moved" ? 20 : 0,
                 "system.saves.fort.base": m === "saved-no-change" ? 100 : 0,
                 "system.saves.ref.misc": m === "damaged" ? -20 : 0,
                 "system.saves.fort.misc": m === "saved-no-change" ? 100 : 0
@@ -1178,242 +1178,249 @@ export async function runGate2PrivacyChecks({
           const c1 = player1Client.markConsole();
           const c2 = player2Client.markConsole();
 
-          const dmgMsgId = await gcPage.evaluate(
-            async ({ fx, wId }) => {
-              const g = globalThis.game;
-              const attacker = g.actors.get(fx.npcs.special);
-              const weapon = attacker.items.get(wId);
-              const { rollAgentWeaponDamage } = await import("/systems/spycraft2/module/apps/damage-application.mjs");
-              const before = new Set([...g.messages.keys()]);
-              void rollAgentWeaponDamage(attacker, weapon, { dialog: false, skipDialog: true });
-              let dmgMsg = null;
-              let submitted = false;
-              for (let i = 0; i < 30; i++) {
-                await new Promise(r => setTimeout(r, 150));
-                if (!submitted) {
-                  const btn = document.querySelector(
-                    'dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action'
-                  );
-                  if (btn) {
-                    btn.click();
-                    submitted = true;
+          await setForcedD20(gcPage, mode === "damaged" ? 2 : 15);
+          try {
+            const dmgMsgId = await gcPage.evaluate(
+              async ({ fx, wId }) => {
+                const g = globalThis.game;
+                const attacker = g.actors.get(fx.npcs.special);
+                const weapon = attacker.items.get(wId);
+                const { rollAgentWeaponDamage } = await import("/systems/spycraft2/module/apps/damage-application.mjs");
+                const before = new Set([...g.messages.keys()]);
+                void rollAgentWeaponDamage(attacker, weapon, { dialog: false, skipDialog: true });
+                let dmgMsg = null;
+                let submitted = false;
+                for (let i = 0; i < 30; i++) {
+                  await new Promise(r => setTimeout(r, 150));
+                  if (!submitted) {
+                    const btn = document.querySelector(
+                      'dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action'
+                    );
+                    if (btn) {
+                      btn.click();
+                      submitted = true;
+                    }
                   }
+                  dmgMsg = [...g.messages.values()]
+                    .reverse()
+                    .find(m => !before.has(m.id) && m.flags?.spycraft2?.checkKind === "damage");
+                  if (dmgMsg) break;
                 }
-                dmgMsg = [...g.messages.values()]
-                  .reverse()
-                  .find(m => !before.has(m.id) && m.flags?.spycraft2?.checkKind === "damage");
-                if (dmgMsg) break;
-              }
-              return dmgMsg?.id ?? null;
-            },
-            { fx: fixtures, wId: activeWeaponId }
-          );
-          if (!dmgMsgId) throw new Error(`Blast case "${mode}": damage roll did not post a card.`);
-          createdMsgIds.push(dmgMsgId);
-
-          await gcPage.waitForTimeout(450);
-          await gcPage
-            .locator(`.chat-message[data-message-id="${dmgMsgId}"] button`)
-            .filter({ hasText: /Place Ground Zero|Blast/i })
-            .first()
-            .click({ timeout: 5000 });
-          await gcPage.waitForTimeout(600);
-
-          await gcPage.evaluate(() => {
-            const dlg = document.querySelector("dialog[open], .application.dialog");
-            const setVal = (n, v) => {
-              const el = dlg?.querySelector(`[name="${n}"]`);
-              if (!el) return;
-              el.value = String(v);
-              el.dispatchEvent(new Event("input", { bubbles: true }));
-              el.dispatchEvent(new Event("change", { bubbles: true }));
-            };
-            setVal("source", "");
-            setVal("x", 8);
-            setVal("y", 6);
-            setVal("elevation", 0);
-            setVal("attack", 20);
-          });
-          await gcPage.waitForTimeout(200);
-          await gcPage
-            .locator('dialog[open] footer button[data-action="ok"], dialog[open] footer button.sc2-primary-action')
-            .first()
-            .click({ timeout: 5000 });
-
-          for (let step = 0; step < 4; step++) {
-            await gcPage.waitForTimeout(650);
-            const title = await gcPage.evaluate(
-              () =>
-                [...document.querySelectorAll("dialog[open], .application.dialog")]
-                  .at(-1)
-                  ?.querySelector(".window-title")
-                  ?.textContent?.trim() ?? ""
+                return dmgMsg?.id ?? null;
+              },
+              { fx: fixtures, wId: activeWeaponId }
             );
-            if (/Blast exposure/i.test(title)) break;
-            const btn = gcPage
+            if (!dmgMsgId) throw new Error(`Blast case "${mode}": damage roll did not post a card.`);
+            createdMsgIds.push(dmgMsgId);
+
+            await gcPage.waitForTimeout(450);
+            await gcPage
+              .locator(`.chat-message[data-message-id="${dmgMsgId}"] button`)
+              .filter({ hasText: /Place Ground Zero|Blast/i })
+              .first()
+              .click({ timeout: 5000 });
+            await gcPage.waitForTimeout(600);
+
+            await gcPage.evaluate(() => {
+              const dlg = document.querySelector("dialog[open], .application.dialog");
+              const setVal = (n, v) => {
+                const el = dlg?.querySelector(`[name="${n}"]`);
+                if (!el) return;
+                el.value = String(v);
+                el.dispatchEvent(new Event("input", { bubbles: true }));
+                el.dispatchEvent(new Event("change", { bubbles: true }));
+              };
+              setVal("source", "");
+              setVal("x", 8);
+              setVal("y", 6);
+              setVal("elevation", 0);
+              setVal("attack", 20);
+            });
+            await gcPage.waitForTimeout(200);
+            await gcPage
               .locator('dialog[open] footer button[data-action="ok"], dialog[open] footer button.sc2-primary-action')
-              .first();
-            if ((await btn.count()) > 0) await btn.click({ timeout: 5000 });
-          }
+              .first()
+              .click({ timeout: 5000 });
 
-          // Positive control: GC Blast exposure dialog MUST list the hidden canary target!
-          const gcSeesHidden = await gcPage.evaluate(
-            canary =>
-              Boolean(
-                [...document.querySelectorAll("dialog[open], .application.dialog")]
-                  .at(-1)
-                  ?.textContent?.includes(canary)
-              ),
-            hiddenBlastCanary
-          );
+            for (let step = 0; step < 4; step++) {
+              await gcPage.waitForTimeout(650);
+              const title = await gcPage.evaluate(
+                () =>
+                  [...document.querySelectorAll("dialog[open], .application.dialog")]
+                    .at(-1)
+                    ?.querySelector(".window-title")
+                    ?.textContent?.trim() ?? ""
+              );
+              if (/Blast exposure/i.test(title)) break;
+              const btn = gcPage
+                .locator('dialog[open] footer button[data-action="ok"], dialog[open] footer button.sc2-primary-action')
+                .first();
+              if ((await btn.count()) > 0) await btn.click({ timeout: 5000 });
+            }
 
-          // Configure the hidden target's row according to the case mode
-          if (mode === "stopped-by-cover" || mode === "damaged" || mode === "saved-no-change") {
-            await gcPage.evaluate(
-              ({ name, m }) => {
-                const dlg = [...document.querySelectorAll("dialog[open], .application.dialog")].at(-1);
-                for (const fs of dlg?.querySelectorAll("fieldset") ?? []) {
-                  if (!fs.textContent.includes(name)) continue;
-                  if (m === "stopped-by-cover") {
-                    const route = fs.querySelector('select[name^="route"]');
-                    if (route) {
-                      const opt = [...route.options].find(o => /stopped/i.test(o.textContent) || o.value === "stopped");
-                      if (opt) {
-                        route.value = opt.value;
-                        route.dispatchEvent(new Event("change", { bubbles: true }));
-                      }
-                    }
-                  } else if (m === "damaged" || m === "saved-no-change") {
-                    // Tick "Cannot move" so the hidden target does not escape to another square;
-                    // in "damaged" ref=-20 forces damage, while in "saved-no-change" cover=1 (full cover) / ref=+100 avoids lasting change.
-                    const fixed = fs.querySelector('input[name^="fixed"]');
-                    if (fixed && !fixed.checked) {
-                      fixed.checked = true;
-                      fixed.dispatchEvent(new Event("change", { bubbles: true }));
-                    }
-                    if (m === "saved-no-change") {
-                      const grade = fs.querySelector('select[name^="grade"]');
-                      if (grade) {
-                        const opt = [...grade.options].find(o => o.value === "1" || /full|1\b/i.test(o.textContent));
+            // Positive control: GC Blast exposure dialog MUST list the hidden canary target!
+            const gcSeesHidden = await gcPage.evaluate(
+              canary =>
+                Boolean(
+                  [...document.querySelectorAll("dialog[open], .application.dialog")]
+                    .at(-1)
+                    ?.textContent?.includes(canary)
+                ),
+              hiddenBlastCanary
+            );
+
+            // Configure the hidden target's row according to the case mode
+            if (mode === "stopped-by-cover" || mode === "damaged" || mode === "saved-no-change") {
+              await gcPage.evaluate(
+                ({ name, m }) => {
+                  const dlg = [...document.querySelectorAll("dialog[open], .application.dialog")].at(-1);
+                  for (const fs of dlg?.querySelectorAll("fieldset") ?? []) {
+                    if (!fs.textContent.includes(name)) continue;
+                    if (m === "stopped-by-cover") {
+                      const route = fs.querySelector('select[name^="route"]');
+                      if (route) {
+                        const opt = [...route.options].find(
+                          o => /stopped/i.test(o.textContent) || o.value === "stopped"
+                        );
                         if (opt) {
-                          grade.value = opt.value;
-                          grade.dispatchEvent(new Event("change", { bubbles: true }));
+                          route.value = opt.value;
+                          route.dispatchEvent(new Event("change", { bubbles: true }));
+                        }
+                      }
+                    } else if (m === "damaged" || m === "saved-no-change") {
+                      // Tick "Cannot move" so the hidden target does not escape to another square;
+                      // in "damaged" ref=-20 forces damage, while in "saved-no-change" cover=1 (full cover) / ref=+100 avoids lasting change.
+                      const fixed = fs.querySelector('input[name^="fixed"]');
+                      if (fixed && !fixed.checked) {
+                        fixed.checked = true;
+                        fixed.dispatchEvent(new Event("change", { bubbles: true }));
+                      }
+                      if (m === "saved-no-change") {
+                        const grade = fs.querySelector('select[name^="grade"]');
+                        if (grade) {
+                          const opt = [...grade.options].find(o => o.value === "1" || /full|1\b/i.test(o.textContent));
+                          if (opt) {
+                            grade.value = opt.value;
+                            grade.dispatchEvent(new Event("change", { bubbles: true }));
+                          }
                         }
                       }
                     }
                   }
-                }
+                },
+                { name: hiddenBlastCanary, m: mode }
+              );
+              await gcPage.waitForTimeout(200);
+            }
+
+            await gcPage
+              .locator('dialog[open] footer button[data-action="ok"], dialog[open] footer button.sc2-primary-action')
+              .first()
+              .click({ timeout: 5000 });
+            await gcPage.waitForTimeout(1000);
+            await player1Page.waitForTimeout(500);
+            await player2Page.waitForTimeout(500);
+
+            const forbiddenBlastTerms = [activeWeaponName, dmgMsgId, "Blast", "Ground Zero", "Special Viper Operative"];
+            const p1Frames = player1Wire.sliceSince(m1);
+            const p2Frames = player2Wire.sliceSince(m2);
+            const p1WireCheck = validateHiddenTokenBlastFrames(p1Frames, {
+              hiddenTokId,
+              canaryName: hiddenBlastCanary,
+              forbiddenBlastTerms,
+              requireZeroFrames
+            });
+            const p2WireCheck = validateHiddenTokenBlastFrames(p2Frames, {
+              hiddenTokId,
+              canaryName: hiddenBlastCanary,
+              forbiddenBlastTerms,
+              requireZeroFrames
+            });
+
+            // Surface + console scans (zero tolerance for hidden name or id in chat, settings, DOM, or console!)
+            const surfaceSecrets = [
+              { label: "HiddenBlastName", value: hiddenBlastCanary },
+              { label: "HiddenBlastTokenId", value: hiddenTokId }
+            ];
+            const p1SurfaceLeaks = scanForForbiddenSecrets(await capturePlayerSurface(player1Page), surfaceSecrets);
+            const p2SurfaceLeaks = scanForForbiddenSecrets(await capturePlayerSurface(player2Page), surfaceSecrets);
+            const p1ConsoleLeaks = scanForForbiddenSecrets(player1Client.consoleSince(c1), surfaceSecrets);
+            const p2ConsoleLeaks = scanForForbiddenSecrets(player2Client.consoleSince(c2), surfaceSecrets);
+
+            const stateAfter = await gcPage.evaluate(
+              ({ fx, tid }) => {
+                const tok = globalThis.game.scenes.get(fx.scenes.tactical)?.tokens.get(tid);
+                return {
+                  x: tok?.x,
+                  y: tok?.y,
+                  accumulated: tok?.actor?.system?.damageTrack?.accumulated ?? 0,
+                  failures: tok?.actor?.system?.damageTrack?.failures ?? 0,
+                  trackState: tok?.actor?.system?.damageTrack?.state ?? "active",
+                  statuses: [...(tok?.actor?.statuses ?? [])].sort()
+                };
               },
-              { name: hiddenBlastCanary, m: mode }
+              { fx: fixtures, tid: hiddenTokId }
             );
-            await gcPage.waitForTimeout(200);
+            // Verify settlement actually completed cleanly in the Blast journal (no refusal/declined state, e.g. #855).
+            const journalCheck = await gcPage.evaluate(
+              async ({ mId, tid }) => {
+                const { openBlast } = await import("/systems/spycraft2/module/apps/blast-settlement.mjs");
+                const msg = globalThis.game.messages.get(mId);
+                if (!msg?.flags?.spycraft2?.stagedBlast) return { hasStagedBlast: false, settledState: null };
+                const session = await openBlast(msg);
+                const idx = session.data.frozen.targets.findIndex(t => t.tokenUuid?.includes(tid));
+                const entry = idx >= 0 ? await session.journal.get(`target-${idx}`) : null;
+                return {
+                  hasStagedBlast: true,
+                  hiddenIdx: idx,
+                  settledState: entry?.state ?? null,
+                  reason: entry?.reason ?? null
+                };
+              },
+              { mId: dmgMsgId, tid: hiddenTokId }
+            );
+
+            const stateChanged = JSON.stringify(stateBefore) !== JSON.stringify(stateAfter);
+            const posChanged = stateBefore.x !== stateAfter.x || stateBefore.y !== stateAfter.y;
+            const damageOrStatusChanged =
+              stateBefore.accumulated !== stateAfter.accumulated ||
+              stateBefore.failures !== stateAfter.failures ||
+              stateBefore.trackState !== stateAfter.trackState ||
+              JSON.stringify(stateBefore.statuses) !== JSON.stringify(stateAfter.statuses);
+            const modeStateOk =
+              mode === "moved" ? posChanged : mode === "damaged" ? damageOrStatusChanged : !stateChanged;
+            const settlementComplete = mode === "stopped-by-cover" ? true : journalCheck.settledState === "complete";
+            const preconditionOk = gcSeesHidden && settlementComplete && modeStateOk;
+
+            await closeOpenWindows(gcPage);
+            const ok =
+              preconditionOk &&
+              p1WireCheck.pass &&
+              p2WireCheck.pass &&
+              p1SurfaceLeaks.length === 0 &&
+              p2SurfaceLeaks.length === 0 &&
+              p1ConsoleLeaks.length === 0 &&
+              p2ConsoleLeaks.length === 0;
+            return {
+              mode,
+              ok,
+              preconditionOk,
+              settlementComplete,
+              journalCheck,
+              stateBefore,
+              stateAfter,
+              stateChanged,
+              gcSeesHidden,
+              p1WireCheck,
+              p2WireCheck,
+              p1SurfaceLeaks,
+              p2SurfaceLeaks,
+              p1ConsoleLeaks,
+              p2ConsoleLeaks
+            };
+          } finally {
+            await clearForcedD20(gcPage).catch(() => {});
           }
-
-          await gcPage
-            .locator('dialog[open] footer button[data-action="ok"], dialog[open] footer button.sc2-primary-action')
-            .first()
-            .click({ timeout: 5000 });
-          await gcPage.waitForTimeout(1000);
-          await player1Page.waitForTimeout(500);
-          await player2Page.waitForTimeout(500);
-
-          const forbiddenBlastTerms = [activeWeaponName, dmgMsgId, "Blast", "Ground Zero", "Special Viper Operative"];
-          const p1Frames = player1Wire.sliceSince(m1);
-          const p2Frames = player2Wire.sliceSince(m2);
-          const p1WireCheck = validateHiddenTokenBlastFrames(p1Frames, {
-            hiddenTokId,
-            canaryName: hiddenBlastCanary,
-            forbiddenBlastTerms,
-            requireZeroFrames
-          });
-          const p2WireCheck = validateHiddenTokenBlastFrames(p2Frames, {
-            hiddenTokId,
-            canaryName: hiddenBlastCanary,
-            forbiddenBlastTerms,
-            requireZeroFrames
-          });
-
-          // Surface + console scans (zero tolerance for hidden name or id in chat, settings, DOM, or console!)
-          const surfaceSecrets = [
-            { label: "HiddenBlastName", value: hiddenBlastCanary },
-            { label: "HiddenBlastTokenId", value: hiddenTokId }
-          ];
-          const p1SurfaceLeaks = scanForForbiddenSecrets(await capturePlayerSurface(player1Page), surfaceSecrets);
-          const p2SurfaceLeaks = scanForForbiddenSecrets(await capturePlayerSurface(player2Page), surfaceSecrets);
-          const p1ConsoleLeaks = scanForForbiddenSecrets(player1Client.consoleSince(c1), surfaceSecrets);
-          const p2ConsoleLeaks = scanForForbiddenSecrets(player2Client.consoleSince(c2), surfaceSecrets);
-
-          const stateAfter = await gcPage.evaluate(
-            ({ fx, tid }) => {
-              const tok = globalThis.game.scenes.get(fx.scenes.tactical)?.tokens.get(tid);
-              return {
-                x: tok?.x,
-                y: tok?.y,
-                accumulated: tok?.actor?.system?.damageTrack?.accumulated ?? 0,
-                failures: tok?.actor?.system?.damageTrack?.failures ?? 0,
-                trackState: tok?.actor?.system?.damageTrack?.state ?? "active",
-                statuses: [...(tok?.actor?.statuses ?? [])].sort()
-              };
-            },
-            { fx: fixtures, tid: hiddenTokId }
-          );
-          // Verify settlement actually completed cleanly in the Blast journal (no refusal/declined state, e.g. #855).
-          const journalCheck = await gcPage.evaluate(
-            async ({ mId, tid }) => {
-              const { openBlast } = await import("/systems/spycraft2/module/apps/blast-settlement.mjs");
-              const msg = globalThis.game.messages.get(mId);
-              if (!msg?.flags?.spycraft2?.stagedBlast) return { hasStagedBlast: false, settledState: null };
-              const session = await openBlast(msg);
-              const idx = session.data.frozen.targets.findIndex(t => t.tokenUuid?.includes(tid));
-              const entry = idx >= 0 ? await session.journal.get(`target-${idx}`) : null;
-              return {
-                hasStagedBlast: true,
-                hiddenIdx: idx,
-                settledState: entry?.state ?? null,
-                reason: entry?.reason ?? null
-              };
-            },
-            { mId: dmgMsgId, tid: hiddenTokId }
-          );
-
-          const stateChanged = JSON.stringify(stateBefore) !== JSON.stringify(stateAfter);
-          const posChanged = stateBefore.x !== stateAfter.x || stateBefore.y !== stateAfter.y;
-          const damageOrStatusChanged =
-            stateBefore.accumulated !== stateAfter.accumulated ||
-            stateBefore.failures !== stateAfter.failures ||
-            stateBefore.trackState !== stateAfter.trackState ||
-            JSON.stringify(stateBefore.statuses) !== JSON.stringify(stateAfter.statuses);
-          const modeStateOk =
-            mode === "moved" ? posChanged : mode === "damaged" ? damageOrStatusChanged : !stateChanged;
-          const settlementComplete = mode === "stopped-by-cover" ? true : journalCheck.settledState === "complete";
-          const preconditionOk = gcSeesHidden && settlementComplete && modeStateOk;
-
-          await closeOpenWindows(gcPage);
-          const ok =
-            preconditionOk &&
-            p1WireCheck.pass &&
-            p2WireCheck.pass &&
-            p1SurfaceLeaks.length === 0 &&
-            p2SurfaceLeaks.length === 0 &&
-            p1ConsoleLeaks.length === 0 &&
-            p2ConsoleLeaks.length === 0;
-          return {
-            mode,
-            ok,
-            preconditionOk,
-            settlementComplete,
-            journalCheck,
-            stateBefore,
-            stateAfter,
-            stateChanged,
-            gcSeesHidden,
-            p1WireCheck,
-            p2WireCheck,
-            p1SurfaceLeaks,
-            p2SurfaceLeaks,
-            p1ConsoleLeaks,
-            p2ConsoleLeaks
-          };
         };
 
         const cases = {
