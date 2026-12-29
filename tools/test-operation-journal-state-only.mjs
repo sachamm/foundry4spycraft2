@@ -1042,3 +1042,188 @@ test("#859: sanitizeSharedEntry rejects unknown fields and strips nested receipt
   assert.equal("reason" in cleaned, false);
   assert.equal("recoveryEvidence" in cleaned, false);
 });
+
+function makeReadyNativeWorld({ actors = [], initial = null } = {}) {
+  const state = {
+    setting: initial ? structuredClone(initial) : { version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} },
+    writes: 0,
+    locks: 0
+  };
+  const actorMap = new Map(actors.map(a => [a.id, a]));
+  const actorsCollection = Object.assign([...actors], {
+    get: id => actorMap.get(id) ?? null,
+    filter: fn => [...actors].filter(fn)
+  });
+  const gm = { id: "gm-1", isGM: true, active: true };
+  const world = {
+    ready: true,
+    user: gm,
+    users: Object.assign([gm], { activeGM: gm, get: id => (id === gm.id ? gm : null) }),
+    actors: actorsCollection,
+    messages: new Map(),
+    spycraft2: {
+      resourceLocks: { native: true }
+    },
+    settings: {
+      settings: new Map([
+        [`spycraft2.${OPERATION_JOURNAL_SETTING}`, {}],
+        ["spycraft2.gcActionDice", {}]
+      ]),
+      get: (_ns, key) => {
+        if (key === OPERATION_JOURNAL_SETTING) return structuredClone(state.setting);
+        if (key === "gcActionDice") return {};
+        return undefined;
+      },
+      set: async (_ns, key, value) => {
+        if (key === OPERATION_JOURNAL_SETTING) {
+          state.writes += 1;
+          state.setting = structuredClone(value);
+        }
+      }
+    }
+  };
+  return { world, state };
+}
+
+test("#877: empty world with fresh journal migrates cleanly without taking lock or logging error, while tracked GC ops still refuse", async () => {
+  const { world, state } = makeReadyNativeWorld({ actors: [] });
+  const errors = [];
+  const origError = console.error;
+  const origWarn = console.warn;
+  console.error = (...args) => errors.push(args.join(" "));
+  console.warn = (...args) => errors.push(args.join(" "));
+  try {
+    await withGlobals({ game: world }, async () => {
+      const res = await migrateOperationJournal(world);
+      assert.deepEqual(res, { migrated: false });
+      assert.equal(state.writes, 0);
+      assert.deepEqual(errors, []);
+
+      // Tracked GC operations in an empty world still refuse with the same actionable message.
+      const journal = new OperationJournal({
+        store: createWorldJournalStore(world),
+        world: () => world,
+        requireLeadGC: true
+      });
+      await assert.rejects(
+        () => journal.execute({ operationId: "op-empty-877", eventId: "evt-empty-877", work: async () => true }),
+        err => err instanceof Refusal && /Create a character before running tracked GC operations/i.test(err.message)
+      );
+    });
+  } finally {
+    console.error = origError;
+    console.warn = origWarn;
+  }
+});
+
+test("#877: clean journal skips lock and write; dirty journal takes lock, re-reads inside it, and refuses without writing when no bookkeeping actor exists", async () => {
+  // 1. Clean journal with entries: neither lock nor write is invoked.
+  const cleanData = {
+    version: 1,
+    seq: 1,
+    touchSeq: 1,
+    entries: {
+      "atk-clean:resolve:rev2:r0": {
+        operationId: "atk-clean:resolve:rev2:r0",
+        revision: 2,
+        eventId: "atk-clean:resolve:rev2:r0",
+        kind: "resolve",
+        writer: "gm-1",
+        state: OPERATION_STATES.COMPLETE,
+        dependencies: [],
+        receipts: [{ stepId: "write-attack-resolution", status: "complete", at: 100 }],
+        workStarted: true,
+        workCompleted: true,
+        commitOrder: 1,
+        journalOrder: 1,
+        createdAt: 100,
+        updatedAt: 100
+      }
+    },
+    eventIndex: { "atk-clean:resolve:rev2:r0": "atk-clean:resolve:rev2:r0" }
+  };
+  const { world: cleanWorld, state: cleanState } = makeReadyNativeWorld({ initial: cleanData });
+  cleanWorld.spycraft2.journalLock = async fn => {
+    cleanState.locks += 1;
+    return fn();
+  };
+  const cleanRes = await migrateOperationJournal(cleanWorld);
+  assert.deepEqual(cleanRes, { migrated: false });
+  assert.equal(cleanState.locks, 0);
+  assert.equal(cleanState.writes, 0);
+
+  // 2. Dirty journal WITH a lock: takes lock, re-reads inside lock, cleans once, second run takes no lock.
+  const legacyId = `atk-dirty:resolve:rev2:0:31:${MARKERS.targetUuid}:27:0:open:`;
+  const dirtyData = {
+    version: 1,
+    seq: 1,
+    touchSeq: 1,
+    entries: {
+      [legacyId]: {
+        operationId: legacyId,
+        revision: 2,
+        eventId: legacyId,
+        kind: "resolve",
+        writer: "gm-1",
+        state: OPERATION_STATES.COMPLETE,
+        dependencies: [],
+        rollEvidence: 31,
+        receipts: [],
+        createdAt: 100,
+        updatedAt: 100
+      }
+    },
+    eventIndex: { [legacyId]: legacyId }
+  };
+  const { world: dirtyWorld, state: dirtyState } = makeReadyNativeWorld({ initial: dirtyData });
+  let readsInsideLock = 0;
+  let inLock = false;
+  const origGet = dirtyWorld.settings.get;
+  dirtyWorld.settings.get = (ns, key) => {
+    if (inLock && key === OPERATION_JOURNAL_SETTING) readsInsideLock += 1;
+    return origGet(ns, key);
+  };
+  dirtyWorld.spycraft2.journalLock = async fn => {
+    dirtyState.locks += 1;
+    inLock = true;
+    try {
+      return await fn();
+    } finally {
+      inLock = false;
+    }
+  };
+  const firstClean = await migrateOperationJournal(dirtyWorld);
+  assert.equal(firstClean.migrated, true);
+  assert.equal(dirtyState.locks, 1);
+  assert.equal(readsInsideLock, 1, "must re-read inside the lock");
+  assert.equal(dirtyState.writes, 1);
+  assert.equal(dirtyState.setting.entries[legacyId], undefined);
+
+  const secondClean = await migrateOperationJournal(dirtyWorld);
+  assert.equal(secondClean.migrated, false);
+  assert.equal(dirtyState.locks, 1, "second run takes no lock");
+  assert.equal(dirtyState.writes, 1, "second run does not write");
+
+  // 3. Dirty journal with NO usable bookkeeping actor: refuses without writing, leaves journal intact,
+  //    and retries cleanly once a lock/actor becomes available.
+  const { world: noActorDirty, state: noActorState } = makeReadyNativeWorld({ actors: [], initial: dirtyData });
+  await withGlobals({ game: noActorDirty }, async () => {
+    await assert.rejects(
+      () => migrateOperationJournal(noActorDirty),
+      err => err instanceof Refusal && /Create a character before running tracked GC operations/i.test(err.message)
+    );
+    assert.equal(noActorState.writes, 0);
+    assert.ok(noActorState.setting.entries[legacyId], "journal must remain unchanged when lock is unavailable");
+
+    // Once a bookkeeping lock is available on a later load, migration succeeds.
+    noActorDirty.spycraft2.journalLock = async fn => {
+      noActorState.locks += 1;
+      return fn();
+    };
+    const retryRes = await migrateOperationJournal(noActorDirty);
+    assert.equal(retryRes.migrated, true);
+    assert.equal(noActorState.locks, 1);
+    assert.equal(noActorState.writes, 1);
+    assert.equal(noActorState.setting.entries[legacyId], undefined);
+  });
+});

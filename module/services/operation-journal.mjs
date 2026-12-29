@@ -2334,6 +2334,12 @@ export async function migrateOperationJournal(world = globalThis.game) {
   ensureSettingRegistered(world);
   if (!world?.settings?.get || !world?.settings?.set) return { migrated: false };
   if (!world.settings.settings?.has?.(`spycraft2.${OPERATION_JOURNAL_SETTING}`)) return { migrated: false };
+  // Read-only pre-check: skip acquiring the journal lock when nothing needs cleaning (e.g. a fresh empty world).
+  const initialRaw = world.settings.get("spycraft2", OPERATION_JOURNAL_SETTING);
+  if (!initialRaw || typeof initialRaw !== "object" || !initialRaw.entries || typeof initialRaw.entries !== "object") {
+    return { migrated: false };
+  }
+  if (!migrateSharedJournalData(initialRaw, world).changed) return { migrated: false };
   const store = world === globalThis.game ? getOperationJournal()._store : createWorldJournalStore(world);
   const coord = coordinatorFor(store);
   const run = async () => {
