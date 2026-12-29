@@ -32,3 +32,6 @@ tools/ui-lab/out/
 # Performance benchmark artifacts
 .bench-results/
 .bench-foundry-data/
+
+# Live acceptance artifacts
+.accept-results/

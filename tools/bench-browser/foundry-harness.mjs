@@ -375,7 +375,8 @@ export async function startFoundryServer({
   dataDir,
   worldId = DEFAULT_WORLD_ID,
   port = 0,
-  startupTimeoutMs = 90000
+  startupTimeoutMs = 90000,
+  onSpawn = null
 }) {
   if (!foundryAppPath || !existsSync(join(foundryAppPath, "main.mjs"))) {
     throw new Error("Foundry app path not found. Install Foundry VTT v14 or set FOUNDRY_APP_PATH.");
@@ -390,25 +391,6 @@ export async function startFoundryServer({
     env: { ...process.env }
   });
 
-  const logs = [];
-  const pushLine = line => {
-    if (!line.trim()) return;
-    logs.push(line);
-    if (logs.length > 200) logs.shift();
-  };
-  const createLineAppender = () => {
-    let partial = "";
-    return chunk => {
-      const combined = partial + String(chunk);
-      const parts = combined.split(/\r?\n/);
-      partial = parts.pop() ?? "";
-      for (const line of parts) pushLine(line);
-    };
-  };
-  const appendStdoutLog = createLineAppender();
-  const appendStderrLog = createLineAppender();
-
-  let listenPort = chosenPort;
   let stopped = false;
 
   async function stop() {
@@ -451,6 +433,35 @@ export async function startFoundryServer({
     // Windows TerminateProcess skips proper-lockfile's exit cleanup handler; clear lock after confirmed exit.
     await removeDirWithRetry(join(dataDir, "Config", "options.json.lock"));
   }
+
+  // Register stop handle synchronously right after spawn, before any async work.
+  // If onSpawn throws, stop the spawned child before rethrowing so it never leaks.
+  try {
+    onSpawn?.({ stop, proc });
+  } catch (err) {
+    await stop();
+    throw err;
+  }
+
+  const logs = [];
+  const pushLine = line => {
+    if (!line.trim()) return;
+    logs.push(line);
+    if (logs.length > 200) logs.shift();
+  };
+  const createLineAppender = () => {
+    let partial = "";
+    return chunk => {
+      const combined = partial + String(chunk);
+      const parts = combined.split(/\r?\n/);
+      partial = parts.pop() ?? "";
+      for (const line of parts) pushLine(line);
+    };
+  };
+  const appendStdoutLog = createLineAppender();
+  const appendStderrLog = createLineAppender();
+
+  let listenPort = chosenPort;
 
   const waitReady = new Promise((resolveReady, rejectReady) => {
     let settled = false;
