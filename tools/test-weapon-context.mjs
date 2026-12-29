@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { weaponAttack, weaponDamage, weaponGrip } from "../module/rules/gear.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { weaponErrorState, weaponUnavailable } from "../module/rules/weapon-use.mjs";
@@ -460,11 +461,19 @@ test("the measured-attack document control applies exact range and blocks a roll
 });
 
 test("RAW p.182: Rock and Roll permits a rifle or machine gun in one hand at minus two, including its explicit Small-character exception", () => {
+  const feats = JSON.parse(readFileSync(new URL("../src/data/feats.json", import.meta.url), "utf8"));
+  const rockAndRoll = feats.find(f => /^rock and roll!?$/i.test(f.name))?.name;
+  assert.ok(rockAndRoll, "Rock and Roll feat exists in shipped src/data/feats.json");
   for (const size of ["Medium", "Small"]) {
-    const sys = { ...system(), size, activeFeatNames: ["Rock and Roll!"] },
+    const sys = { ...system(), size, activeFeatNames: [rockAndRoll] },
       rifle = { proficiency: "rifle", sizeHands: "S/2h", useHands: 1, damage: "4d4" };
     assert.equal(weaponGrip(sys, rifle).blocked, false);
     assert.equal(weaponGrip(sys, rifle).attackPenalty, -2);
+    for (const weaponCategory of ["saw", "gpmg", "hmg"]) {
+      const mg = { proficiency: "tactical", weaponCategory, sizeHands: "L/2h", useHands: 1, damage: "4d6" };
+      assert.equal(weaponGrip(sys, mg).blocked, false);
+      assert.equal(weaponGrip(sys, mg).attackPenalty, -2);
+    }
     assert.equal(weaponAttack(sys, { ...rifle, destroyed: true }, cfg).blocked, true);
     assert.equal(
       weaponGrip(sys, { ...rifle, proficiency: "tactical", weaponCategory: "grenadeLauncher" }).blocked,

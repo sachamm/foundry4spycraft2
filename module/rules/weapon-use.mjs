@@ -74,7 +74,7 @@ export function weaponGrip(system, weapon, { hands = weapon.useHands ?? 0 } = {}
   const rockOneHand =
     required === 2 &&
     actual === 1 &&
-    system.activeFeatNames?.includes("Rock and Roll!") &&
+    system.activeFeatNames?.includes("Rock and Roll") &&
     (weapon.proficiency === "rifle" || ["saw", "gpmg", "hmg"].includes(weapon.weaponCategory));
   if ((rockOneHand || grippingOneHand) && !weapon.destroyed) reason = "";
   reason = weaponErrorState(weapon)?.reason || reason;
