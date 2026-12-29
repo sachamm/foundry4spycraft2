@@ -784,7 +784,7 @@ test("Suppressive Fire, Strafe, and Cover Fire work end-to-end with real weaponA
     globalThis.ui = prevUi;
   });
 
-  const smg = shippedWeaponItem("CZ Skorpion .32 ACP"); // lightSMG, range 20, maxIncrements 5 => maximumRange 100
+  const smg = shippedWeaponItem("CZ Skorpion .32 ACP"); // lightSMG, range 20, maxIncrements 10 => maximumRange 200
   const sys = realShooterSystem();
   const docs = new Map();
   let measuredDist = 50;

@@ -257,7 +257,7 @@ export function rangedAttackContext(
     increment = Number(rangeIncrement),
     base = Number(weapon.maxRangeIncrements) || category?.maxIncrements,
     hurled = ["hurled", "exoticHurled"].includes(weapon.proficiency),
-    maximum = base ? (hurled ? Math.min(10, base + Math.max(0, system.abilities?.str?.mod ?? 0)) : base) : 0;
+    maximum = base ? (hurled ? Math.min(10, base + Math.max(0, system?.abilities?.str?.mod ?? 0)) : base) : 0;
   if (distanceFeet === null || distanceFeet === undefined || distanceFeet === "")
     return {
       rangeKnown: false,
