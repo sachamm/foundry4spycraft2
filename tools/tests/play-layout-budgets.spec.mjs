@@ -613,11 +613,11 @@ test("Agent Play active Dramatic Conflict strip keeps base + context within 594p
       await expect(askBtn).toBeVisible();
       await expect(askBtn).toHaveText("Send my Strategy prompt again");
 
-      // Explanation of winning Leads & secrecy is reachable by mouse, keyboard, and screen reader.
-      const help = strip.getByRole("img", { name: /Predator wins at Lead 0, Prey at Lead 10.*secret/ });
+      // Explanation of conflict type, winning Leads & secrecy is reachable by mouse, keyboard, and screen reader.
+      const help = strip.getByRole("img", { name: /Chase: Predator wins at Lead 0, Prey at Lead 10.*secret/ });
       await expect(help).toBeVisible();
       await expect(help).toHaveAttribute("tabindex", "0");
-      await expect(help).toHaveAttribute("data-tooltip", /Predator wins at Lead 0, Prey at Lead 10.*secret/);
+      await expect(help).toHaveAttribute("data-tooltip", /Chase: Predator wins at Lead 0, Prey at Lead 10.*secret/);
       await help.focus();
       await expect(help).toBeFocused();
     }
