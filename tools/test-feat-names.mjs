@@ -4,6 +4,8 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as espree from "espree";
+import { quickDefensePlan } from "../module/apps/incoming-defense.mjs";
+import { skillDialogOwnership } from "../module/rolls/dialogs/skill.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const FEATS = JSON.parse(readFileSync(join(ROOT, "src/data/feats.json"), "utf8"));
@@ -17,14 +19,6 @@ const SKIP_FILES = new Set([
   "module/rules/tables.mjs",
   "module/rules/rule-name-index.mjs",
   "module/rules/rule-references.mjs"
-]);
-
-// Non-typo mismatches tracked separately from #867 (remove entries once those rules are updated):
-// - incoming-defense.mjs checks "Whirling Stance" (a combat stance granted by Staff Basics, not a feat name)
-// - dialogs/skill.mjs checks "Contact" (shipped feats are 15 "* Contacts" feats, not a single "Contact" feat)
-const KNOWN_MISMATCHES = new Set([
-  "module/apps/incoming-defense.mjs::Whirling Stance",
-  "module/rolls/dialogs/skill.mjs::Contact"
 ]);
 
 function walkMjs(dir) {
@@ -171,22 +165,81 @@ test("every feat name compared in module/ exists in src/data/feats.json", () => 
   const refs = collectFeatReferences();
   assert.ok(refs.length >= 400, `expected to scan hundreds of feat comparisons, found ${refs.length}`);
   const unexpected = [];
-  const seenKnown = new Set();
   for (const ref of refs) {
     const valid = ref.normalized ? FEAT_NAMES_NORM.has(ref.value) : FEAT_NAMES.has(ref.value);
-    if (valid) continue;
-    const key = `${ref.file}::${ref.value}`;
-    if (KNOWN_MISMATCHES.has(key)) {
-      seenKnown.add(key);
-      continue;
-    }
-    unexpected.push(`${ref.file}:${ref.line} [${ref.context}] "${ref.value}"`);
+    if (!valid) unexpected.push(`${ref.file}:${ref.line} [${ref.context}] "${ref.value}"`);
   }
   assert.deepEqual(
     unexpected,
     [],
     `Feat names compared in module/ missing from src/data/feats.json:\n${unexpected.join("\n")}`
   );
-  const stale = [...KNOWN_MISMATCHES].filter(k => !seenKnown.has(k));
-  assert.deepEqual(stale, [], `Remove resolved entries from KNOWN_MISMATCHES: ${stale.join(", ")}`);
+});
+
+test("quickDefensePlan gates active Whirling Stance through the general stance input, not a feat name", () => {
+  const baseActor = system => ({
+    type: "agent",
+    uuid: "Actor.a1",
+    isOwner: true,
+    items: [],
+    system: {
+      level: 5,
+      defense: { total: 14, base: 10, dexterity: 2, class: 2, dodgeBonuses: 0, dodgeLost: 0, vulnerable: false },
+      conditionContext: {},
+      ...system
+    }
+  });
+  const idle = quickDefensePlan(
+    baseActor({ activeFeatNames: ["Staff Basics"] }),
+    { coverStatus: "known" },
+    { actors: [] }
+  );
+  assert.equal(
+    idle.openInputs.some(i => i.id === "stance" || i.id === "whirling"),
+    false
+  );
+  const whirling = quickDefensePlan(
+    baseActor({
+      activeFeatNames: ["Staff Basics"],
+      combatStance: { version: 1, id: "s1", key: "whirling" }
+    }),
+    { coverStatus: "known" },
+    { actors: [] }
+  );
+  assert.equal(
+    whirling.openInputs.some(i => i.id === "stance"),
+    true
+  );
+});
+
+test("skillDialogOwnership gates Networking contact timing reductions on logged system.contacts", () => {
+  const withContact = skillDialogOwnership(
+    {
+      type: "agent",
+      system: {
+        activeFeatNames: [],
+        contacts: [{ name: "Mina", rank: 2 }],
+        skillTotals: { networking: { ranks: 4 } }
+      }
+    },
+    "networking",
+    []
+  );
+  assert.equal(withContact.timingReductionOptions.has("contactMission"), true);
+  assert.equal(withContact.timingReductionOptions.has("contactFeat"), true);
+
+  const featOnly = skillDialogOwnership(
+    {
+      type: "agent",
+      system: {
+        activeFeatNames: ["Street Contacts"],
+        contacts: [],
+        skillTotals: { networking: { ranks: 4 } }
+      }
+    },
+    "networking",
+    []
+  );
+  assert.equal(featOnly.timingReductionOptions.has("contactMission"), false);
+  assert.equal(featOnly.timingReductionOptions.has("contactFeat"), false);
 });
