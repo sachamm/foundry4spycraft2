@@ -11,6 +11,7 @@ import {
 } from "../rules/combat-movement.mjs";
 import { adjacent, normalizeDiagonalRule, tokenBox } from "../rules/map.mjs";
 import { stanceMovementState } from "../rules/stance-movement.mjs";
+import { replacementEntry } from "../rules/record-patch.mjs";
 import { totalDefensePlan, totalDefenseState } from "../rules/total-defense.mjs";
 import { restraintSourceSnapshot } from "../rules/restraints.mjs";
 import { actorOutOfFight } from "../rules/condition-context.mjs";
@@ -1011,13 +1012,19 @@ export async function recordTokenMovement(token, movement) {
         const distance = Math.max(0, movement.passed?.distance ?? feet);
         const increase = Math.max(0, distance - (receipts[movement.id] ?? 0));
         if (increase)
-          await c.actor.update({
-            "system.stanceRoundMovement": { version: 1, key: round.key, feet: round.feet + increase },
-            "flags.spycraft2.movementStanceReceipts": {
-              key: round.key,
-              receipts: { ...receipts, [movement.id]: distance }
-            }
-          });
+          await c.actor.update(
+            Object.fromEntries([
+              replacementEntry("system.stanceRoundMovement", {
+                version: 1,
+                key: round.key,
+                feet: round.feet + increase
+              }),
+              replacementEntry("flags.spycraft2.movementStanceReceipts", {
+                key: round.key,
+                receipts: { ...receipts, [movement.id]: distance }
+              })
+            ])
+          );
       }
       const runPoints = movement?.passed?.waypoints ?? [];
       const useBonusRunRoute =
@@ -1079,42 +1086,46 @@ export async function recordTokenMovement(token, movement) {
       }
       // One document write keeps the distance receipt, active full-action mode, diagonal reset, and action marks together.
       await c.own.update({
-        "flags.spycraft2.movement": {
-          key,
-          feet: total,
-          receipts: { ...state.receipts, [movement.id]: feet },
-          physicalReceipts: { ...(state.physicalReceipts ?? {}), [movement.id]: physicalFeet },
-          bonusStepUsed: useFreeStep,
-          blastMove: {
-            combat: c.combat.id,
-            round: c.combat.round,
-            count: c.combat.combatant?.initiative,
-            action: useFreeStep ? "none" : fullModes.includes(planAction) ? "full" : "half"
-          },
-          bonusStepActionsSnapshot: useFreeStep ? actions.used : 0,
-          bonusStepStartedAdjacent: useFreeStep ? bonusStepCheck?.adjacentThreateningOpponent === true : false,
-          bonusStepOrigin: useFreeStep ? bonusStepOrigin : null,
-          bonusStepFirstPoint: useFreeStep ? bonusStepFirstPoint : null,
-          mode: nextMode,
-          modeFeet: nextModeFeet,
-          modeHeading: nextModeHeading,
-          modeTurns: nextModeTurns,
-          modeTurnsByMovement: priorTurnsByMove,
-          modeHeadingByMovement: priorHeadingByMove,
-          modeStoppedAtThreat: nextModeStoppedAtThreat,
-          withdrawPendingClear: nextWithdrawPendingClear,
-          withdrawPhysicalFeet: nextWithdrawPhysicalFeet,
-          withdrawStartThreatIds: nextWithdrawStartThreatIds,
-          actionDiagonals: 0,
-          ...(ready ? { ready: true } : {}),
-          ...(planAction === "totalDefense" || state.totalDefenseBonus
-            ? {
-                totalDefenseRound: state.totalDefenseRound ?? c.combat.round,
-                totalDefenseBonus: state.totalDefenseBonus ?? 4
-              }
-            : {})
-        },
-        ...(paid ? { "flags.spycraft2.actions": setActionsUsed(actions, actions.used + paid, actionLabel) } : {}),
+        ...Object.fromEntries([
+          replacementEntry("flags.spycraft2.movement", {
+            key,
+            feet: total,
+            receipts: { ...state.receipts, [movement.id]: feet },
+            physicalReceipts: { ...(state.physicalReceipts ?? {}), [movement.id]: physicalFeet },
+            bonusStepUsed: useFreeStep,
+            blastMove: {
+              combat: c.combat.id,
+              round: c.combat.round,
+              count: c.combat.combatant?.initiative,
+              action: useFreeStep ? "none" : fullModes.includes(planAction) ? "full" : "half"
+            },
+            bonusStepActionsSnapshot: useFreeStep ? actions.used : 0,
+            bonusStepStartedAdjacent: useFreeStep ? bonusStepCheck?.adjacentThreateningOpponent === true : false,
+            bonusStepOrigin: useFreeStep ? bonusStepOrigin : null,
+            bonusStepFirstPoint: useFreeStep ? bonusStepFirstPoint : null,
+            mode: nextMode,
+            modeFeet: nextModeFeet,
+            modeHeading: nextModeHeading,
+            modeTurns: nextModeTurns,
+            modeTurnsByMovement: priorTurnsByMove,
+            modeHeadingByMovement: priorHeadingByMove,
+            modeStoppedAtThreat: nextModeStoppedAtThreat,
+            withdrawPendingClear: nextWithdrawPendingClear,
+            withdrawPhysicalFeet: nextWithdrawPhysicalFeet,
+            withdrawStartThreatIds: nextWithdrawStartThreatIds,
+            actionDiagonals: 0,
+            ...(ready ? { ready: true } : {}),
+            ...(planAction === "totalDefense" || state.totalDefenseBonus
+              ? {
+                  totalDefenseRound: state.totalDefenseRound ?? c.combat.round,
+                  totalDefenseBonus: state.totalDefenseBonus ?? 4
+                }
+              : {})
+          }),
+          ...(paid
+            ? [replacementEntry("flags.spycraft2.actions", setActionsUsed(actions, actions.used + paid, actionLabel))]
+            : [])
+        ]),
         ...(ready ? { "flags.spycraft2.readiedTriggered.used": true } : {})
       });
       // Activate the real `system.totalDefense` state so Defense calculations grant +4 (+ Equilibrium Basics) for 1 full round.
@@ -1132,7 +1143,7 @@ export async function recordTokenMovement(token, movement) {
             stanceCombat: stanceClock(c),
             stanceDistanceFeet: 0
           });
-          await c.actor.update({ "system.totalDefense": tdRecord });
+          await c.actor.update(Object.fromEntries([replacementEntry("system.totalDefense", tdRecord)]));
         } catch (error) {
           globalThis.ui?.notifications?.warn?.(
             loc`Total Defense movement completed, but the Defense bonus could not be saved: ${error.message}. Apply Total Defense manually or review with the GC.`
