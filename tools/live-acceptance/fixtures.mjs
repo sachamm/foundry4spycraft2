@@ -523,7 +523,7 @@ export async function seedAcceptanceFixtures(gcPage, { initializeGcDice = true }
         await new Promise(r => setTimeout(r, 150));
       }
 
-      // Snapshot seeded baseline state for every fixture actor (world + unlinked tokens) so resets are exact.
+      // Snapshot seeded baseline state for every fixture actor, token, and combatant so resets are exact.
       const snapshotActor = actor => {
         if (!actor) return null;
         const weaponAmmo = {};
@@ -541,16 +541,14 @@ export async function seedAcceptanceFixtures(gcPage, { initializeGcDice = true }
           defenseMisc: Number(actor.system?.defense?.misc ?? 0),
           damageTrack:
             actor.type === "npc" && actor.system?.damageTrack ? structuredClone(actor.system.damageTrack) : null,
-          actionDiceCurrent: actor.type === "agent" ? (actor.system?.actionDice?.current ?? null) : null,
+          actionDiceValue: actor.type === "agent" ? (actor.system?.actionDice?.value ?? null) : null,
           weaponAmmo,
           effectIds: [...(actor.effects ?? [])].map(e => e.id),
-          injuryItemIds: [...(actor.items ?? [])]
-            .filter(i => i.type === "injury" || i.flags?.spycraft2?.criticalInjury)
-            .map(i => i.id)
+          flagsSpycraft2: structuredClone(actor.flags?.spycraft2 ?? {})
         };
       };
 
-      const seededBaseline = { actors: {}, tokens: {} };
+      const seededBaseline = { actors: {}, tokens: {}, tokenDocs: {}, combatants: {} };
       for (const a of [
         p1Sample,
         p2Sample,
@@ -564,7 +562,19 @@ export async function seedAcceptanceFixtures(gcPage, { initializeGcDice = true }
         if (a) seededBaseline.actors[a.id] = snapshotActor(a);
       }
       for (const tok of sceneTokens) {
+        seededBaseline.tokenDocs[tok.id] = {
+          hidden: Boolean(tok.hidden),
+          flagsSpycraft2: structuredClone(tok.flags?.spycraft2 ?? {})
+        };
         if (!tok.actorLink && tok.actor) seededBaseline.tokens[tok.id] = snapshotActor(tok.actor);
+      }
+      for (const c of combat.combatants ?? []) {
+        seededBaseline.combatants[c.id] = {
+          initiative: c.initiative ?? null,
+          hidden: Boolean(c.hidden),
+          defeated: Boolean(c.defeated),
+          flagsSpycraft2: structuredClone(c.flags?.spycraft2 ?? {})
+        };
       }
 
       return {

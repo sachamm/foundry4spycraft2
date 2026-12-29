@@ -167,6 +167,7 @@ export async function clearForcedD20(page) {
 export async function resetFixtureHealth(page, fixtures) {
   await page.evaluate(async fx => {
     const g = globalThis.game;
+    const { recordReplacementPatch } = await import("/systems/spycraft2/module/rules/record-patch.mjs");
     const clearStatuses = new Set([
       "dead",
       "dying",
@@ -182,6 +183,8 @@ export async function resetFixtureHealth(page, fixtures) {
     ]);
     const baselineActors = fx.seededBaseline?.actors ?? {};
     const baselineTokens = fx.seededBaseline?.tokens ?? {};
+    const baselineTokenDocs = fx.seededBaseline?.tokenDocs ?? {};
+    const baselineCombatants = fx.seededBaseline?.combatants ?? {};
 
     const restoreActor = async (actor, baseline = null) => {
       if (!actor) return;
@@ -195,30 +198,29 @@ export async function resetFixtureHealth(page, fixtures) {
         const currentTrack = actor.system?.damageTrack;
         const seedTrack = baseline?.damageTrack ?? null;
         if (seedTrack) {
-          // Reset every seeded damageTrack key and remove any extra keys added during play (e.g. `ignored`, `scene`, `last`).
-          for (const [k, v] of Object.entries(seedTrack)) {
-            patch[`system.damageTrack.${k}`] = structuredClone(v);
-          }
-          for (const k of Object.keys(currentTrack ?? {})) {
-            if (!Object.hasOwn(seedTrack, k)) patch[`system.damageTrack.-=${k}`] = null;
-          }
+          Object.assign(patch, recordReplacementPatch("system.damageTrack", seedTrack, currentTrack ?? {}));
         } else if (currentTrack) {
-          patch["system.damageTrack.accumulated"] = 0;
-          patch["system.damageTrack.failures"] = 0;
-          patch["system.damageTrack.state"] = "active";
-          for (const k of Object.keys(currentTrack)) {
-            if (!["accumulated", "failures", "state"].includes(k)) {
-              patch[`system.damageTrack.-=${k}`] = null;
-            }
-          }
+          Object.assign(
+            patch,
+            recordReplacementPatch("system.damageTrack", { accumulated: 0, failures: 0, state: "active" }, currentTrack)
+          );
         }
-      } else if (actor.type === "agent" && baseline?.actionDiceCurrent != null) {
-        patch["system.actionDice.current"] = baseline.actionDiceCurrent;
+      } else if (actor.type === "agent" && baseline?.actionDiceValue != null) {
+        patch["system.actionDice.value"] = baseline.actionDiceValue;
       }
 
       if (Object.keys(patch).length) await actor.update(patch);
 
-      // Remove effects added after seeding (or clear known combat statuses if no baseline was recorded).
+      // Restore `flags.spycraft2` in a second pass after `system.*` updates so any hook side-effects
+      // (such as `rollDicePaid`) are also returned to the exact seeded snapshot.
+      if (baseline?.flagsSpycraft2 !== undefined) {
+        const currentFlags = actor.flags?.spycraft2 ?? {};
+        if (JSON.stringify(currentFlags) !== JSON.stringify(baseline.flagsSpycraft2)) {
+          await actor.update(recordReplacementPatch("flags.spycraft2", baseline.flagsSpycraft2, currentFlags));
+        }
+      }
+
+      // Remove effects added after seeding (including critical-injury ActiveEffects).
       const seededEffectSet = baseline?.effectIds ? new Set(baseline.effectIds) : null;
       const toDeleteEffects = [...(actor.effects ?? [])]
         .filter(e =>
@@ -226,13 +228,6 @@ export async function resetFixtureHealth(page, fixtures) {
         )
         .map(e => e.id);
       if (toDeleteEffects.length) await actor.deleteEmbeddedDocuments("ActiveEffect", toDeleteEffects);
-
-      // Remove Injury-type items added after seeding.
-      const seededInjurySet = new Set(baseline?.injuryItemIds ?? []);
-      const toDeleteInjuries = [...(actor.items ?? [])]
-        .filter(i => (i.type === "injury" || i.flags?.spycraft2?.criticalInjury) && !seededInjurySet.has(i.id))
-        .map(i => i.id);
-      if (toDeleteInjuries.length) await actor.deleteEmbeddedDocuments("Item", toDeleteInjuries);
 
       // Restore weapon ammunition to seeded baseline.
       if (baseline?.weaponAmmo) {
@@ -254,24 +249,54 @@ export async function resetFixtureHealth(page, fixtures) {
     for (const id of actorIds) await restoreActor(g.actors.get(id), baselineActors[id] ?? null);
 
     const scene = g.scenes.get(fx.scenes?.tactical);
+    const tokenDocUpdates = [];
     for (const tok of scene?.tokens ?? []) {
+      const tokBase = baselineTokenDocs[tok.id];
+      if (tokBase) {
+        const tokPatch = {
+          _id: tok.id,
+          hidden: tokBase.hidden,
+          ...recordReplacementPatch("flags.spycraft2", tokBase.flagsSpycraft2, tok.flags?.spycraft2 ?? {})
+        };
+        tokenDocUpdates.push(tokPatch);
+      }
       if (!tok.actorLink && tok.actor) await restoreActor(tok.actor, baselineTokens[tok.id] ?? null);
     }
+    if (tokenDocUpdates.length) await scene.updateEmbeddedDocuments("Token", tokenDocUpdates);
 
-    // Clear per-turn combat action usage flags on combatants of the active combat.
+    // Restore every combatant's initiative, hidden, defeated first, then restore full `flags.spycraft2`
+    // in a second pass so any fluid-initiative hook side-effects from the initiative restore are also cleared.
     const combat = g.combats.get(fx.combatId);
     if (combat) {
-      const combatantUpdates = [];
+      const coreUpdates = [];
       for (const c of combat.combatants ?? []) {
-        const sc2 = c.flags?.spycraft2;
-        if (!sc2) continue;
-        const clear = {};
-        for (const key of ["turnActions", "aim", "brace", "actionsSpent", "movementUsed"]) {
-          if (Object.hasOwn(sc2, key)) clear[`flags.spycraft2.-=${key}`] = null;
+        const cBase = baselineCombatants[c.id];
+        if (!cBase) continue;
+        if (
+          (c.initiative ?? null) !== cBase.initiative ||
+          Boolean(c.hidden) !== cBase.hidden ||
+          Boolean(c.defeated) !== cBase.defeated
+        ) {
+          coreUpdates.push({
+            _id: c.id,
+            initiative: cBase.initiative,
+            hidden: cBase.hidden,
+            defeated: cBase.defeated
+          });
         }
-        if (Object.keys(clear).length) combatantUpdates.push({ _id: c.id, ...clear });
       }
-      if (combatantUpdates.length) await combat.updateEmbeddedDocuments("Combatant", combatantUpdates);
+      if (coreUpdates.length) await combat.updateEmbeddedDocuments("Combatant", coreUpdates);
+
+      const flagUpdates = [];
+      for (const c of combat.combatants ?? []) {
+        const cBase = baselineCombatants[c.id];
+        if (!cBase) continue;
+        const flagPatch = recordReplacementPatch("flags.spycraft2", cBase.flagsSpycraft2, c.flags?.spycraft2 ?? {});
+        if (Object.keys(flagPatch).length) {
+          flagUpdates.push({ _id: c.id, ...flagPatch });
+        }
+      }
+      if (flagUpdates.length) await combat.updateEmbeddedDocuments("Combatant", flagUpdates);
     }
   }, fixtures);
 }
