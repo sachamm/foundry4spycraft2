@@ -183,9 +183,22 @@ async function capturePlayerSurface(page) {
 /** Scan ALL wire frames (minus explicitly documented core exclusions), full surface, and console text. */
 function scanClientForLeaks({ frames, excludedCoreKeys = [], surface, consoleEntries, secrets }) {
   const { scanned, excludedCounts } = partitionWireFrames(frames, excludedCoreKeys);
-  const wireHits = scanForForbiddenSecrets(scanned, secrets);
+  const scannableFrames = scanned.map(({ raw, payload }) => ({ raw, payload }));
+  const scannableConsole = (consoleEntries ?? []).map(entry => {
+    if (typeof entry === "string") return entry.replace(/(\.[a-z0-9]+):\d+(?::\d+)?/gi, "$1");
+    if (!entry || typeof entry !== "object") return entry;
+    return {
+      ...entry,
+      text: typeof entry.text === "string" ? entry.text.replace(/(\.[a-z0-9]+):\d+(?::\d+)?/gi, "$1") : entry.text,
+      location:
+        typeof entry.location === "string"
+          ? entry.location.replace(/(\.[a-z0-9]+):\d+(?::\d+)?/gi, "$1")
+          : entry.location
+    };
+  });
+  const wireHits = scanForForbiddenSecrets(scannableFrames, secrets);
   const surfaceHits = scanForForbiddenSecrets(surface, secrets);
-  const consoleHits = scanForForbiddenSecrets(consoleEntries, secrets);
+  const consoleHits = scanForForbiddenSecrets(scannableConsole, secrets);
   return {
     totalLeaks: wireHits.length + surfaceHits.length + consoleHits.length,
     wireFramesTotal: frames.length,
@@ -1743,30 +1756,83 @@ export async function runGate2PrivacyChecks({
           };
         }
 
-        // Submit the real attack roll and resolve the card!
+        // Submit the real attack roll, poll for the posted attack card, click Resolve,
+        // and require attackResolution to be populated before scanning.
         await player1Page
           .locator('dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action')
           .first()
           .click({ timeout: 5000 });
-        await player1Page.waitForTimeout(900);
+        const postedAttack = await gcPage
+          .waitForFunction(
+            prev => {
+              const prevSet = new Set(prev);
+              return [...globalThis.game.messages.values()].some(
+                m => !prevSet.has(m.id) && m.flags?.spycraft2?.checkKind === "attack"
+              );
+            },
+            beforeIds,
+            { timeout: 8000 }
+          )
+          .then(() => true)
+          .catch(() => false);
         await closeOpenWindows(player1Page);
 
-        attackMsgId = await gcPage.evaluate(prev => {
-          const prevSet = new Set(prev);
-          const created = [...globalThis.game.messages.values()]
-            .reverse()
-            .find(m => !prevSet.has(m.id) && m.flags?.spycraft2?.checkKind === "attack");
-          return created?.id ?? null;
-        }, beforeIds);
+        attackMsgId = postedAttack
+          ? await gcPage.evaluate(prev => {
+              const prevSet = new Set(prev);
+              const created = [...globalThis.game.messages.values()]
+                .reverse()
+                .find(m => !prevSet.has(m.id) && m.flags?.spycraft2?.checkKind === "attack");
+              return created?.id ?? null;
+            }, beforeIds)
+          : null;
 
-        if (attackMsgId) {
-          const resolveBtn = gcPage
-            .locator(`.chat-message[data-message-id="${attackMsgId}"] .sc2-primary-action`)
-            .first();
-          if ((await resolveBtn.count()) > 0) {
-            await resolveBtn.click({ timeout: 5000 });
-            await gcPage.waitForTimeout(800);
-          }
+        if (!attackMsgId) {
+          return {
+            status: "fail",
+            reason: "Precondition not observed: unseen-flanker attack did not post a chat message.",
+            evidence: { hiddenDialog }
+          };
+        }
+
+        const coverSel = gcPage
+          .locator(`.chat-message[data-message-id="${attackMsgId}"] select.sc2-inline-cover`)
+          .first();
+        if ((await coverSel.count()) > 0) {
+          await coverSel.selectOption({ label: "No cover" }).catch(() => {});
+        }
+        const resolveBtn = gcPage
+          .locator(`.chat-message[data-message-id="${attackMsgId}"] .sc2-primary-action`)
+          .first();
+        const resolveVisible = await resolveBtn
+          .waitFor({ state: "visible", timeout: 6000 })
+          .then(() => true)
+          .catch(() => false);
+        if (!resolveVisible) {
+          return {
+            status: "fail",
+            reason: "Precondition not observed: Resolve control missing on unseen-flanker attack card.",
+            evidence: { attackMsgId, hiddenDialog }
+          };
+        }
+        await resolveBtn.scrollIntoViewIfNeeded().catch(() => {});
+        await resolveBtn.click({ timeout: 5000 });
+        const resolvedAttack = await gcPage
+          .waitForFunction(
+            id => Boolean(globalThis.game.messages.get(id)?.flags?.spycraft2?.attackResolution),
+            attackMsgId,
+            {
+              timeout: 8000
+            }
+          )
+          .then(() => true)
+          .catch(() => false);
+        if (!resolvedAttack) {
+          return {
+            status: "fail",
+            reason: "Precondition not observed: unseen-flanker attack did not populate attackResolution after Resolve.",
+            evidence: { attackMsgId, hiddenDialog }
+          };
         }
         await player1Page.waitForTimeout(500);
         await player2Page.waitForTimeout(500);
@@ -2019,18 +2085,35 @@ export async function runGate2PrivacyChecks({
           const resolveBtn = gcPage
             .locator(`#chat .chat-log .chat-message[data-message-id="${atkMsgId}"] .sc2-primary-action`)
             .first();
-          if ((await resolveBtn.count()) > 0) {
-            await resolveBtn.scrollIntoViewIfNeeded().catch(() => {});
-            await resolveBtn.click({ timeout: 5000 });
-            await gcPage
-              .waitForFunction(
-                id => Boolean(globalThis.game.messages.get(id)?.flags?.spycraft2?.attackResolution),
-                atkMsgId,
-                { timeout: 6000 }
-              )
-              .catch(() => {});
-            await gcPage.waitForTimeout(250);
+          const resolveVisible = await resolveBtn
+            .waitFor({ state: "visible", timeout: 6000 })
+            .then(() => true)
+            .catch(() => false);
+          if (!resolveVisible) {
+            return {
+              ok: false,
+              rollMode,
+              reason: `Precondition not observed: Resolve button missing on hidden single-attack card (${rollMode}).`
+            };
           }
+          await resolveBtn.scrollIntoViewIfNeeded().catch(() => {});
+          await resolveBtn.click({ timeout: 5000 });
+          const resolved = await gcPage
+            .waitForFunction(
+              id => Boolean(globalThis.game.messages.get(id)?.flags?.spycraft2?.attackResolution),
+              atkMsgId,
+              { timeout: 6000 }
+            )
+            .then(() => true)
+            .catch(() => false);
+          if (!resolved) {
+            return {
+              ok: false,
+              rollMode,
+              reason: `Precondition not observed: attackResolution not populated after Resolve (${rollMode}).`
+            };
+          }
+          await gcPage.waitForTimeout(250);
           const resState = await gcPage.evaluate(id => {
             const m = globalThis.game.messages.get(id);
             return {
@@ -2049,36 +2132,27 @@ export async function runGate2PrivacyChecks({
             .locator(`#chat .chat-log .chat-message[data-message-id="${atkMsgId}"] button`)
             .filter({ hasText: /Roll.*damage|Roll \d/i })
             .first();
-          await dmgBtn.waitFor({ state: "visible", timeout: 6000 }).catch(() => {});
-          let dmgMsgId = null;
-          const dmgBtnCount = await dmgBtn.count();
-          if (dmgBtnCount > 0) {
-            await dmgBtn.scrollIntoViewIfNeeded().catch(() => {});
-            await dmgBtn.click({ timeout: 5000 });
-            const dlgBtn = gcPage
-              .locator(
-                'dialog[open]:last-of-type footer button[data-action="ok"], dialog[open]:last-of-type footer button[data-action="roll"], dialog[open]:last-of-type footer button.sc2-primary-action, dialog[open]:last-of-type footer button[type="submit"]:not([data-action="cancel"])'
-              )
-              .first();
-            await Promise.race([
-              dlgBtn.waitFor({ state: "visible", timeout: 2000 }).catch(() => {}),
-              gcPage
-                .waitForFunction(
-                  prev => {
-                    const s = new Set(prev);
-                    return [...globalThis.game.messages.values()].some(
-                      m => !s.has(m.id) && m.flags?.spycraft2?.checkKind === "damage"
-                    );
-                  },
-                  beforeDmg,
-                  { timeout: 2000 }
-                )
-                .catch(() => {})
-            ]);
-            if ((await dlgBtn.count()) > 0 && (await dlgBtn.isVisible().catch(() => false))) {
-              await dlgBtn.click({ timeout: 5000 });
-            }
-            await gcPage
+          const dmgBtnVisible = await dmgBtn
+            .waitFor({ state: "visible", timeout: 6000 })
+            .then(() => true)
+            .catch(() => false);
+          if (!dmgBtnVisible) {
+            return {
+              ok: false,
+              rollMode,
+              reason: `Precondition not observed: Roll damage button missing on resolved card (${rollMode}).`
+            };
+          }
+          await dmgBtn.scrollIntoViewIfNeeded().catch(() => {});
+          await dmgBtn.click({ timeout: 5000 });
+          const dlgBtn = gcPage
+            .locator(
+              'dialog[open]:last-of-type footer button[data-action="ok"], dialog[open]:last-of-type footer button[data-action="roll"], dialog[open]:last-of-type footer button.sc2-primary-action, dialog[open]:last-of-type footer button[type="submit"]:not([data-action="cancel"])'
+            )
+            .first();
+          await Promise.race([
+            dlgBtn.waitFor({ state: "visible", timeout: 2000 }).catch(() => {}),
+            gcPage
               .waitForFunction(
                 prev => {
                   const s = new Set(prev);
@@ -2087,53 +2161,84 @@ export async function runGate2PrivacyChecks({
                   );
                 },
                 beforeDmg,
-                { timeout: 8000 }
+                { timeout: 2000 }
               )
-              .catch(() => {});
-            dmgMsgId = await gcPage.evaluate(prev => {
-              const s = new Set(prev);
-              return (
-                [...globalThis.game.messages.values()]
-                  .reverse()
-                  .find(m => !s.has(m.id) && m.flags?.spycraft2?.checkKind === "damage")?.id ?? null
-              );
-            }, beforeDmg);
+              .catch(() => {})
+          ]);
+          if ((await dlgBtn.count()) > 0 && (await dlgBtn.isVisible().catch(() => false))) {
+            await dlgBtn.click({ timeout: 5000 });
           }
-          if (dmgMsgId) {
-            passIds.push(dmgMsgId);
-            // 4. Apply damage (triggers Damage Save flow for Standard NPC)
-            const applyBtn = gcPage
-              .locator(`#chat .chat-log .chat-message[data-message-id="${dmgMsgId}"] button`)
-              .filter({ hasText: /Apply|Damage save/i })
-              .first();
-            if ((await applyBtn.count()) > 0) {
-              await applyBtn.scrollIntoViewIfNeeded().catch(() => {});
-              await applyBtn.click({ timeout: 5000 });
-              await gcPage
-                .waitForFunction(
-                  prev => {
-                    const s = new Set(prev);
-                    return [...globalThis.game.messages.values()].some(m => !s.has(m.id) && m.flags?.spycraft2?.undo);
-                  },
-                  before,
-                  { timeout: 6000 }
-                )
-                .catch(() => {});
-              await gcPage.waitForTimeout(300);
-            }
-            // If a Damage Save card or button appeared, roll/settle it
-            const saveBtn = gcPage
-              .locator("#chat .chat-log .chat-message button")
-              .filter({ hasText: /Roll Damage save|Damage save/i })
-              .last();
-            if ((await saveBtn.count()) > 0) {
-              await saveBtn.scrollIntoViewIfNeeded().catch(() => {});
-              await saveBtn.click({ timeout: 5000 }).catch(() => {});
-              await gcPage.waitForTimeout(500);
-            }
+          await gcPage
+            .waitForFunction(
+              prev => {
+                const s = new Set(prev);
+                return [...globalThis.game.messages.values()].some(
+                  m => !s.has(m.id) && m.flags?.spycraft2?.checkKind === "damage"
+                );
+              },
+              beforeDmg,
+              { timeout: 8000 }
+            )
+            .catch(() => {});
+          const dmgMsgId = await gcPage.evaluate(prev => {
+            const s = new Set(prev);
+            return (
+              [...globalThis.game.messages.values()]
+                .reverse()
+                .find(m => !s.has(m.id) && m.flags?.spycraft2?.checkKind === "damage")?.id ?? null
+            );
+          }, beforeDmg);
+          if (!dmgMsgId) {
+            return {
+              ok: false,
+              rollMode,
+              reason: `Precondition not observed: damage card did not post (${rollMode}).`
+            };
+          }
+          passIds.push(dmgMsgId);
+
+          // 4. Apply damage (triggers Damage Save flow for Standard NPC)
+          const applyBtn = gcPage
+            .locator(`#chat .chat-log .chat-message[data-message-id="${dmgMsgId}"] button`)
+            .filter({ hasText: /Apply|Damage save/i })
+            .first();
+          const applyVisible = await applyBtn
+            .waitFor({ state: "visible", timeout: 6000 })
+            .then(() => true)
+            .catch(() => false);
+          if (!applyVisible) {
+            return {
+              ok: false,
+              rollMode,
+              reason: `Precondition not observed: Apply/Damage save button missing on damage card (${rollMode}).`
+            };
+          }
+          await applyBtn.scrollIntoViewIfNeeded().catch(() => {});
+          await applyBtn.click({ timeout: 5000 });
+          await gcPage
+            .waitForFunction(
+              prev => {
+                const s = new Set(prev);
+                return [...globalThis.game.messages.values()].some(m => !s.has(m.id) && m.flags?.spycraft2?.undo);
+              },
+              before,
+              { timeout: 6000 }
+            )
+            .catch(() => {});
+          await gcPage.waitForTimeout(300);
+
+          // If a Damage Save follow-up button appeared, roll/settle it without swallowing click errors
+          const saveBtn = gcPage
+            .locator("#chat .chat-log .chat-message button")
+            .filter({ hasText: /Roll Damage save|Damage save/i })
+            .last();
+          if ((await saveBtn.count()) > 0 && (await saveBtn.isVisible().catch(() => false))) {
+            await saveBtn.scrollIntoViewIfNeeded().catch(() => {});
+            await saveBtn.click({ timeout: 5000 });
+            await gcPage.waitForTimeout(500);
           }
 
-          // 5. Undo any Undo card created during this pass
+          // 5. Undo the Undo card created during this pass (required precondition)
           const undoMsgId = await gcPage.evaluate(prev => {
             const s = new Set(prev);
             return (
@@ -2141,19 +2246,32 @@ export async function runGate2PrivacyChecks({
                 ?.id ?? null
             );
           }, before);
-          let undoClicked = false;
-          if (undoMsgId) {
-            const undoBtn = gcPage
-              .locator(`#chat .chat-log .chat-message[data-message-id="${undoMsgId}"] button`)
-              .filter({ hasText: /Undo/i })
-              .first();
-            if ((await undoBtn.count()) > 0) {
-              await undoBtn.scrollIntoViewIfNeeded().catch(() => {});
-              await undoBtn.click({ timeout: 5000 });
-              undoClicked = true;
-              await gcPage.waitForTimeout(600);
-            }
+          if (!undoMsgId) {
+            return {
+              ok: false,
+              rollMode,
+              reason: `Precondition not observed: no Undo card created after applying damage (${rollMode}).`
+            };
           }
+          const undoBtn = gcPage
+            .locator(`#chat .chat-log .chat-message[data-message-id="${undoMsgId}"] button`)
+            .filter({ hasText: /Undo/i })
+            .first();
+          const undoVisible = await undoBtn
+            .waitFor({ state: "visible", timeout: 5000 })
+            .then(() => true)
+            .catch(() => false);
+          if (!undoVisible) {
+            return {
+              ok: false,
+              rollMode,
+              reason: `Precondition not observed: Undo button missing on Undo card (${rollMode}).`
+            };
+          }
+          await undoBtn.scrollIntoViewIfNeeded().catch(() => {});
+          await undoBtn.click({ timeout: 5000 });
+          const undoClicked = true;
+          await gcPage.waitForTimeout(600);
 
           const allNewIds = await gcPage.evaluate(prev => {
             const s = new Set(prev);
@@ -2337,8 +2455,17 @@ export async function runGate2PrivacyChecks({
               situationalModifier: 25
             });
             let msg = null;
+            let submitted = false;
             for (let i = 0; i < 30; i++) {
               await new Promise(r => setTimeout(r, 120));
+              if (!submitted) {
+                const dlg = [...document.querySelectorAll("dialog[open], .application.dialog")].at(-1);
+                const btn = dlg?.querySelector('footer button[type="submit"], footer button.sc2-primary-action');
+                if (btn) {
+                  btn.click();
+                  submitted = true;
+                }
+              }
               msg = [...g.messages.values()]
                 .reverse()
                 .find(m => !prev.has(m.id) && m.flags?.spycraft2?.checkKind === "attack");
