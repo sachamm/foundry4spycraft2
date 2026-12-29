@@ -14,7 +14,7 @@ import { Refusal } from "../error-notices.mjs";
 import { loc } from "../i18n.mjs";
 import { blastEffects } from "./blast-effects.mjs";
 import { validateStillStandingSaveProof } from "../rules/still-standing.mjs";
-import { deletionEntry } from "../rules/record-patch.mjs";
+import { deletionEntry, replacementEntry } from "../rules/record-patch.mjs";
 import { derivedMovementReasons } from "../rules/derived-movement.mjs";
 import { automaticFluidCombatant } from "./gc/combat.mjs";
 import { addFluidModifier, fluidModifier } from "../rules/gc/fluid-initiative.mjs";
@@ -155,6 +155,21 @@ async function move(token, position) {
   await token.document.update({ ...position }, { animate: false });
   if (!sameValues(location(token), position)) throw new Refusal(loc`The token did not reach the chosen square.`);
 }
+const isPlainObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
+function exactPatch(entries, actor) {
+  const update = {};
+  for (const [path, value] of entries) {
+    if (path.startsWith("flags.spycraft2.") && value === null) {
+      Object.assign(update, Object.fromEntries([deletionEntry(path)]));
+    } else if (isPlainObject(value) || isPlainObject(foundry.utils.getProperty(actor, path))) {
+      Object.assign(update, Object.fromEntries([replacementEntry(path, structuredClone(value))]));
+    } else {
+      update[path] = structuredClone(value);
+    }
+  }
+  return update;
+}
+
 async function restore(token, before, written, undo = false, fluidAfter = null) {
   const { actor } = token;
   const verify = () => {
@@ -189,14 +204,13 @@ async function restore(token, before, written, undo = false, fluidAfter = null) 
   if (remove.length) await actor.deleteEmbeddedDocuments("ActiveEffect", remove);
   if (fluidAfter && !sameValues(before.fluid, fluidAfter)) await writeFluid(token, fluidAfter, before.fluid.value);
   verify();
-  const update = {};
+  const entries = [];
   for (const [path, value] of Object.entries(before.values)) {
-    if (!undo && (!Object.hasOwn(written, path) || !sameValues(foundry.utils.getProperty(actor, path), written[path])))
-      continue;
-    if (path.startsWith("flags.spycraft2.") && value === null)
-      Object.assign(update, Object.fromEntries([deletionEntry(path)]));
-    else update[path] = structuredClone(value);
+    const current = foundry.utils.getProperty(actor, path) ?? null;
+    if (!undo && (!Object.hasOwn(written, path) || !sameValues(current, written[path]))) continue;
+    entries.push([path, value]);
   }
+  const update = exactPatch(entries, actor);
   if (Object.keys(update).length) await actor.update(update);
 }
 
@@ -408,8 +422,8 @@ export async function settleTarget(session, index, destination, confirmTrapped =
                   throw pause();
               }
               if (Object.keys(plan.patch).length) {
-                await actor.update(structuredClone(plan.patch));
-                written = plan.patch;
+                await actor.update(exactPatch(Object.entries(plan.patch), actor));
+                written = snapshot(token, plan).values;
               }
               for (const [status, rounds] of plannedConditions(plan.conditions)) {
                 await setConditionStatus(actor, status, true, {

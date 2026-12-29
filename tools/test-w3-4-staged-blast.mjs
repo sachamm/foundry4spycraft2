@@ -167,14 +167,32 @@ function setup(length = 2) {
       async update(patch) {
         patch._id = this.id;
         updates.push(i);
+        const isPlain = v => v !== null && typeof v === "object" && !Array.isArray(v);
+        const mergeInto = (target, src) => {
+          for (const [k, v] of Object.entries(src)) {
+            if (isPlain(v) && isPlain(target[k])) mergeInto(target[k], v);
+            else target[k] = structuredClone(v);
+          }
+        };
         for (const [p, value] of Object.entries(patch)) {
           if (p === "_id") continue;
           const path = p.split("."),
-            key = path.pop(),
-            owner = path.reduce((o, k) => o[k], this);
-          if (key.startsWith("-=")) delete owner[key.slice(2)];
-          else owner[key] = structuredClone(value);
+            rawKey = path.pop(),
+            owner = path.reduce((o, k) => (o[k] ??= {}), this);
+          if (rawKey.startsWith("-=")) delete owner[rawKey.slice(2)];
+          else if (rawKey.startsWith("==")) owner[rawKey.slice(2)] = structuredClone(value);
+          else if (isPlain(value) && isPlain(owner[rawKey])) mergeInto(owner[rawKey], value);
+          else owner[rawKey] = structuredClone(value);
         }
+        // Enforce real actor data limits from module/data/actor.mjs:
+        // BaseActorData (NPC) clamps vitality.value and wounds.value to min: 0;
+        // AgentData clamps vitality.value to min: 0 and allows negative wounds.value.
+        if (Number.isFinite(this.system?.vitality?.value))
+          this.system.vitality.value = Math.max(0, Math.trunc(this.system.vitality.value));
+        if (this.type === "npc" && Number.isFinite(this.system?.wounds?.value))
+          this.system.wounds.value = Math.max(0, Math.trunc(this.system.wounds.value));
+        if (this.type === "vehicle" && Number.isFinite(this.system?.failedSaves))
+          this.system.failedSaves = Math.max(0, Math.trunc(this.system.failedSaves));
       },
       async createEmbeddedDocuments(_, docs) {
         return docs.map(d => {
@@ -1530,4 +1548,270 @@ test("unconfigured condition surfaces its real failure reason without blaming ta
   assert.doesNotMatch(caught.message, /escape path/);
   assert.doesNotMatch(caught.message, /Secret Mole/);
   assert.equal((await session.journal.get("target-0")).state, "declined");
+});
+
+test("special NPC blast dropping below 0 wounds (massive damage and lethal wound loss) settles, retries, and Undoes cleanly", async () => {
+  // 1. Massive damage (>= 50) on special NPC with 200 vitality and 12 wounds: failed Reflex and massive Fort save.
+  {
+    const { tokens, targets, message } = setup(1);
+    const actor = tokens[0].actor;
+    actor.type = "npc";
+    actor.system.npcType = "special";
+    actor.system.vitality = { value: 200, max: 200 };
+    actor.system.wounds = { value: 12, max: 12 };
+    actor.system.saves = { ref: { total: -20 }, fort: { total: -20 }, will: { total: 0 } };
+    actor.system.stressThreshold = 100;
+    targets[0].damage = 64;
+    targets[0].cannotMove = true;
+    const geometry = { ...g, rolled: 64 };
+    message.flags.spycraft2.effectiveTotal = 64;
+
+    const session = await openBlast(message, { ...geometry, targets });
+    const settled = await settleTarget(session, 0, null);
+    assert.equal(settled.state, "complete");
+    assert.equal(actor.system.vitality.value, 136);
+    assert.equal(actor.system.wounds.value, 0);
+    assert.equal(actor.statuses.has("unconscious"), true);
+    assert.equal(actor.statuses.has("dying"), true);
+
+    await undoBlast(await openBlast(message), 0);
+    assert.equal(actor.system.vitality.value, 200);
+    assert.equal(actor.system.wounds.value, 12);
+    assert.equal(actor.statuses.size, 0);
+    assert.equal(actor.flags.spycraft2.nonLethal, undefined);
+  }
+
+  // 2. Lethal wound loss taking a special NPC below deathThreshold: settles with wounds 0 and dead condition, then Undoes after reload.
+  {
+    const { tokens, targets, message } = setup(1);
+    const actor = tokens[0].actor;
+    actor.type = "npc";
+    actor.system.npcType = "special";
+    actor.system.vitality = { value: 0, max: 20 };
+    actor.system.wounds = { value: 10, max: 10 };
+    actor.system.saves = { ref: { total: -20 }, fort: { total: 20 }, will: { total: 0 } };
+    actor.system.stressThreshold = 100;
+    targets[0].damage = 25;
+    targets[0].cannotMove = true;
+    const geometry = { ...g, rolled: 25 };
+    message.flags.spycraft2.effectiveTotal = 25;
+
+    const session = await openBlast(message, { ...geometry, targets });
+    const settled = await settleTarget(session, 0, null);
+    assert.equal(settled.state, "complete");
+    assert.equal(actor.system.vitality.value, 0);
+    assert.equal(actor.system.wounds.value, 0);
+    assert.equal(actor.statuses.has("dead"), true);
+
+    await undoBlast(await openBlast(message), 0);
+    assert.equal(actor.system.wounds.value, 10);
+    assert.equal(actor.statuses.size, 0);
+  }
+});
+
+test("rollback restores a clamped NPC wound write without overwriting a later concurrent edit", async () => {
+  // 1. Clamped write followed by rollback restores original wounds (12), never leaving 0.
+  {
+    const { tokens, targets, message } = setup(1);
+    const actor = tokens[0].actor;
+    actor.type = "npc";
+    actor.system.npcType = "special";
+    actor.system.vitality = { value: 200, max: 200 };
+    actor.system.wounds = { value: 12, max: 12 };
+    actor.system.saves = { ref: { total: -20 }, fort: { total: -20 }, will: { total: 0 } };
+    actor.system.stressThreshold = 100;
+    targets[0].damage = 64;
+    targets[0].cannotMove = true;
+    const geometry = { ...g, rolled: 64 };
+    message.flags.spycraft2.effectiveTotal = 64;
+
+    // Seed a valid plan, then inject a legacy unclamped negative wounds patch (-9) to prove rollback handles clamped writes.
+    const session = await openBlast(message, { ...geometry, targets });
+    await settleTarget(session, 0, null);
+    const seeded = structuredClone(session.data.plans["target-0"]);
+    await undoBlast(await openBlast(message), 0);
+
+    seeded.plan.patch["system.wounds.value"] = -9;
+    const msg2 = {
+      flags: { spycraft2: { effectiveTotal: 64 } },
+      async setFlag(_, key, v) {
+        this.flags.spycraft2[key] = v;
+      }
+    };
+    const s2 = await openBlast(msg2, { ...geometry, targets });
+    s2.data.plans["target-0"] = seeded;
+    await s2.persist();
+
+    await assert.rejects(settleTarget(await openBlast(msg2), 0, null), /rolled back/);
+    assert.equal(actor.system.vitality.value, 200);
+    assert.equal(actor.system.wounds.value, 12);
+    assert.equal(actor.statuses.size, 0);
+  }
+
+  // 2. If someone else edits wounds after the clamped write, rollback preserves their edit.
+  {
+    const { tokens, targets, message } = setup(1);
+    const actor = tokens[0].actor;
+    actor.type = "npc";
+    actor.system.npcType = "special";
+    actor.system.vitality = { value: 200, max: 200 };
+    actor.system.wounds = { value: 12, max: 12 };
+    actor.system.saves = { ref: { total: -20 }, fort: { total: -20 }, will: { total: 0 } };
+    actor.system.stressThreshold = 100;
+    targets[0].damage = 64;
+    targets[0].cannotMove = true;
+    const geometry = { ...g, rolled: 64 };
+    message.flags.spycraft2.effectiveTotal = 64;
+
+    const origCreate = actor.createEmbeddedDocuments.bind(actor);
+    actor.createEmbeddedDocuments = async (...args) => {
+      await origCreate(...args);
+      actor.system.wounds.value = 5;
+      throw new Error("condition failed after concurrent edit");
+    };
+    const session = await openBlast(message, { ...geometry, targets });
+    await assert.rejects(settleTarget(session, 0, null));
+    assert.equal(actor.system.vitality.value, 200);
+    assert.equal(actor.system.wounds.value, 5);
+  }
+});
+
+test("Undo replaces object records exactly with no leftover keys for standard NPC, special NPC, and agent (including retry and reload)", async () => {
+  // 1. Standard NPC: damageTrack initially lacks `last`; blast escapes and adds `last`; Undo restores token and exact damageTrack.
+  {
+    const { tokens, targets, message } = setup(1);
+    const actor = tokens[0].actor;
+    actor.type = "npc";
+    actor.system.npcType = "standard";
+    actor.system.saves = { ref: { total: 10 }, fort: { total: 10 }, will: { total: 0 } };
+    actor.system.damageTrack = { accumulated: 0, failures: 0, ignored: 0, scene: "initial", state: "active" };
+    const startPos = { x: tokens[0].document.x, y: tokens[0].document.y };
+    const dest = exits(g, targets[0])[0];
+
+    const session = await start(message, targets);
+    // Blocked write once, then retry after reload.
+    const origUpdate = actor.update;
+    let blockOnce = true;
+    actor.update = async function (patch) {
+      if (blockOnce) {
+        blockOnce = false;
+        throw new Error("blocked standard write");
+      }
+      return origUpdate.call(this, patch);
+    };
+    await assert.rejects(settleTarget(session, 0, dest), /rolled back/);
+    assert.deepEqual({ x: tokens[0].document.x, y: tokens[0].document.y }, startPos);
+    assert.equal(Object.hasOwn(actor.system.damageTrack, "last"), false);
+
+    globalThis.Roll = NoRoll;
+    const settled = await settleTarget(await openBlast(message), 0, dest);
+    assert.equal(settled.state, "complete");
+    assert.notDeepEqual({ x: tokens[0].document.x, y: tokens[0].document.y }, startPos);
+    assert.ok(actor.system.damageTrack.last);
+
+    await undoBlast(await openBlast(message), 0);
+    assert.deepEqual({ x: tokens[0].document.x, y: tokens[0].document.y }, startPos);
+    assert.equal(Object.hasOwn(actor.system.damageTrack, "last"), false);
+    assert.deepEqual(actor.system.damageTrack, {
+      accumulated: 0,
+      failures: 0,
+      ignored: 0,
+      scene: "initial",
+      state: "active"
+    });
+  }
+
+  // 2. Special NPC: flags.spycraft2.nonLethal initially lacks `stress`; blocked write + retry, direct Undo, and Undo after reload.
+  for (const reloadBeforeUndo of [false, true]) {
+    const { tokens, targets, message } = setup(1);
+    const actor = tokens[0].actor;
+    actor.type = "npc";
+    actor.system.npcType = "special";
+    actor.system.vitality = { value: 40, max: 40 };
+    actor.system.wounds = { value: 12, max: 12 };
+    actor.system.saves = { ref: { total: 10 }, fort: { total: 10 }, will: { total: 0 } };
+    actor.system.stressThreshold = 50;
+    actor.flags.spycraft2.nonLethal = { subdual: 2 };
+    const startPos = { x: tokens[0].document.x, y: tokens[0].document.y };
+    const dest = exits(g, targets[0])[0];
+
+    const session = await start(message, targets);
+    const origUpdate = actor.update;
+    let blockOnce = true;
+    actor.update = async function (patch) {
+      if (blockOnce) {
+        blockOnce = false;
+        throw new Error("blocked special write");
+      }
+      return origUpdate.call(this, patch);
+    };
+    await assert.rejects(settleTarget(session, 0, dest), /rolled back/);
+    assert.deepEqual({ x: tokens[0].document.x, y: tokens[0].document.y }, startPos);
+    assert.deepEqual(actor.flags.spycraft2.nonLethal, { subdual: 2 });
+
+    globalThis.Roll = NoRoll;
+    const settledSession = await openBlast(message);
+    await settleTarget(settledSession, 0, dest);
+    assert.ok(actor.flags.spycraft2.nonLethal.stress > 0);
+
+    await undoBlast(reloadBeforeUndo ? await openBlast(message) : settledSession, 0);
+    assert.deepEqual({ x: tokens[0].document.x, y: tokens[0].document.y }, startPos);
+    assert.equal(Object.hasOwn(actor.flags.spycraft2.nonLethal, "stress"), false);
+    assert.deepEqual(actor.flags.spycraft2.nonLethal, { subdual: 2 });
+  }
+
+  // 3. Agent: system.accumulatedDamage and flags.spycraft2.damageEvents — blocked write + retry, direct Undo, and Undo after reload.
+  for (const reloadBeforeUndo of [false, true]) {
+    const { tokens, targets, message } = setup(1);
+    const actor = tokens[0].actor;
+    const beforeLedger = structuredClone(actor.system.accumulatedDamage);
+    const startPos = { x: tokens[0].document.x, y: tokens[0].document.y };
+    const dest = exits(g, targets[0])[0];
+
+    const session = await start(message, targets);
+    const origUpdate = actor.update;
+    let blockOnce = true;
+    actor.update = async function (patch) {
+      if (blockOnce) {
+        blockOnce = false;
+        throw new Error("blocked agent write");
+      }
+      return origUpdate.call(this, patch);
+    };
+    await assert.rejects(settleTarget(session, 0, dest), /rolled back/);
+    assert.deepEqual({ x: tokens[0].document.x, y: tokens[0].document.y }, startPos);
+    assert.deepEqual(actor.system.accumulatedDamage, beforeLedger);
+    assert.deepEqual(actor.flags.spycraft2.damageEvents, {});
+
+    globalThis.Roll = NoRoll;
+    const settledSession = await openBlast(message);
+    await settleTarget(settledSession, 0, dest);
+    assert.equal(Object.keys(actor.flags.spycraft2.damageEvents).length, 1);
+    assert.ok(actor.system.accumulatedDamage.stress > 0);
+
+    await undoBlast(reloadBeforeUndo ? await openBlast(message) : settledSession, 0);
+    assert.deepEqual({ x: tokens[0].document.x, y: tokens[0].document.y }, startPos);
+    assert.deepEqual(actor.system.accumulatedDamage, beforeLedger);
+    assert.deepEqual(actor.flags.spycraft2.damageEvents, {});
+  }
+
+  // 4. Standard NPC starting with damageTrack: null restores back to null on direct Undo.
+  {
+    const { tokens, targets, message } = setup(1);
+    const actor = tokens[0].actor;
+    actor.type = "npc";
+    actor.system.npcType = "standard";
+    actor.system.saves = { ref: { total: 10 }, fort: { total: 10 }, will: { total: 0 } };
+    actor.system.damageTrack = null;
+    const startPos = { x: tokens[0].document.x, y: tokens[0].document.y };
+    const dest = exits(g, targets[0])[0];
+
+    const session = await start(message, targets);
+    await settleTarget(session, 0, dest);
+    assert.ok(actor.system.damageTrack?.last);
+
+    await undoBlast(session, 0);
+    assert.deepEqual({ x: tokens[0].document.x, y: tokens[0].document.y }, startPos);
+    assert.equal(actor.system.damageTrack, null);
+  }
 });
