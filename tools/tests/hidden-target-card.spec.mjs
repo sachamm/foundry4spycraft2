@@ -8,9 +8,9 @@ import { serveUiModules } from "../lib/ui-test-module.mjs";
 const SECRET_NAME = "Nightshade";
 
 /**
- * Render an attack, damage, or Undo chat card inside a themed Foundry chat-log DOM for a given viewer
- * (GC, seeing player, or non-seeing player), verifying stored document safety, rendered text, target chip,
- * tooltips/aria-labels, redraw, and reveal.
+ * Render an attack, damage, and Undo chat card inside a themed Foundry chat-log DOM for a given viewer
+ * (GC or player), verifying stored document safety, rendered text, target chip, tooltips/aria-labels,
+ * prose "the target" preservation, redraw, reveal, and post-recording visibility/deletion stability.
  */
 async function renderCards(page, opts) {
   const moduleUrl = await serveUiModules(page);
@@ -111,7 +111,7 @@ async function renderCards(page, opts) {
 
       window.CONST = { TOKEN_DISPLAY_MODES: { NONE: 0, OWNER_HOVER: 20, HOVER: 30, OWNER: 40, ALWAYS: 50 } };
       window.canvas = {
-        ready: o.canvasReady,
+        ready: true,
         visibility: { tokenVision: o.tokenVision },
         grid: { size: 100, distance: 5 },
         walls: { placeables: [] },
@@ -126,10 +126,14 @@ async function renderCards(page, opts) {
         settings: { get: () => false },
         scenes: { viewed: scene, active: scene, get: id => (id === "s1" ? scene : null) },
         messages: new Map(),
-        actors: Object.assign([attacker, target], { get: id => [attacker, target].find(a => a.id === id) ?? null })
+        actors: Object.assign([attacker, target], {
+          get: id => [attacker, target].find(a => a.id === id) ?? null
+        })
       };
+      let targetDeleted = false;
       window.fromUuidSync = uuid => {
         if (uuid === attacker.uuid) return attacker;
+        if (targetDeleted) return null;
         if (uuid === target.uuid) return target;
         if (uuid === targetTokenDoc.uuid) return targetTokenDoc;
         return null;
@@ -141,7 +145,7 @@ async function renderCards(page, opts) {
       const compact = await import(urls.compact);
       const undo = await import(urls.undo);
 
-      const storeName = visibility.targetNameVisibleToAllPlayers(target, { tokenUuid: targetTokenDoc.uuid });
+      const gcHidden = visibility.isTargetGCHidden(target, { tokenUuid: targetTokenDoc.uuid });
       const attackCheck = {
         checkKind: "attack",
         actorUuid: attacker.uuid,
@@ -151,7 +155,8 @@ async function renderCards(page, opts) {
         naturalDie: o.outcome === "miss" ? 3 : 13,
         attackContext: {
           targetActorUuid: target.uuid,
-          target: { tokenUuid: targetTokenDoc.uuid }
+          target: { tokenUuid: targetTokenDoc.uuid },
+          ...(gcHidden ? { targetNameHidden: true } : {})
         },
         ...(o.resolved
           ? {
@@ -159,7 +164,7 @@ async function renderCards(page, opts) {
               attackResolution: {
                 targetUuid: target.uuid,
                 targetTokenUuid: targetTokenDoc.uuid,
-                ...(storeName ? { targetName: o.secretName } : {}),
+                ...(gcHidden ? { targetNameHidden: true } : { targetName: o.secretName }),
                 defense: 14,
                 defenseHidden: true,
                 hit: o.outcome !== "miss",
@@ -183,10 +188,12 @@ async function renderCards(page, opts) {
         flags: { spycraft2: attackCheck }
       };
 
-      const hideForStorage = !storeName;
-      const storedDamageSummary = hideForStorage
-        ? "7 lethal damage applied to the target"
-        : `7 lethal damage applied to ${o.secretName}`;
+      const rawSummary = `7 lethal damage applied to ${o.secretName}`;
+      const rawReportLine = `Sneak attack deals 1 stress to the target; ${o.secretName} takes 7 lethal damage.`;
+      const maskedSummary = gcHidden ? visibility.maskTargetNameWithSlot(rawSummary, target) : null;
+      const maskedReport = gcHidden ? visibility.maskTargetNameWithSlot(rawReportLine, target) : null;
+      const storedDamageSummary = maskedSummary ? maskedSummary.text : rawSummary;
+
       const damageMsg = {
         id: "m-damage",
         uuid: "ChatMessage.m-damage",
@@ -206,14 +213,18 @@ async function renderCards(page, opts) {
             damageApplied: [
               {
                 targetUuid: target.uuid,
-                name: hideForStorage ? "the target" : o.secretName,
+                name: gcHidden ? "the target" : o.secretName,
                 damage: 7,
                 kind: "lethal",
                 summary: storedDamageSummary,
-                report: [
-                  hideForStorage ? "the target takes 7 lethal damage." : `${o.secretName} takes 7 lethal damage.`
-                ],
-                ...(hideForStorage ? { targetNameHidden: true } : {})
+                report: [maskedReport ? maskedReport.text : rawReportLine],
+                ...(gcHidden
+                  ? {
+                      targetNameHidden: true,
+                      summaryTemplate: maskedSummary.template,
+                      reportTemplates: [maskedReport.template]
+                    }
+                  : {})
               }
             ]
           }
@@ -232,9 +243,9 @@ async function renderCards(page, opts) {
           spycraft2: {
             undo: {
               label: storedDamageSummary,
-              ...(hideForStorage ? { targetNameHidden: true } : {}),
+              ...(gcHidden ? { targetNameHidden: true, labelTemplate: maskedSummary.template } : {}),
               damageCard: { messageId: damageMsg.id, targetUuid: target.uuid },
-              entries: [{ uuid: target.uuid, name: hideForStorage ? "the target" : o.secretName }],
+              entries: [{ uuid: target.uuid, name: gcHidden ? "the target" : o.secretName }],
               done: false
             }
           }
@@ -295,10 +306,17 @@ async function renderCards(page, opts) {
 
       const initial = snapshot();
 
-      // Simulate redraw (and optional reveal)
-      if (o.revealAfter) {
+      if (o.afterAction === "reveal") {
         targetTokenDoc.hidden = false;
         targetObj.visible = true;
+      } else if (o.afterAction === "leaveSightAndHideAndDelete") {
+        targetObj.visible = false;
+        targetTokenDoc.hidden = true;
+        targetDeleted = true;
+        scene.tokens.clear();
+      } else if (o.afterAction === "delete") {
+        targetDeleted = true;
+        scene.tokens.clear();
       }
       renderAll();
       const afterRedraw = snapshot();
@@ -318,7 +336,7 @@ async function renderCards(page, opts) {
   );
 }
 
-test("hidden target: non-seeing player gets neutral wording before and after Resolve (hit & miss), after redraw, and sees name after reveal", async ({
+test("GC-hidden target: player gets neutral wording before and after Resolve (hit & miss), and sees live name after reveal while prose 'the target' stays intact", async ({
   page
 }) => {
   for (const [resolved, outcome] of [
@@ -329,20 +347,16 @@ test("hidden target: non-seeing player gets neutral wording before and after Res
     const { initial, afterRedraw } = await renderCards(page, {
       isGM: false,
       hidden: true,
-      tokenVision: false,
+      tokenVision: true,
       tokenVisible: false,
-      canvasReady: true,
       resolved,
-      outcome,
-      revealAfter: false
+      outcome
     });
 
-    // Stored document never leaks hidden target name
     expect(initial.storedFlavor).not.toContain(SECRET_NAME);
     expect(initial.storedFlavor).toContain("Attack: Beretta 92 · at the target");
     expect(initial.storedResolutionHasName).toBe(false);
 
-    // Non-seeing player DOM, details, target chip, tooltips, aria-labels, damage & Undo cards stay neutral
     for (const snap of [initial, afterRedraw]) {
       expect(snap.attackFlavor).toContain("Attack: Beretta 92 · at the target");
       expect(snap.attackFlavor).not.toContain(SECRET_NAME);
@@ -350,6 +364,9 @@ test("hidden target: non-seeing player gets neutral wording before and after Res
       expect(snap.attackChip).toBe("");
       expect(snap.attackAttrs.join(" ")).not.toContain(SECRET_NAME);
       expect(snap.damageResults).toContain("7 lethal damage applied to the target");
+      expect(snap.damageResults).toContain(
+        "Sneak attack deals 1 stress to the target; the target takes 7 lethal damage."
+      );
       expect(snap.damageResults).not.toContain(SECRET_NAME);
       expect(snap.damageChip).toBe("");
       expect(snap.damageAttrs.join(" ")).not.toContain(SECRET_NAME);
@@ -358,39 +375,40 @@ test("hidden target: non-seeing player gets neutral wording before and after Res
     }
   }
 
-  // After reveal + redraw, player sees the revealed name on attack, damage, and Undo cards
+  // Reveal: player now sees live name in the target slot while prose "the target" stays untouched
   const { initial, afterRedraw } = await renderCards(page, {
     isGM: false,
     hidden: true,
     tokenVision: false,
     tokenVisible: false,
-    canvasReady: true,
     resolved: true,
     outcome: "hit",
-    revealAfter: true
+    afterAction: "reveal"
   });
   expect(initial.attackFlavor).not.toContain(SECRET_NAME);
   expect(afterRedraw.attackFlavor).toContain(`Attack: Beretta 92 · at ${SECRET_NAME}`);
   expect(afterRedraw.attackDetails).toContain(`Against ${SECRET_NAME}: a hit.`);
   expect(afterRedraw.attackChip).toBe(`→ ${SECRET_NAME}`);
   expect(afterRedraw.damageResults).toContain(`7 lethal damage applied to ${SECRET_NAME}`);
+  expect(afterRedraw.damageResults).toContain(
+    `Sneak attack deals 1 stress to the target; ${SECRET_NAME} takes 7 lethal damage.`
+  );
   expect(afterRedraw.damageChip).toBe(`→ ${SECRET_NAME}`);
   expect(afterRedraw.undoText).toBe(`7 lethal damage applied to ${SECRET_NAME}`);
   expect(afterRedraw.undoAria).toBe(`Undo: 7 lethal damage applied to ${SECRET_NAME}`);
 });
 
-test("hidden target: GC still sees the target name on attack, damage, and Undo cards while stored document stays neutral", async ({
+test("GC-hidden target: GC sees the live name (preserving prose 'the target') and falls back to neutral wording if the token is deleted", async ({
   page
 }) => {
-  const { initial } = await renderCards(page, {
+  const { initial, afterRedraw } = await renderCards(page, {
     isGM: true,
     hidden: true,
-    tokenVision: false,
+    tokenVision: true,
     tokenVisible: false,
-    canvasReady: true,
     resolved: true,
     outcome: "hit",
-    revealAfter: false
+    afterAction: "delete"
   });
   expect(initial.storedFlavor).not.toContain(SECRET_NAME);
   expect(initial.storedResolutionHasName).toBe(false);
@@ -398,42 +416,38 @@ test("hidden target: GC still sees the target name on attack, damage, and Undo c
   expect(initial.attackDetails).toContain(`Against ${SECRET_NAME}: a hit.`);
   expect(initial.attackChip).toBe(`→ ${SECRET_NAME}`);
   expect(initial.damageResults).toContain(`7 lethal damage applied to ${SECRET_NAME}`);
+  expect(initial.damageResults).toContain(
+    `Sneak attack deals 1 stress to the target; ${SECRET_NAME} takes 7 lethal damage.`
+  );
   expect(initial.undoText).toBe(`7 lethal damage applied to ${SECRET_NAME}`);
   expect(initial.undoAria).toBe(`Undo: 7 lethal damage applied to ${SECRET_NAME}`);
+
+  // After flagged target is deleted, GC also gets natural neutral wording
+  expect(afterRedraw.attackFlavor).toContain("Attack: Beretta 92 · at the target");
+  expect(afterRedraw.damageResults).toContain("7 lethal damage applied to the target");
+  expect(afterRedraw.undoText).toBe("7 lethal damage applied to the target");
 });
 
-test("token-vision scene: seeing player sees the target name while stored document stays neutral", async ({ page }) => {
-  const { initial } = await renderCards(page, {
+test("visible target (even with token vision on) keeps its stored name permanently after leaving sight, being hidden, or being deleted", async ({
+  page
+}) => {
+  const { initial, afterRedraw } = await renderCards(page, {
     isGM: false,
     hidden: false,
     tokenVision: true,
     tokenVisible: true,
-    canvasReady: true,
     resolved: true,
     outcome: "hit",
-    revealAfter: false
-  });
-  expect(initial.storedFlavor).not.toContain(SECRET_NAME);
-  expect(initial.storedResolutionHasName).toBe(false);
-  expect(initial.attackFlavor).toContain(`Attack: Beretta 92 · at ${SECRET_NAME}`);
-  expect(initial.attackDetails).toContain(`Against ${SECRET_NAME}: a hit.`);
-  expect(initial.attackChip).toBe(`→ ${SECRET_NAME}`);
-  expect(initial.damageResults).toContain(`7 lethal damage applied to ${SECRET_NAME}`);
-});
-
-test("visible target on non-token-vision scene keeps stored name and rendered card unchanged", async ({ page }) => {
-  const { initial } = await renderCards(page, {
-    isGM: false,
-    hidden: false,
-    tokenVision: false,
-    tokenVisible: true,
-    canvasReady: true,
-    resolved: true,
-    outcome: "hit",
-    revealAfter: false
+    afterAction: "leaveSightAndHideAndDelete"
   });
   expect(initial.storedFlavor).toContain(`Attack: Beretta 92 · at ${SECRET_NAME}`);
   expect(initial.storedResolutionHasName).toBe(true);
   expect(initial.attackFlavor).toContain(`Attack: Beretta 92 · at ${SECRET_NAME}`);
-  expect(initial.attackChip).toBe(`→ ${SECRET_NAME}`);
+  expect(initial.damageResults).toContain(`7 lethal damage applied to ${SECRET_NAME}`);
+
+  // After target leaves sight, is hidden, and is deleted, the old unflagged cards keep their stored name
+  expect(afterRedraw.attackFlavor).toContain(`Attack: Beretta 92 · at ${SECRET_NAME}`);
+  expect(afterRedraw.attackDetails).toContain(`Against ${SECRET_NAME}: a hit.`);
+  expect(afterRedraw.damageResults).toContain(`7 lethal damage applied to ${SECRET_NAME}`);
+  expect(afterRedraw.undoText).toBe(`7 lethal damage applied to ${SECRET_NAME}`);
 });

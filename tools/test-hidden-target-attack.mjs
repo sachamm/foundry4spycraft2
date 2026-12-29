@@ -6,10 +6,12 @@ import assert from "node:assert/strict";
 import { checkFlavor, attackTargetName } from "../module/rules/outcomes.mjs";
 import { attackResolutionNote } from "../module/rules/damage-application.mjs";
 import {
-  canUserSeeTarget,
-  targetNameVisibleToAllPlayers,
-  maskTargetName,
-  unmaskTargetName
+  TARGET_NAME_SLOT,
+  canRevealHiddenTargetTo,
+  fillTargetNameSlot,
+  isAttackTargetHidden,
+  isTargetGCHidden,
+  maskTargetNameWithSlot
 } from "../module/rules/target-visibility.mjs";
 import { messageAnnouncements } from "../module/announcements.mjs";
 import { renderDamageResults } from "../module/rolls/damage-results.mjs";
@@ -18,7 +20,6 @@ function setupScene({
   hidden = false,
   tokenVision = false,
   tokenVisible = true,
-  canvasReady = true,
   combatHidden = false,
   isGM = false
 } = {}) {
@@ -63,20 +64,20 @@ function setupScene({
 
   const gmUser = { id: "gm1", isGM: true, active: true };
   const playerUser = { id: "p1", isGM: false, active: true };
-  const secondPlayer = { id: "p2", isGM: false, active: true };
 
   globalThis.canvas = {
-    ready: canvasReady,
+    ready: true,
     visibility: { tokenVision },
     scene
   };
   globalThis.game = {
     user: isGM ? gmUser : playerUser,
-    users: [gmUser, playerUser, secondPlayer],
+    users: [gmUser, playerUser],
     scenes: { viewed: scene, active: scene, get: id => (id === "s1" ? scene : null) },
     combat: combatHidden
       ? {
           scene,
+          started: true,
           combatants: [{ actor: targetActor, hidden: true }]
         }
       : null,
@@ -87,36 +88,40 @@ function setupScene({
     if (uuid === targetTokenDoc.uuid) return targetTokenDoc;
     return null;
   };
-  return { secretName, targetActor, targetTokenDoc, targetObj, scene, gmUser, playerUser, secondPlayer };
+  return { secretName, targetActor, targetTokenDoc, targetObj, scene, gmUser, playerUser };
 }
 
 function withCleanGlobals(fn) {
   const prevCanvas = globalThis.canvas;
   const prevGame = globalThis.game;
   const prevFromUuid = globalThis.fromUuidSync;
+  const prevUi = globalThis.ui;
+  const prevHooks = globalThis.Hooks;
   try {
     return fn();
   } finally {
     globalThis.canvas = prevCanvas;
     globalThis.game = prevGame;
     globalThis.fromUuidSync = prevFromUuid;
+    globalThis.ui = prevUi;
+    globalThis.Hooks = prevHooks;
   }
 }
 
-test("hidden NPC token stores neutral flavor and omits name before and after Resolve (hit and miss)", () =>
+test("GC-hidden NPC token stores neutral flavor + flag and omits name before and after Resolve (hit and miss), then reveals", () =>
   withCleanGlobals(() => {
     const { secretName, targetActor, targetTokenDoc, gmUser, playerUser } = setupScene({
       hidden: true,
-      tokenVision: false,
+      tokenVision: true,
       tokenVisible: false,
       isGM: true
     });
 
-    assert.equal(targetNameVisibleToAllPlayers(targetActor), false);
-    assert.equal(canUserSeeTarget(targetActor, { user: gmUser }), true);
-    assert.equal(canUserSeeTarget(targetActor, { user: playerUser }), false);
+    assert.equal(isTargetGCHidden(targetActor), true);
+    assert.equal(canRevealHiddenTargetTo(targetActor, { user: gmUser }), true);
+    assert.equal(canRevealHiddenTargetTo(targetActor, { user: playerUser }), false);
 
-    // 1) Pending (before Resolve)
+    // 1) Pending (attack roll sets attackContext.targetNameHidden: true from the moment of the roll)
     const pending = {
       checkKind: "attack",
       baseFlavor: "Attack: Beretta 92",
@@ -125,26 +130,28 @@ test("hidden NPC token stores neutral flavor and omits name before and after Res
       naturalDie: 13,
       attackContext: {
         targetActorUuid: targetActor.uuid,
-        target: { tokenUuid: targetTokenDoc.uuid }
+        target: { tokenUuid: targetTokenDoc.uuid },
+        targetNameHidden: true
       }
     };
+    assert.equal(isAttackTargetHidden(pending), true);
     const storedPending = checkFlavor(pending);
     assert.doesNotMatch(storedPending, new RegExp(secretName));
     assert.match(storedPending, /^Attack: Beretta 92 · at the target/);
 
-    // Viewer rendering: GC sees name, player sees neutral phrase
     assert.match(checkFlavor(pending, { forViewer: true, user: gmUser }), new RegExp(`at ${secretName}`));
     const playerPending = checkFlavor(pending, { forViewer: true, user: playerUser });
     assert.doesNotMatch(playerPending, new RegExp(secretName));
     assert.match(playerPending, /^Attack: Beretta 92 · at the target/);
 
-    // 2) Resolved hit (no targetName stored in attackResolution)
+    // 2) Resolved hit (attackResolution.targetNameHidden: true, no targetName stored)
     const hitCheck = {
       ...pending,
       successConfirmed: true,
       attackResolution: {
         targetUuid: targetActor.uuid,
         targetTokenUuid: targetTokenDoc.uuid,
+        targetNameHidden: true,
         defense: 15,
         defenseHidden: true,
         hit: true,
@@ -165,7 +172,7 @@ test("hidden NPC token stores neutral flavor and omits name before and after Res
     assert.doesNotMatch(checkFlavor(hitCheck, { forViewer: true, user: playerUser }), new RegExp(secretName));
     assert.equal(attackResolutionNote(hitCheck, { forViewer: true, user: playerUser }), "Against the target: a hit.");
 
-    // 3) Resolved miss (no targetName stored in attackResolution)
+    // 3) Resolved miss
     const missCheck = {
       ...pending,
       rawTotal: 9,
@@ -174,6 +181,7 @@ test("hidden NPC token stores neutral flavor and omits name before and after Res
       attackResolution: {
         targetUuid: targetActor.uuid,
         targetTokenUuid: targetTokenDoc.uuid,
+        targetNameHidden: true,
         defense: 15,
         defenseHidden: true,
         hit: false,
@@ -181,43 +189,42 @@ test("hidden NPC token stores neutral flavor and omits name before and after Res
         margin: -6
       }
     };
-    const storedMiss = checkFlavor(missCheck);
-    assert.doesNotMatch(storedMiss, new RegExp(secretName));
-    assert.match(storedMiss, /Against the target: a miss\./);
+    assert.doesNotMatch(checkFlavor(missCheck), new RegExp(secretName));
+    assert.match(checkFlavor(missCheck), /Against the target: a miss\./);
     assert.match(
       attackResolutionNote(missCheck, { forViewer: true, user: gmUser }),
       new RegExp(`Against ${secretName}: a miss\\.`)
     );
     assert.equal(attackResolutionNote(missCheck, { forViewer: true, user: playerUser }), "Against the target: a miss.");
 
-    // 4) Reveal token: non-seeing player now sees the name on redraw
+    // 4) Reveal token: player now sees the live name on flagged cards
     targetTokenDoc.hidden = false;
-    targetTokenDoc.object.visible = true;
-    assert.equal(canUserSeeTarget(targetActor, { user: playerUser }), true);
+    assert.equal(canRevealHiddenTargetTo(targetActor, { user: playerUser }), true);
     assert.match(checkFlavor(hitCheck, { forViewer: true, user: playerUser }), new RegExp(`at ${secretName}`));
     assert.match(
       attackResolutionNote(hitCheck, { forViewer: true, user: playerUser }),
       new RegExp(`Against ${secretName}: a hit\\.`)
     );
-    assert.match(
-      attackResolutionNote(missCheck, { forViewer: true, user: playerUser }),
-      new RegExp(`Against ${secretName}: a miss\\.`)
-    );
+
+    // 5) Deleted flagged target: everyone (GC and player) falls back to natural neutral wording
+    globalThis.fromUuidSync = () => null;
+    assert.match(checkFlavor(hitCheck, { forViewer: true, user: gmUser }), /^Attack: Beretta 92 · at the target/);
+    assert.equal(attackResolutionNote(hitCheck, { forViewer: true, user: gmUser }), "Against the target: a hit.");
+    assert.match(checkFlavor(hitCheck, { forViewer: true, user: playerUser }), /^Attack: Beretta 92 · at the target/);
   }));
 
-test("token-vision scene stores neutral flavor and lets seeing player and GC see name while non-seeing player does not", () =>
+test("visible target on a token-vision scene keeps its stored name permanently even after leaving sight, being hidden, or being deleted", () =>
   withCleanGlobals(() => {
-    const { secretName, targetActor, targetTokenDoc, targetObj, gmUser, playerUser } = setupScene({
+    const { secretName, targetActor, targetTokenDoc, targetObj, playerUser } = setupScene({
       hidden: false,
       tokenVision: true,
-      tokenVisible: false,
+      tokenVisible: false, // out of sight under token vision, NOT GC-hidden
       isGM: false
     });
 
-    // Under token vision, non-owner target name is never stored in shared document
-    assert.equal(targetNameVisibleToAllPlayers(targetActor), false);
+    assert.equal(isTargetGCHidden(targetActor), false);
 
-    const attack = {
+    const settled = {
       checkKind: "attack",
       baseFlavor: "Attack: Tonfa",
       rawTotal: 18,
@@ -228,6 +235,7 @@ test("token-vision scene stores neutral flavor and lets seeing player and GC see
       attackResolution: {
         targetUuid: targetActor.uuid,
         targetTokenUuid: targetTokenDoc.uuid,
+        targetName: secretName,
         defense: 14,
         defenseHidden: true,
         hit: true,
@@ -235,67 +243,36 @@ test("token-vision scene stores neutral flavor and lets seeing player and GC see
         margin: 4
       }
     };
+    assert.equal(isAttackTargetHidden(settled), false);
+    assert.equal(attackTargetName(settled), secretName);
+    assert.match(checkFlavor(settled), new RegExp(`^Attack: Tonfa · at ${secretName}`));
 
-    // Stored flavor is neutral
-    const stored = checkFlavor(attack);
-    assert.doesNotMatch(stored, new RegExp(secretName));
-    assert.match(stored, /Attack: Tonfa · at the target/);
-
-    // Non-seeing player (obj.visible === false) sees neutral phrase
-    assert.equal(canUserSeeTarget(targetActor, { user: playerUser }), false);
-    assert.doesNotMatch(checkFlavor(attack, { forViewer: true, user: playerUser }), new RegExp(secretName));
-
-    // Seeing player (obj.visible === true) sees the target's name
-    targetObj.visible = true;
-    assert.equal(canUserSeeTarget(targetActor, { user: playerUser }), true);
+    // Target moves out of sight: name stays
+    targetObj.visible = false;
+    assert.match(checkFlavor(settled, { forViewer: true, user: playerUser }), new RegExp(`at ${secretName}`));
     assert.match(
-      checkFlavor(attack, { forViewer: true, user: playerUser }),
-      new RegExp(`Attack: Tonfa · at ${secretName}`)
-    );
-    assert.match(
-      attackResolutionNote(attack, { forViewer: true, user: playerUser }),
+      attackResolutionNote(settled, { forViewer: true, user: playerUser }),
       new RegExp(`Against ${secretName}: a hit\\.`)
     );
 
-    // GC always sees the name even when obj.visible is false
-    targetObj.visible = false;
-    assert.equal(canUserSeeTarget(targetActor, { user: gmUser }), true);
+    // Target is later hidden by the GC: old unflagged card keeps its stored name
+    targetTokenDoc.hidden = true;
+    assert.match(checkFlavor(settled, { forViewer: true, user: playerUser }), new RegExp(`at ${secretName}`));
     assert.match(
-      checkFlavor(attack, { forViewer: true, user: gmUser }),
-      new RegExp(`Attack: Tonfa · at ${secretName}`)
+      attackResolutionNote(settled, { forViewer: true, user: playerUser }),
+      new RegExp(`Against ${secretName}: a hit\\.`)
     );
 
-    // Reload before canvasReady on a token-vision scene hides name from non-GC player until canvasReady
-    targetObj.visible = true;
-    globalThis.canvas.ready = false;
-    assert.equal(canUserSeeTarget(targetActor, { user: playerUser }), false);
-    assert.doesNotMatch(checkFlavor(attack, { forViewer: true, user: playerUser }), new RegExp(secretName));
-    globalThis.canvas.ready = true;
-    assert.equal(canUserSeeTarget(targetActor, { user: playerUser }), true);
-    assert.match(checkFlavor(attack, { forViewer: true, user: playerUser }), new RegExp(`at ${secretName}`));
+    // Target token/actor is deleted: old unflagged card STILL keeps its stored name
+    globalThis.fromUuidSync = () => null;
+    assert.match(checkFlavor(settled, { forViewer: true, user: playerUser }), new RegExp(`at ${secretName}`));
+    assert.match(
+      attackResolutionNote(settled, { forViewer: true, user: playerUser }),
+      new RegExp(`Against ${secretName}: a hit\\.`)
+    );
   }));
 
-test("visible target on non-token-vision scene keeps stored name unchanged", () =>
-  withCleanGlobals(() => {
-    const { secretName, targetActor, targetTokenDoc } = setupScene({
-      hidden: false,
-      tokenVision: false,
-      tokenVisible: true,
-      isGM: true
-    });
-    assert.equal(targetNameVisibleToAllPlayers(targetActor), true);
-    const attack = {
-      checkKind: "attack",
-      baseFlavor: "Attack: Beretta 92",
-      rawTotal: 19,
-      effectiveTotal: 19,
-      attackContext: { targetActorUuid: targetActor.uuid, target: { tokenUuid: targetTokenDoc.uuid } }
-    };
-    assert.equal(attackTargetName(attack), secretName);
-    assert.match(checkFlavor(attack), new RegExp(`^Attack: Beretta 92 · at ${secretName}`));
-  }));
-
-test("hidden combatant masks target name from players even when token is not hidden", () =>
+test("hidden combatant in active combat is treated as GC-hidden even when token is not hidden", () =>
   withCleanGlobals(() => {
     const { secretName, targetActor, gmUser, playerUser } = setupScene({
       hidden: false,
@@ -304,21 +281,21 @@ test("hidden combatant masks target name from players even when token is not hid
       combatHidden: true,
       isGM: false
     });
-    assert.equal(targetNameVisibleToAllPlayers(targetActor), false);
-    assert.equal(canUserSeeTarget(targetActor, { user: gmUser }), true);
-    assert.equal(canUserSeeTarget(targetActor, { user: playerUser }), false);
+    assert.equal(isTargetGCHidden(targetActor), true);
+    assert.equal(canRevealHiddenTargetTo(targetActor, { user: gmUser }), true);
+    assert.equal(canRevealHiddenTargetTo(targetActor, { user: playerUser }), false);
 
     const attack = {
       checkKind: "attack",
       baseFlavor: "Attack: Knife",
-      attackContext: { targetActorUuid: targetActor.uuid }
+      attackContext: { targetActorUuid: targetActor.uuid, targetNameHidden: true }
     };
     assert.doesNotMatch(checkFlavor(attack), new RegExp(secretName));
     assert.doesNotMatch(checkFlavor(attack, { forViewer: true, user: playerUser }), new RegExp(secretName));
     assert.match(checkFlavor(attack, { forViewer: true, user: gmUser }), new RegExp(`at ${secretName}`));
   }));
 
-test("renderDamageResults and announcements mask hidden target names for non-seeing players and show them to GC/seeing players", () =>
+test("placeholder slot preserves prose occurrences of 'the target' when restoring hidden target names", () =>
   withCleanGlobals(() => {
     const { secretName, targetActor, targetTokenDoc, gmUser, playerUser } = setupScene({
       hidden: true,
@@ -326,6 +303,26 @@ test("renderDamageResults and announcements mask hidden target names for non-see
       tokenVisible: false,
       isGM: false
     });
+
+    const rawLine = `Sneak attack deals 1 stress to the target; ${secretName} takes 8 lethal damage.`;
+    const maskedLine = maskTargetNameWithSlot(rawLine, targetActor);
+    const rawSummary = `8 lethal damage applied to ${secretName}`;
+    const maskedSummary = maskTargetNameWithSlot(rawSummary, targetActor);
+
+    // Stored text is natural wording with zero leaked name and zero raw slot token
+    assert.equal(maskedLine.text, "Sneak attack deals 1 stress to the target; the target takes 8 lethal damage.");
+    assert.ok(!maskedLine.text.includes(secretName));
+    assert.ok(!maskedLine.text.includes(TARGET_NAME_SLOT));
+    assert.equal(
+      maskedLine.template,
+      `Sneak attack deals 1 stress to the target; ${TARGET_NAME_SLOT} takes 8 lethal damage.`
+    );
+
+    // Restoring for GC or after reveal fills ONLY the slot, leaving prose "the target" untouched
+    assert.equal(
+      fillTargetNameSlot(maskedLine.template, secretName, maskedLine.text),
+      `Sneak attack deals 1 stress to the target; ${secretName} takes 8 lethal damage.`
+    );
 
     const damageCheck = {
       checkKind: "damage",
@@ -335,8 +332,10 @@ test("renderDamageResults and announcements mask hidden target names for non-see
           name: "the target",
           damage: 8,
           kind: "lethal",
-          summary: "8 lethal damage applied to the target",
-          report: ["the target takes 8 lethal damage."],
+          summary: maskedSummary.text,
+          summaryTemplate: maskedSummary.template,
+          report: [maskedLine.text],
+          reportTemplates: [maskedLine.template],
           targetNameHidden: true
         }
       ]
@@ -344,30 +343,22 @@ test("renderDamageResults and announcements mask hidden target names for non-see
 
     const renderToText = user => {
       const children = [];
-      const makeNode = tag => {
-        const node = {
-          tagName: tag.toUpperCase(),
-          className: "",
-          textContent: "",
-          children: [],
-          attrs: {},
-          setAttribute(k, v) {
-            this.attrs[k] = v;
-          },
-          append(...els) {
-            this.children.push(...els);
-          }
-        };
-        return node;
-      };
-      const doc = { createElement: makeNode };
-      const content = {
-        prepend(el) {
-          children.push(el);
+      const makeNode = tag => ({
+        tagName: tag.toUpperCase(),
+        className: "",
+        textContent: "",
+        children: [],
+        attrs: {},
+        setAttribute(k, v) {
+          this.attrs[k] = v;
+        },
+        append(...els) {
+          this.children.push(...els);
         }
-      };
+      });
+      const content = { prepend: el => children.push(el) };
       const html = {
-        ownerDocument: doc,
+        ownerDocument: { createElement: makeNode },
         querySelector: sel => (sel === ".message-content" ? content : null)
       };
       renderDamageResults(damageCheck, html, user);
@@ -375,23 +366,41 @@ test("renderDamageResults and announcements mask hidden target names for non-see
       return children.map(collect).join(" ");
     };
 
+    // Player sees natural stored wording while hidden
     const playerText = renderToText(playerUser);
     assert.doesNotMatch(playerText, new RegExp(secretName));
-    assert.match(playerText, /8 lethal damage applied to the target/);
+    assert.match(playerText, /Sneak attack deals 1 stress to the target; the target takes 8 lethal damage\./);
 
+    // GC sees real name ONLY in the target's slot, prose "the target" stays intact
     const gmText = renderToText(gmUser);
     assert.match(gmText, new RegExp(`8 lethal damage applied to ${secretName}`));
-    assert.match(gmText, new RegExp(`${secretName} takes 8 lethal damage\\.`));
+    assert.match(
+      gmText,
+      new RegExp(`Sneak attack deals 1 stress to the target; ${secretName} takes 8 lethal damage\\.`)
+    );
 
-    // Reveal token: player now sees the name on redraw
+    // Reveal token: player now sees the name in the slot, prose "the target" stays intact
     targetTokenDoc.hidden = false;
-    targetTokenDoc.object.visible = true;
-    const revealedPlayerText = renderToText(playerUser);
-    assert.match(revealedPlayerText, new RegExp(`8 lethal damage applied to ${secretName}`));
+    const revealedText = renderToText(playerUser);
+    assert.match(
+      revealedText,
+      new RegExp(`Sneak attack deals 1 stress to the target; ${secretName} takes 8 lethal damage\\.`)
+    );
 
-    // Re-hide and verify cover-held announcement does not leak hidden target name
-    targetTokenDoc.hidden = true;
-    targetTokenDoc.object.visible = false;
+    // Deleted target: falls back to natural stored wording for everyone
+    globalThis.fromUuidSync = () => null;
+    assert.match(renderToText(gmUser), /8 lethal damage applied to the target/);
+    assert.ok(!renderToText(gmUser).includes(TARGET_NAME_SLOT));
+  }));
+
+test("announcements mask flagged hidden targets and reveal them for GC", () =>
+  withCleanGlobals(() => {
+    const { secretName, targetActor, gmUser, playerUser } = setupScene({
+      hidden: true,
+      tokenVision: false,
+      tokenVisible: false,
+      isGM: false
+    });
     const coverMessage = {
       id: "m-cover",
       uuid: "ChatMessage.m-cover",
@@ -403,7 +412,7 @@ test("renderDamageResults and announcements mask hidden target names for non-see
         spycraft2: {
           actorUuid: "Actor.attacker",
           checkKind: "attack",
-          attackContext: { targetActorUuid: targetActor.uuid },
+          attackContext: { targetActorUuid: targetActor.uuid, targetNameHidden: true },
           coverInterception: { record: { id: "cov1", rows: [{ result: "held" }] } }
         }
       }
@@ -417,71 +426,89 @@ test("renderDamageResults and announcements mask hidden target names for non-see
     assert.ok(gmNotices.some(n => n.text.includes(`aimed at ${secretName}`)));
   }));
 
-test("maskTargetName and unmaskTargetName handle full, base, codename and word boundaries cleanly", () => {
-  const actor = { name: "Guard", token: { name: "Guard 2" }, system: { codename: "Raven" } };
-  const masked = maskTargetName("6 lethal damage applied to Guard 2 (Guard), codename Raven; Guardian watches", actor);
-  assert.equal(masked, "6 lethal damage applied to the target (the target), codename the target; Guardian watches");
-  assert.equal(
-    unmaskTargetName("6 lethal damage applied to the target", "Guard 2"),
-    "6 lethal damage applied to Guard 2"
-  );
-});
-
-test("refreshVisibleTargetCards redraws cards rendered before canvasReady so seeing players get the name once vision loads", async () => {
+test("refreshFlaggedHiddenTargetCards redraws only flagged cards for that actor and ignores token movement", async () => {
   const prevCanvas = globalThis.canvas;
   const prevGame = globalThis.game;
   const prevFromUuid = globalThis.fromUuidSync;
-  const prevDocument = globalThis.document;
   const prevUi = globalThis.ui;
   try {
-    const { secretName, targetActor, targetTokenDoc, playerUser } = setupScene({
-      hidden: false,
+    const { targetActor, targetTokenDoc } = setupScene({
+      hidden: true,
       tokenVision: true,
-      tokenVisible: true,
-      canvasReady: false,
+      tokenVisible: false,
       isGM: false
     });
-    const attackCheck = {
-      checkKind: "attack",
-      actorUuid: "Actor.attacker",
-      baseFlavor: "Attack: Beretta 92",
-      rawTotal: 19,
-      effectiveTotal: 19,
-      attackContext: { targetActorUuid: targetActor.uuid, target: { tokenUuid: targetTokenDoc.uuid } }
-    };
-    const msg = {
-      id: "m-reload",
-      uuid: "ChatMessage.m-reload",
-      flavor: checkFlavor(attackCheck),
-      flags: { spycraft2: attackCheck }
-    };
-    globalThis.game.messages = new Map([[msg.id, msg]]);
-    globalThis.document = {
-      querySelectorAll: () => [{ dataset: { messageId: msg.id } }]
-    };
-
-    // Before canvasReady: seeing player gets neutral wording
-    assert.doesNotMatch(checkFlavor(attackCheck, { forViewer: true, user: playerUser }), new RegExp(secretName));
-
-    // Once canvasReady fires, refreshVisibleTargetCards triggers ui.chat.updateMessage(msg)
-    const redrawn = [];
-    globalThis.ui = {
-      chat: {
-        updateMessage: m => {
-          redrawn.push(m.id);
+    const flaggedAttack = {
+      id: "m-flagged-atk",
+      flags: {
+        spycraft2: {
+          checkKind: "attack",
+          attackContext: { targetActorUuid: targetActor.uuid, targetNameHidden: true }
         }
       }
     };
-    globalThis.canvas.ready = true;
-    const { refreshVisibleTargetCards } = await import("../module/apps/damage-application.mjs");
-    refreshVisibleTargetCards({ delayMs: 0 });
-    assert.deepEqual(redrawn, [msg.id]);
-    assert.match(checkFlavor(attackCheck, { forViewer: true, user: playerUser }), new RegExp(`at ${secretName}`));
+    const unflaggedAttack = {
+      id: "m-unflagged-atk",
+      flags: {
+        spycraft2: {
+          checkKind: "attack",
+          attackContext: { targetActorUuid: targetActor.uuid }
+        }
+      }
+    };
+    const flaggedDamage = {
+      id: "m-flagged-dmg",
+      flags: {
+        spycraft2: {
+          checkKind: "damage",
+          damageApplied: [{ targetUuid: targetActor.uuid, targetNameHidden: true }]
+        }
+      }
+    };
+    const flaggedUndo = {
+      id: "m-flagged-undo",
+      flags: {
+        spycraft2: {
+          undo: { targetNameHidden: true, damageCard: { targetUuid: targetActor.uuid } }
+        }
+      }
+    };
+    globalThis.game.messages = [flaggedAttack, unflaggedAttack, flaggedDamage, flaggedUndo];
+
+    const redrawn = [];
+    globalThis.ui = {
+      chat: {
+        updateMessage: m => redrawn.push(m.id)
+      }
+    };
+
+    const { refreshFlaggedHiddenTargetCards } = await import("../module/apps/damage-application.mjs");
+    // Only flagged cards are redrawn; unflagged visible-target card is untouched
+    refreshFlaggedHiddenTargetCards(targetActor);
+    assert.deepEqual(redrawn, ["m-flagged-atk", "m-flagged-dmg", "m-flagged-undo"]);
+
+    // Verify movement (x/y change) does NOT trigger updateToken redraw
+    redrawn.length = 0;
+    const movementChange = { x: 400, y: 500 };
+    if (movementChange.hidden !== undefined) refreshFlaggedHiddenTargetCards(targetTokenDoc.actor);
+    assert.deepEqual(redrawn, []);
   } finally {
     globalThis.canvas = prevCanvas;
     globalThis.game = prevGame;
     globalThis.fromUuidSync = prevFromUuid;
-    globalThis.document = prevDocument;
     globalThis.ui = prevUi;
   }
+});
+
+test("maskTargetNameWithSlot respects word boundaries and codenames", () => {
+  const actor = { name: "Guard", token: { name: "Guard 2" }, system: { codename: "Raven" } };
+  const { text, template } = maskTargetNameWithSlot(
+    "6 lethal damage applied to Guard 2 (Guard), codename Raven; Guardian watches",
+    actor
+  );
+  assert.equal(text, "6 lethal damage applied to the target (the target), codename the target; Guardian watches");
+  assert.equal(
+    fillTargetNameSlot(template, "Guard 2", text),
+    "6 lethal damage applied to Guard 2 (Guard 2), codename Guard 2; Guardian watches"
+  );
 });

@@ -1,7 +1,7 @@
 import { actorPrompt } from "./prompts.mjs";
 import { actorWorkflow } from "./workflows.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
-import { targetNameVisibleToAllPlayers } from "../../rules/target-visibility.mjs";
+import { isTargetGCHidden } from "../../rules/target-visibility.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
 /** Attacks and damage. */
 import { targetRoleCriticalRules, threatAgainstRole, targetRoleNote } from "../../rules/npc-qualities.mjs";
@@ -232,9 +232,9 @@ export const ActorAttackRolls = Base =>
             // What the quick roll took for granted is shown on its card, so a wrong guess is seen at once.
             quickAssumed: actorWorkflow("quickAssumptions", quickEntered, {
               targetName: quickTarget
-                ? targetNameVisibleToAllPlayers(quickTarget)
-                  ? characterName(quickTarget)
-                  : loc`the target`
+                ? isTargetGCHidden(quickTarget)
+                  ? loc`the target`
+                  : characterName(quickTarget)
                 : "",
               reused: quickReused
             })
@@ -721,6 +721,7 @@ export const ActorAttackRolls = Base =>
             feintBonus: feintBonusProof,
             combatStance: combatStanceProof(this.system, { ranged: atk.ranged }),
             targetActorUuid: declaredTargetUuid,
+            ...(defenseTarget && isTargetGCHidden(defenseTarget) ? { targetNameHidden: true } : {}),
             offTurnReview: options.offTurnReview ?? null,
             targetDefense:
               defenseTarget?.type === "agent" && Number.isFinite(defenseTarget.system?.abilities?.dex?.mod)

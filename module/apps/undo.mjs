@@ -7,7 +7,7 @@ import { refuse, refuseStep, Refusal } from "../error-notices.mjs";
  */
 import { combatantName } from "./token-labels.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
-import { canUserSeeTarget, maskTargetName, unmaskTargetName } from "../rules/target-visibility.mjs";
+import { canRevealHiddenTargetTo, fillTargetNameSlot } from "../rules/target-visibility.mjs";
 import { loc } from "../i18n.mjs";
 import { esc } from "../html.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
@@ -619,7 +619,8 @@ export function postUndo(
     missionCaliber = null,
     nextScene = null,
     cardBoost = null,
-    targetNameHidden = false
+    targetNameHidden = false,
+    labelTemplate = ""
   } = {}
 ) {
   return ChatMessage.create({
@@ -634,7 +635,7 @@ export function postUndo(
       spycraft2: {
         undo: {
           label,
-          ...(targetNameHidden ? { targetNameHidden: true } : {}),
+          ...(targetNameHidden ? { targetNameHidden: true, ...(labelTemplate ? { labelTemplate } : {}) } : {}),
           entries,
           gcDice,
           damageCard,
@@ -1571,12 +1572,10 @@ function undoTargetActor(record) {
 
 function undoLabelForViewer(record, user = globalThis.game?.user) {
   const label = String(record?.label ?? "");
+  if (!record?.targetNameHidden) return label;
   const target = undoTargetActor(record);
-  if (!target) return label;
-  const visible = canUserSeeTarget(target, { user });
-  if (visible && record?.targetNameHidden) return unmaskTargetName(label, characterName(target));
-  if (!visible) return maskTargetName(label, target);
-  return label;
+  if (!target || !canRevealHiddenTargetTo(target, { user })) return label;
+  return record.labelTemplate ? fillTargetNameSlot(record.labelTemplate, characterName(target), label) : label;
 }
 
 /** The Undo button on a note (the `renderChatMessageHTML` hook). */

@@ -1,5 +1,5 @@
 import { numberedName } from "./token-numbers.mjs";
-import { canUserSeeTarget, targetNameVisibleToAllPlayers } from "./target-visibility.mjs";
+import { canRevealHiddenTargetTo, isAttackTargetHidden } from "./target-visibility.mjs";
 import { attackResolutionNote, opposedNote } from "./damage-application.mjs";
 import { dropFollowUpNote } from "./drop-follow-up.mjs";
 import { opportunistNote } from "./opportunist.mjs";
@@ -61,36 +61,33 @@ export function viewerFlavor(check, viewerLanguage, options = {}) {
 /** The name of the character an attack card was declared or settled against, or "" when none is known. */
 export function attackTargetName(check, { forViewer = false, user = globalThis.game?.user } = {}) {
   if (check?.checkKind !== "attack") return "";
-  const uuid = check.attackResolution?.targetUuid || check.attackContext?.targetActorUuid || "";
-  const tokenUuid = check.attackResolution?.targetTokenUuid || check.attackContext?.target?.tokenUuid || "";
-  if (uuid) {
-    let actor = null;
+  if (isAttackTargetHidden(check)) {
+    if (!forViewer) return loc`the target`;
+    const uuid = check.attackResolution?.targetUuid || check.attackContext?.targetActorUuid || "";
+    const tokenUuid = check.attackResolution?.targetTokenUuid || check.attackContext?.target?.tokenUuid || "";
+    if (!uuid) return loc`the target`;
     try {
-      actor = globalThis.fromUuidSync?.(uuid) ?? null;
-    } catch {
-      actor = null;
-    }
-    const liveName = () => {
-      if (!actor?.name) return "";
-      // The name the target goes by on the map, so the heading matches the lines below it.
+      const actor = globalThis.fromUuidSync?.(uuid) ?? null;
+      if (!actor?.name || !canRevealHiddenTargetTo(actor, { user, tokenUuid })) return loc`the target`;
       const token = actor.token ?? actor.getActiveTokens?.()?.[0]?.document ?? null;
-      return token ? numberedName(token.name || actor.name, token) : numberedName(actor.name, actor);
-    };
-    if (forViewer) {
-      if (actor) {
-        if (!canUserSeeTarget(actor, { user, tokenUuid })) return loc`the target`;
-        return liveName() || check.attackResolution?.targetName || loc`the target`;
-      }
-      return user?.isGM ? check.attackResolution?.targetName || loc`the target` : loc`the target`;
+      return (
+        (token ? numberedName(token.name || actor.name, token) : numberedName(actor.name, actor)) || loc`the target`
+      );
+    } catch {
+      return loc`the target`;
     }
-    if (actor) {
-      if (!targetNameVisibleToAllPlayers(actor, { tokenUuid })) return loc`the target`;
-      if (check.attackResolution?.targetName) return check.attackResolution.targetName;
-      return liveName();
-    }
-    return check.attackResolution?.targetName || "";
   }
-  return check.attackResolution?.targetName || "";
+  if (check.attackResolution?.targetName) return check.attackResolution.targetName;
+  const uuid = check.attackContext?.targetActorUuid;
+  try {
+    const actor = uuid ? globalThis.fromUuidSync?.(uuid) : null;
+    if (!actor?.name) return "";
+    // The name the target goes by on the map, so the heading matches the lines below it.
+    const token = actor.token ?? actor.getActiveTokens?.()?.[0]?.document ?? null;
+    return token ? numberedName(token.name || actor.name, token) : numberedName(actor.name, actor);
+  } catch {
+    return "";
+  }
 }
 
 export function checkFlavor(check, options = {}) {

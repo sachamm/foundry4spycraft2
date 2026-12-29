@@ -9,7 +9,7 @@ import {
 import { ownUndoableSpends, undoOwnActionDie, undoOwnSpend } from "./owner-undo.mjs";
 import { renderDamageResults } from "../rolls/damage-results.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
-import { canUserSeeTarget, maskTargetName, unmaskTargetName } from "../rules/target-visibility.mjs";
+import { canRevealHiddenTargetTo, fillTargetNameSlot, isAttackTargetHidden } from "../rules/target-visibility.mjs";
 import { resultHiddenFrom } from "../rolls/card-visibility.mjs";
 export { renderDamageResults } from "../rolls/damage-results.mjs";
 /**
@@ -28,13 +28,7 @@ export { renderDamageResults } from "../rolls/damage-results.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { automaticSkillSuccessSources, cunningPlanCheck, manualAdjustmentSource } from "../rules/class-checks.mjs";
 import { rerollEligibility } from "../rules/limited-uses.mjs";
-import {
-  attackTargetName,
-  checkFlavor,
-  checkCandidates,
-  errorDecisionPending,
-  viewerFlavor
-} from "../rules/outcomes.mjs";
+import { checkFlavor, checkCandidates, errorDecisionPending, viewerFlavor } from "../rules/outcomes.mjs";
 import {
   markedHappy,
   narratedCard,
@@ -1596,43 +1590,28 @@ function row(controls, context = {}) {
 }
 
 function viewerTargetFlavor(message, check, user) {
-  if (check?.checkKind !== "attack" || !check.baseFlavor) return null;
-  const targetUuid = check.attackResolution?.targetUuid || check.attackContext?.targetActorUuid || "";
-  if (!targetUuid) return null;
-  const storedName = attackTargetName(check, { forViewer: false });
-  const viewerName = attackTargetName(check, { forViewer: true, user });
-  const flavor = String(message.flavor ?? "");
-  const neutralTarget = loc`the target`;
-  const needsViewerRewrite =
-    storedName !== viewerName ||
-    (viewerName === neutralTarget && !flavor.includes(neutralTarget)) ||
-    (viewerName !== neutralTarget && flavor.includes(`· ${loc`at ${neutralTarget}`}`));
-  if (!needsViewerRewrite) return null;
+  if (check?.checkKind !== "attack" || !check.baseFlavor || !isAttackTargetHidden(check)) return null;
   const rendered = checkFlavor(check, { forViewer: true, user });
   return rendered !== message.flavor ? rendered : null;
 }
 
 function renderDamageReportVisibility(check, html, user) {
-  if (check?.checkKind !== "note" || !check.damageReport || !check.actorUuid) return;
+  if (check?.checkKind !== "note" || !check.damageReport || !check.targetNameHidden || !check.actorUuid) return;
   let target;
   try {
     target = globalThis.fromUuidSync?.(check.actorUuid) ?? null;
   } catch {
     target = null;
   }
-  if (!target) return;
-  const visible = canUserSeeTarget(target, { user });
+  if (!target || !canRevealHiddenTargetTo(target, { user })) return;
+  const name = characterName(target);
+  if (!name) return;
   const sender = html.querySelector?.(".message-header .message-sender");
-  const lines = html.querySelectorAll?.(".chat-note p") ?? [];
-  if (visible && check.targetNameHidden) {
-    const name = characterName(target);
-    if (name) {
-      if (sender) sender.textContent = name;
-      for (const p of lines) p.textContent = unmaskTargetName(p.textContent, name);
-    }
-  } else if (!visible) {
-    if (sender) sender.textContent = loc`Damage result`;
-    for (const p of lines) p.textContent = maskTargetName(p.textContent, target);
+  if (sender) sender.textContent = name;
+  const templates = Array.isArray(check.reportTemplates) ? check.reportTemplates : [];
+  const lines = [...(html.querySelectorAll?.(".chat-note p") ?? [])];
+  for (let i = 0; i < lines.length; i++) {
+    if (templates[i]) lines[i].textContent = fillTargetNameSlot(templates[i], name, lines[i].textContent);
   }
 }
 

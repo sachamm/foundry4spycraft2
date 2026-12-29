@@ -11,7 +11,7 @@ import { autofireHits, burstHits } from "./combat-actions.mjs";
 import { accumulatedDamagePlan } from "./accumulated-damage.mjs";
 import { loc } from "../i18n.mjs";
 import { characterName } from "./token-numbers.mjs";
-import { canUserSeeTarget, targetNameVisibleToAllPlayers } from "./target-visibility.mjs";
+import { canRevealHiddenTargetTo } from "./target-visibility.mjs";
 import { specialistDRIncrement } from "./weapon-specialist.mjs";
 import { armorTrainingDRForAttack } from "./armor-training.mjs";
 import { injuryThresholds } from "./gc/campaign.mjs";
@@ -143,21 +143,17 @@ export function byHandText(check) {
 function resolutionTargetName(check, { forViewer = false, user = globalThis.game?.user } = {}) {
   const r = check?.attackResolution;
   if (!r) return "";
-  const uuid = r.targetUuid || "";
-  const tokenUuid = r.targetTokenUuid || check?.attackContext?.target?.tokenUuid || "";
-  if (uuid) {
-    let actor;
+  if (r.targetNameHidden === true) {
+    if (!forViewer) return "";
+    const uuid = r.targetUuid || "";
+    const tokenUuid = r.targetTokenUuid || check?.attackContext?.target?.tokenUuid || "";
+    if (!uuid) return "";
     try {
-      actor = globalThis.fromUuidSync?.(uuid) ?? null;
+      const actor = globalThis.fromUuidSync?.(uuid) ?? null;
+      return actor && canRevealHiddenTargetTo(actor, { user, tokenUuid }) ? characterName(actor) || "" : "";
     } catch {
-      actor = null;
+      return "";
     }
-    if (forViewer) {
-      if (actor) return canUserSeeTarget(actor, { user, tokenUuid }) ? characterName(actor) || r.targetName || "" : "";
-      return user?.isGM ? r.targetName || "" : "";
-    }
-    if (actor) return targetNameVisibleToAllPlayers(actor, { tokenUuid }) ? r.targetName || characterName(actor) : "";
-    return r.targetName || "";
   }
   return r.targetName || "";
 }
