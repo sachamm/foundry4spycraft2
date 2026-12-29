@@ -21,11 +21,17 @@ const SPEND_CLOSE_IDS = new Set([
   "finishControl"
 ]);
 const MAX_CHIP_NAME_LENGTH = 16;
+const GRAPHEME_SEGMENTER =
+  typeof Intl?.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
 
 function compactNameLabel(name, max = MAX_CHIP_NAME_LENGTH) {
   const text = typeof name === "string" ? name.trim() : "";
-  if (text.length <= max) return text;
-  return `${text.slice(0, max - 1).trimEnd()}…`;
+  const chars = GRAPHEME_SEGMENTER ? [...GRAPHEME_SEGMENTER.segment(text)].map(s => s.segment) : [...text];
+  if (chars.length <= max) return text;
+  return `${chars
+    .slice(0, max - 1)
+    .join("")
+    .trimEnd()}…`;
 }
 
 /** Keep compact row button labels readable without clipping while preserving full text as accessible name & tooltip. */
@@ -39,7 +45,8 @@ function compactSpendButtonLabel(btn) {
     const priced = full.match(/^Spend (\d+) action (?:die|dice) \((\+[^)]+)\)(?:,\s*(Shaken [IVX]+)\s*\+\d+)?$/i);
     if (priced) {
       const [, count, dice, shaken] = priced;
-      compact = shaken ? `${count} (${dice}, ${shaken})` : `${count} ${count === "1" ? "die" : "dice"} (${dice})`;
+      const unit = count === "1" ? "die" : "dice";
+      compact = shaken ? `${count} ${unit}, ${shaken}` : `${count} ${unit} (${dice})`;
     } else {
       const barred = full.match(/^Spend action die \((\+[^)]+)\),\s*(Shaken [IVX]+)$/i);
       if (barred) compact = `${barred[2]} (${barred[1]})`;
@@ -51,14 +58,26 @@ function compactSpendButtonLabel(btn) {
   } else if (id === "confirmControl" && full === "Confirm result") {
     compact = loc`Confirm`;
   } else if (id === "confirmControl" && full === "Waits for the GC to confirm") {
-    compact = loc`For GC`;
+    compact = loc`Awaits GC`;
   } else if (id === "finishControl" && full === "Narrate and finish") {
     compact = loc`Narrate`;
   }
   if (!compact || compact === full) return;
   btn.dataset.sc2CompactLabel = "true";
-  if (!btn.getAttribute("aria-label")) btn.setAttribute("aria-label", full);
-  if (!btn.dataset.tooltip) btn.dataset.tooltip = full;
+  const reason = btn.dataset.tooltip || full;
+  if (id === "confirmControl" && btn.disabled) {
+    btn.disabled = false;
+    btn.setAttribute("aria-disabled", "true");
+    btn.setAttribute("aria-label", reason);
+    btn.dataset.tooltip = reason;
+    btn.addEventListener?.("click", event => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    });
+  } else {
+    if (!btn.getAttribute("aria-label")) btn.setAttribute("aria-label", full);
+    if (!btn.dataset.tooltip) btn.dataset.tooltip = full;
+  }
   btn.textContent = compact;
 }
 
@@ -369,7 +388,10 @@ export function compactChatCard(message, html) {
       buttons.some(btn => SPEND_CLOSE_IDS.has(btn.dataset?.rollControl))
     ) {
       row.classList.add("sc2-spend-close-row");
-      for (const btn of buttons) compactSpendButtonLabel(btn);
+      for (const btn of buttons) {
+        if (SPEND_CLOSE_IDS.has(btn.dataset?.rollControl)) btn.dataset.sc2SpendClose = "true";
+        compactSpendButtonLabel(btn);
+      }
       if (
         buttons.length >= 4 &&
         buttons.some(
