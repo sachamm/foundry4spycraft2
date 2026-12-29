@@ -495,7 +495,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 var(--sc2-space-2);
+  gap: 0 var(--sc2-space-1);
   margin: 0 0 var(--sc2-space-hair);
   font-size: var(--sc2-text-s);
   line-height: 1.2;
