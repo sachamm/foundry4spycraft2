@@ -260,14 +260,25 @@ export async function runGate2PrivacyChecks({
       title: "Core Foundry replication baseline captured and platform limitations documented"
     },
     async () => {
-      if (!coreControlBaseline) {
+      if (!coreControlBaseline || !coreControlBaseline.ready) {
         return {
           status: "fail",
-          reason: "Precondition not observed: core-only control baseline was not captured before Gate 2."
+          reason: "Precondition not observed: core-only control baseline was not captured or not ready before Gate 2."
         };
       }
       const p1Baseline = await capturePlayerSurface(player1Page);
       const p2Baseline = await capturePlayerSurface(player2Page);
+      if (p1Baseline.settingsCount <= 0 || p2Baseline.settingsCount <= 0) {
+        return {
+          status: "fail",
+          reason: `Precondition not observed: player surfaces reported empty spycraft2 settings (p1=${p1Baseline.settingsCount}, p2=${p2Baseline.settingsCount}).`,
+          evidence: {
+            coreControlBaseline,
+            p1SettingsCount: p1Baseline.settingsCount,
+            p2SettingsCount: p2Baseline.settingsCount
+          }
+        };
+      }
       return {
         status: "pass",
         evidence: {
@@ -2263,11 +2274,14 @@ export async function runGate2PrivacyChecks({
           secrets: [{ label: "HiddenCanaryName", value: canaryName }]
         });
         const totalLeaks = p1Hits.length + p2Hits.length + p1Scan.totalLeaks + p2Scan.totalLeaks;
+        const journalRecorded = p1Journal.entryCount > beforeJournalCount && p2Journal.entryCount > beforeJournalCount;
+        const ok = journalRecorded && totalLeaks === 0;
 
         return {
-          status: totalLeaks === 0 ? "pass" : "fail",
-          reason:
-            totalLeaks === 0
+          status: ok ? "pass" : "fail",
+          reason: !journalRecorded
+            ? `Precondition not observed: operationJournal did not record a new entry after Resolve (before=${beforeJournalCount}, p1=${p1Journal.entryCount}, p2=${p2Journal.entryCount}).`
+            : totalLeaks === 0
               ? ""
               : `Shared operationJournal or player wire/surface exposed hidden target data (journal=${p1Hits.length + p2Hits.length}, wire=${p1Scan.totalLeaks + p2Scan.totalLeaks}).`,
           evidence: {
