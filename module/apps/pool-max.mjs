@@ -45,7 +45,7 @@ export function followPoolMax(actor) {
       if (!followed(actor) || !actor.isOwner) return null;
       const patch = planFor(actor);
       if (!Object.keys(patch).length) return null;
-      await actor.update(patch, { spycraft2PoolMax: true });
+      await actor.update({ ...patch }, { spycraft2PoolMax: true });
       const wanted = stable(patch);
       if (stable(planFor(actor)) === wanted) {
         unsettled.set(actor, wanted);

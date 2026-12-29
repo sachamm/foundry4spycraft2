@@ -413,6 +413,7 @@ test("a plan that a write leaves unchanged is written once, however often the ac
   a.system = pools([6, 6], [10, 10], [2, 2]);
   const writes = [];
   a.update = async patch => {
+    patch._id = a.id;
     writes.push(patch);
     return a;
   };
