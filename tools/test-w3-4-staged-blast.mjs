@@ -1362,7 +1362,11 @@ test("every condition ID that blast effects and typed damage can apply is regist
   }
 });
 
-test("explosive, flash, and bang settle, reload, retry, and Undo with real system statuses (with and without escape move)", async () => {
+test("explosive, flash, and bang settle, reload, retry, and Undo with real system statuses (with and without escape move)", async t => {
+  const originalRoll = globalThis.Roll;
+  t.after(() => {
+    globalThis.Roll = originalRoll;
+  });
   for (const scenario of [
     { type: "explosive", withEscape: true, expectedStatuses: ["stunned"] },
     { type: "explosive", withEscape: false, expectedStatuses: ["stunned"] },
@@ -1418,7 +1422,11 @@ test("explosive, flash, and bang settle, reload, retry, and Undo with real syste
   }
 });
 
-test("legacy saved Blast plans with conditions.stun settle, reload, and Undo", async () => {
+test("legacy saved Blast plans with conditions.stun settle, reload, and Undo", async t => {
+  const originalRoll = globalThis.Roll;
+  t.after(() => {
+    globalThis.Roll = originalRoll;
+  });
   const { tokens, targets } = setup(1);
   const actor = tokens[0].actor;
   targets[0].cannotMove = true;
@@ -1459,7 +1467,13 @@ test("legacy saved Blast plans with conditions.stun settle, reload, and Undo", a
   assert.equal(actor.system.vitality.value, 30);
 });
 
-test("typed damage resolvers apply registered stunned, blind, deaf, and paralyzed statuses", async () => {
+test("typed damage resolvers apply registered stunned, blind, deaf, and paralyzed statuses", async t => {
+  const originalChatMessage = globalThis.ChatMessage;
+  const originalRoll = globalThis.Roll;
+  t.after(() => {
+    globalThis.ChatMessage = originalChatMessage;
+    globalThis.Roll = originalRoll;
+  });
   const { tokens } = setup(1);
   const actor = tokens[0].actor;
   actor.name = "Agent";
@@ -1701,15 +1715,20 @@ test("rollback restores a clamped NPC wound write without overwriting a later co
   }
 });
 
-test("Undo replaces object records exactly with no leftover keys for standard NPC, special NPC, and agent (including retry and reload)", async () => {
-  // 1. Standard NPC: damageTrack initially lacks `last`; blast escapes and adds `last`; Undo restores token and exact damageTrack.
+test("Undo replaces object records exactly with no leftover keys for standard NPC, special NPC, and agent (including retry and reload)", async t => {
+  const originalRoll = globalThis.Roll;
+  t.after(() => {
+    globalThis.Roll = originalRoll;
+  });
+  // 1. Standard NPC (#834 reproduction): damageTrack initially lacks `ignored`, `scene`, and `last`;
+  // blast escapes and adds all three; Undo restores token and exact damageTrack with none left behind.
   {
     const { tokens, targets, message } = setup(1);
     const actor = tokens[0].actor;
     actor.type = "npc";
     actor.system.npcType = "standard";
     actor.system.saves = { ref: { total: 10 }, fort: { total: 10 }, will: { total: 0 } };
-    actor.system.damageTrack = { accumulated: 0, failures: 0, ignored: 0, scene: "initial", state: "active" };
+    actor.system.damageTrack = { accumulated: 0, failures: 0, state: "active" };
     const startPos = { x: tokens[0].document.x, y: tokens[0].document.y };
     const dest = exits(g, targets[0])[0];
 
@@ -1726,7 +1745,9 @@ test("Undo replaces object records exactly with no leftover keys for standard NP
     };
     await assert.rejects(settleTarget(session, 0, dest), /rolled back/);
     assert.deepEqual({ x: tokens[0].document.x, y: tokens[0].document.y }, startPos);
-    assert.equal(Object.hasOwn(actor.system.damageTrack, "last"), false);
+    for (const key of ["ignored", "scene", "last"]) {
+      assert.equal(Object.hasOwn(actor.system.damageTrack, key), false);
+    }
 
     globalThis.Roll = NoRoll;
     const settled = await settleTarget(await openBlast(message), 0, dest);
@@ -1736,12 +1757,12 @@ test("Undo replaces object records exactly with no leftover keys for standard NP
 
     await undoBlast(await openBlast(message), 0);
     assert.deepEqual({ x: tokens[0].document.x, y: tokens[0].document.y }, startPos);
-    assert.equal(Object.hasOwn(actor.system.damageTrack, "last"), false);
+    for (const key of ["ignored", "scene", "last"]) {
+      assert.equal(Object.hasOwn(actor.system.damageTrack, key), false, `leftover damageTrack.${key}`);
+    }
     assert.deepEqual(actor.system.damageTrack, {
       accumulated: 0,
       failures: 0,
-      ignored: 0,
-      scene: "initial",
       state: "active"
     });
   }
@@ -1838,5 +1859,61 @@ test("Undo replaces object records exactly with no leftover keys for standard NP
     await undoBlast(session, 0);
     assert.deepEqual({ x: tokens[0].document.x, y: tokens[0].document.y }, startPos);
     assert.equal(actor.system.damageTrack, null);
+  }
+});
+
+test("partial rollback and failed Undo log the original error and surface a safe review message", async t => {
+  const originalWarn = console.warn;
+  const warnings = [];
+  console.warn = (...args) => warnings.push(args);
+  t.after(() => {
+    console.warn = originalWarn;
+  });
+
+  // 1. Rollback leaves partial changes when a concurrent edit or failed write prevents full restoration.
+  {
+    const { tokens, targets, message } = setup(1);
+    const actor = tokens[0].actor;
+    const origCreate = actor.createEmbeddedDocuments.bind(actor);
+    actor.createEmbeddedDocuments = async (...args) => {
+      await origCreate(...args);
+      actor.system.vitality.value = 17;
+      throw new Error("internal db timeout on Actor.secret123");
+    };
+    const session = await start(message, targets);
+    const dest = exits(g, targets[0])[0];
+    let caught;
+    try {
+      await settleTarget(session, 0, dest);
+    } catch (error) {
+      caught = error;
+    }
+    assert.ok(caught instanceof Error);
+    assert.match(caught.message, /only partly restored.*Review the target/);
+    assert.doesNotMatch(caught.message, /Actor\.secret123|db timeout/);
+    assert.equal((await session.journal.get("target-0")).state, "interrupted");
+    assert.ok(warnings.some(args => args.some(arg => arg instanceof Error && /Actor\.secret123/.test(arg.message))));
+  }
+
+  // 2. Undo failing with a raw error logs the original error and surfaces a safe review message.
+  {
+    warnings.length = 0;
+    const { tokens, targets, message } = setup(1);
+    const actor = tokens[0].actor;
+    const session = await start(message, targets);
+    await settleTarget(session, 0, exits(g, targets[0])[0]);
+    actor.update = async () => {
+      throw new Error("raw undo storage failure on Actor.secret456");
+    };
+    let caught;
+    try {
+      await undoBlast(await openBlast(message), 0);
+    } catch (error) {
+      caught = error;
+    }
+    assert.ok(caught instanceof Error);
+    assert.match(caught.message, /only partly restored.*Review the target/);
+    assert.doesNotMatch(caught.message, /Actor\.secret456|raw undo storage failure/);
+    assert.ok(warnings.some(args => args.some(arg => arg instanceof Error && /Actor\.secret456/.test(arg.message))));
   }
 });

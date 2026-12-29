@@ -155,6 +155,18 @@ async function move(token, position) {
   await token.document.update({ ...position }, { animate: false });
   if (!sameValues(location(token), position)) throw new Refusal(loc`The token did not reach the chosen square.`);
 }
+const partialRollbackError = error => {
+  console.warn("Field Agent's Handbook | Blast rollback left partial changes:", error);
+  return new Error(
+    loc`The target was only partly restored after the blast failed. Review the target before continuing.`
+  );
+};
+const partialUndoError = error => {
+  console.warn("Field Agent's Handbook | Blast Undo left partial changes:", error);
+  return new Error(
+    loc`The target was only partly restored while undoing the blast. Review the target before continuing.`
+  );
+};
 const isPlainObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
 function exactPatch(entries, actor) {
   const update = {};
@@ -456,7 +468,8 @@ export async function settleTarget(session, index, destination, confirmTrapped =
                     : loc`The blast changes could not be saved and were rolled back. Reopen the card to retry with the original rolls.`
                 );
               }
-              throw error;
+              if (error instanceof Refusal) throw error;
+              throw partialRollbackError(error);
             }
           }
           await recordReceipt({ stepId: "settle", data: { ...plan, destination: plan.move ? destination : null } });
@@ -464,7 +477,15 @@ export async function settleTarget(session, index, destination, confirmTrapped =
         }
       });
       if (commit.status !== "complete") {
-        if (commit.error instanceof Error) throw commit.error;
+        if (commit.error instanceof Refusal) throw commit.error;
+        if (commit.error instanceof Error) {
+          if (
+            commit.error.message ===
+            loc`The target was only partly restored after the blast failed. Review the target before continuing.`
+          )
+            throw commit.error;
+          throw partialRollbackError(commit.error);
+        }
         if (commit.reason) throw new Refusal(String(commit.reason));
         throw new Refusal(loc`The blast did not complete. Reopen the card to review it before continuing.`);
       }
@@ -489,13 +510,19 @@ export async function undoBlast(session, only = null) {
         ...(writes ? { readCurrentState: () => snapshot(token, plan) } : {}),
         applyRestore: async (_, before) => {
           if (!writes) return;
-          await restore(token, before, entry.after.values, true, entry.after.fluid);
+          try {
+            await restore(token, before, entry.after.values, true, entry.after.fluid);
+          } catch (error) {
+            if (error instanceof Refusal) throw error;
+            throw partialUndoError(error);
+          }
           if (!sameValues(snapshot(token, plan), before)) throw pause();
         }
       });
     const result = writes ? await queueResources([token.actor], undo) : await undo();
     if (result?.status !== "undone") {
-      if (result?.error instanceof Error) throw result.error;
+      if (result?.error instanceof Refusal) throw result.error;
+      if (result?.error instanceof Error) throw partialUndoError(result.error);
       if (result?.reason) throw new Refusal(String(result.reason));
       throw pause();
     }
