@@ -1886,10 +1886,12 @@ export async function runGate3ConcurrencyChecks({
               ?.id ?? null,
           fixtures
         );
+        await setForcedD20(lead.page, 12);
         const rolled = await rollRealAttack(lead.page, {
           attackerId: fixtures.npcs.special,
           targetTokenId: tgtTokId
         });
+        await clearForcedD20(lead.page);
         msgId = rolled.msgId;
         if (!msgId) return { status: "fail", reason: "Precondition not observed: attack card did not post." };
         await lead.page.waitForTimeout(450);
@@ -1901,7 +1903,13 @@ export async function runGate3ConcurrencyChecks({
         }
 
         const beforeMsgCount = await lead.page.evaluate(() => globalThis.game.messages.size);
-        const resolveBtn = lead.page.locator(`.chat-message[data-message-id="${msgId}"] .sc2-primary-action`).first();
+        const resolveBtn = lead.page
+          .locator(`.chat-message[data-message-id="${msgId}"] button.sc2-primary-action`)
+          .filter({ hasText: /Resolve/i })
+          .first();
+        if ((await resolveBtn.count()) === 0) {
+          return { status: "fail", reason: "Precondition not observed: Resolve button missing on attack card." };
+        }
         await Promise.all([
           resolveBtn.click({ timeout: 5000 }).catch(() => {}),
           resolveBtn.click({ timeout: 5000 }).catch(() => {})
@@ -1941,6 +1949,7 @@ export async function runGate3ConcurrencyChecks({
           evidence: { msgId, after }
         };
       } finally {
+        await clearForcedD20(lead.page).catch(() => {});
         await closeOpenWindows(lead.page).catch(() => {});
         if (msgId) {
           await lead.page.evaluate(id => globalThis.game.messages.get(id)?.delete?.(), msgId).catch(() => {});
