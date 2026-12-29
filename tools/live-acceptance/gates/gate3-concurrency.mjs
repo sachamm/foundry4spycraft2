@@ -1492,7 +1492,14 @@ export async function runGate3ConcurrencyChecks({
           await lead.page.waitForTimeout(200);
         }
 
-        const beforeMsgIds = await lead.page.evaluate(() => [...globalThis.game.messages.keys()]);
+        const beforeState = await lead.page.evaluate(async () => {
+          const { getOperationJournal } = await import("/systems/spycraft2/module/services/operation-journal.mjs");
+          const entries = ((await getOperationJournal().readAll()) ?? {}).entries ?? {};
+          return {
+            msgIds: [...globalThis.game.messages.keys()],
+            journalKeys: Object.keys(entries)
+          };
+        });
         const resolveBtn = lead.page
           .locator(`.chat-message[data-message-id="${msgId}"] button.sc2-primary-action`)
           .filter({ hasText: /Resolve/i })
@@ -1507,19 +1514,12 @@ export async function runGate3ConcurrencyChecks({
         await lead.page.waitForTimeout(900);
 
         const after = await lead.page.evaluate(
-          async ({ id, prevIds }) => {
-            const { getOperationJournal, selectCardOperationId } =
-              await import("/systems/spycraft2/module/services/operation-journal.mjs");
+          async ({ id, prevIds, prevJournalKeys }) => {
+            const { getOperationJournal } = await import("/systems/spycraft2/module/services/operation-journal.mjs");
             const msg = globalThis.game.messages.get(id);
-            const journal = getOperationJournal();
-            const all = Object.values(((await journal.readAll()) ?? {}).entries ?? {});
-            const cardOpId = msg ? selectCardOperationId(msg, "attack-resolution") : null;
-            const entries = all.filter(
-              e =>
-                (cardOpId && e.operationId === cardOpId) ||
-                (Array.isArray(e.messageIds) && e.messageIds.includes(id)) ||
-                String(e.operationId ?? "").includes(id)
-            );
+            const entriesMap = ((await getOperationJournal().readAll()) ?? {}).entries ?? {};
+            const prevKeySet = new Set(prevJournalKeys);
+            const newJournalKeys = Object.keys(entriesMap).filter(k => !prevKeySet.has(k));
             const prevSet = new Set(prevIds);
             const addedMsgs = [...globalThis.game.messages.values()]
               .filter(m => !prevSet.has(m.id))
@@ -1532,13 +1532,13 @@ export async function runGate3ConcurrencyChecks({
             return {
               resolved: Boolean(msg?.flags?.spycraft2?.attackResolution),
               hit: Boolean(msg?.flags?.spycraft2?.attackResolution?.hit),
-              cardOpId,
-              journalEntryCount: entries.length,
+              journalEntryCount: newJournalKeys.length,
+              newJournalKeys,
               newMessages: addedMsgs.length,
               addedMsgs
             };
           },
-          { id: msgId, prevIds: beforeMsgIds }
+          { id: msgId, prevIds: beforeState.msgIds, prevJournalKeys: beforeState.journalKeys }
         );
 
         const nonUndoMsgs = after.addedMsgs.filter(m => !m.flagKeys.includes("undo"));
