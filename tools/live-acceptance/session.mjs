@@ -163,9 +163,12 @@ export async function clearForcedD20(page) {
 
 /**
  * Foundry metadata fields excluded when comparing full `toObject()` snapshots after `resetFixtureHealth`.
- * Only core Foundry bookkeeping fields that Foundry itself updates on every write belong here.
+ * Only core Foundry bookkeeping fields that Foundry itself updates on every write belong here:
+ * - `_stats`: core document modification metadata.
+ * - `_regions`: Foundry v14 core-managed Token region-membership cache recomputed asynchronously
+ *   after Token writes (actual Token coordinates and Region documents are compared directly).
  */
-export const IGNORED_RESET_FIELDS = Object.freeze(["_stats"]);
+export const IGNORED_RESET_FIELDS = Object.freeze(["_stats", "_regions"]);
 
 /**
  * Restore all fixture actors (world and unlinked token actors, with embedded items and effects),
@@ -478,10 +481,11 @@ export async function resetFixtureHealth(page, fixtures, { extraPages = [] } = {
         ].filter(Boolean);
         for (const actor of allActors) {
           for (const item of actor.items ?? []) {
-            if (item.type === "weapon") rememberedMod.forgetChoices(rememberedMod.choiceKey("attack", actor, item.id));
+            if (item.type === "weapon")
+              await rememberedMod.forgetChoices(rememberedMod.choiceKey("attack", actor, item.id));
           }
           for (const skillKey of Object.keys(actor.system?.skills ?? {})) {
-            rememberedMod.forgetChoices(rememberedMod.choiceKey("skill", actor, skillKey));
+            await rememberedMod.forgetChoices(rememberedMod.choiceKey("skill", actor, skillKey));
           }
         }
       }
@@ -506,10 +510,11 @@ export async function resetFixtureHealth(page, fixtures, { extraPages = [] } = {
         ].filter(Boolean);
         for (const actor of allActors) {
           for (const item of actor.items ?? []) {
-            if (item.type === "weapon") rememberedMod.forgetChoices(rememberedMod.choiceKey("attack", actor, item.id));
+            if (item.type === "weapon")
+              await rememberedMod.forgetChoices(rememberedMod.choiceKey("attack", actor, item.id));
           }
           for (const skillKey of Object.keys(actor.system?.skills ?? {})) {
-            rememberedMod.forgetChoices(rememberedMod.choiceKey("skill", actor, skillKey));
+            await rememberedMod.forgetChoices(rememberedMod.choiceKey("skill", actor, skillKey));
           }
         }
       }, fixtures)

@@ -29,6 +29,7 @@ import {
   runGate1PopulatedChecks
 } from "./gates/gate1-layouts.mjs";
 import { GATE2_EXPECTED_CHECK_IDS, attachRawWireCapture, runGate2PrivacyChecks } from "./gates/gate2-privacy.mjs";
+import { GATE3_EXPECTED_CHECK_IDS, runGate3ConcurrencyChecks } from "./gates/gate3-concurrency.mjs";
 import {
   launchAcceptBrowser,
   openClient,
@@ -37,10 +38,11 @@ import {
   startDisposableFoundry
 } from "./session.mjs";
 
-const AVAILABLE_GATES = [1, 2];
+const AVAILABLE_GATES = [1, 2, 3];
 const EXPECTED_CHECK_IDS_BY_GATE = Object.freeze({
   1: GATE1_EXPECTED_CHECK_IDS,
-  2: GATE2_EXPECTED_CHECK_IDS
+  2: GATE2_EXPECTED_CHECK_IDS,
+  3: GATE3_EXPECTED_CHECK_IDS
 });
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -184,7 +186,7 @@ async function main() {
 
       // Step 3: Open GC1, seed all deterministic fixtures, and strictly verify them.
       console.log("Seeding and verifying deterministic #834 live fixtures...");
-      const gcClient = await openClient(browser, {
+      let gcClient = await openClient(browser, {
         baseUrl: foundry.server.url,
         username: "Gamemaster",
         clientName: FIXTURE_NAMES.gc1,
@@ -327,6 +329,7 @@ async function main() {
     } else {
       const runLiveGate1 = opts.gates.includes(1);
       const runLiveGate2 = opts.gates.includes(2);
+      const runLiveGate3 = opts.gates.includes(3);
       browser = await launchAcceptBrowser({ headed: opts.headed });
 
       // Step 1: Run minimal synthetic core-only Foundry control world for Gate 1 and Gate 2 baseline.
@@ -375,7 +378,7 @@ async function main() {
 
       // Open GC1, seed all deterministic fixtures, and strictly verify them immediately.
       console.log("Seeding and verifying deterministic #834 live fixtures...");
-      const gcClient = await openClient(browser, {
+      let gcClient = await openClient(browser, {
         baseUrl: foundry.server.url,
         username: "Gamemaster",
         clientName: FIXTURE_NAMES.gc1,
@@ -413,7 +416,8 @@ async function main() {
       }
 
       let player2Client = null;
-      if (runLiveGate2) {
+      let gc2Client = null;
+      if (runLiveGate2 || runLiveGate3) {
         player2Client = await openClient(browser, {
           baseUrl: foundry.server.url,
           username: FIXTURE_NAMES.player2,
@@ -422,6 +426,9 @@ async function main() {
           noCanvas: false,
           viewport: { width: 1366, height: 768 }
         });
+      }
+
+      if (runLiveGate2) {
         if (runLiveGate1) {
           await resetFixtureHealth(gcClient.page, fixtures, {
             extraPages: [player1Client.page, player2Client.page]
@@ -448,6 +455,37 @@ async function main() {
         }
       }
 
+      if (runLiveGate3) {
+        gc2Client = await openClient(browser, {
+          baseUrl: foundry.server.url,
+          username: FIXTURE_NAMES.gc2,
+          clientName: FIXTURE_NAMES.gc2,
+          report,
+          noCanvas: false,
+          viewport: { width: 1366, height: 768 }
+        });
+        if (runLiveGate1 || runLiveGate2) {
+          await resetFixtureHealth(gcClient.page, fixtures, {
+            extraPages: [player1Client.page, player2Client.page, gc2Client.page]
+          });
+        }
+        console.log("Running Gate 3 concurrency & recovery checks...");
+        const updatedGcs = await runGate3ConcurrencyChecks({
+          browser,
+          baseUrl: foundry.server.url,
+          gcClient,
+          gc2Client,
+          player1Client,
+          player2Client,
+          fixtures,
+          report,
+          only: opts.only
+        });
+        gcClient = updatedGcs.gcClient;
+        gc2Client = updatedGcs.gc2Client;
+      }
+
+      if (gc2Client) await gc2Client.context.close().catch(() => {});
       if (player2Client) await player2Client.context.close().catch(() => {});
       await player1Client.context.close().catch(() => {});
       await gcClient.context.close().catch(() => {});

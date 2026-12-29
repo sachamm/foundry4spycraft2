@@ -903,6 +903,11 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
                     waitingCount,
                     primaryConflictRendered: Boolean(primaryConflict),
                     hasExtraContext: Boolean(extraContext),
+                    extraContextItemCount: extraContext
+                      ? extraContext.querySelectorAll(
+                          ":scope > .sc2-mission-strip, :scope > .conflict-strip, :scope > .readied-line, :scope > .waiting-defense-line"
+                        ).length
+                      : 0,
                     extraContextText: extraContext?.querySelector("summary")?.textContent?.trim() ?? null,
                     withTwoWeaponsAndContext,
                     railScrollHeight,
@@ -956,8 +961,10 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
                   `Precondition not observed: conflict-leading state not rendered (rendered=${conflictLead?.rendered}, primaryConflict=${conflictLead?.primaryConflictRendered}, waitingCount=${conflictLead?.waitingCount})`
                 );
               }
-              if (!conflictLead?.hasExtraContext) {
-                failures.push("Expected 1 waiting item (mission) in conflict-leading Agent Play state");
+              if (conflictLead?.extraContextItemCount !== 1) {
+                failures.push(
+                  `Expected exactly 1 waiting item (mission) in conflict-leading Agent Play state, got ${conflictLead?.extraContextItemCount}`
+                );
               }
               if (
                 conflictLead?.withTwoWeaponsAndContext === null ||

@@ -238,6 +238,9 @@ test("Payload diffing and secret scanning detect unauthorized wire disclosures",
   const cardTextHit = scanForForbiddenSecrets({ content: "<p>Check failed against DC 4739.</p>" }, dcSecret);
   assert.equal(cardTextHit.length, 1);
 
+  const pathOnlyNoHit = scanForForbiddenSecrets({ key_4739: "safe value" }, dcSecret);
+  assert.equal(pathOnlyNoHit.length, 0);
+
   assert.equal(
     isSpycraftOriginatedError({ stack: "at foo (http://127.0.0.1:30000/systems/spycraft2/module/x.mjs:10)" }),
     true
@@ -590,4 +593,52 @@ test("createOnceCleanup and createShutdownCoordinator wait for full cleanup on c
   await normalShutdown;
   assert.equal(shutdownFinished, true);
   assert.equal(exitAfterShutdown, true);
+});
+
+test("Gate 3 Part 1 report with deferred not-tested or missing IDs never passes and lists missing/not-tested IDs", () => {
+  const expected = ["g3-stationary-pointer-invalidation", "g3-penetrating-multihit-cover", "g3-mob-reload-checkpoints"];
+
+  // Case A: deferred checks recorded as not-tested -> INCOMPLETE (never PASS)
+  const deferredReport = createReport({
+    meta: { gitSha: "abc123", gitDirty: false, expectedCheckIds: expected },
+    gatesRequested: [3]
+  });
+  addCheck(deferredReport, { gate: 3, id: "g3-stationary-pointer-invalidation", title: "Stationary", status: "pass" });
+  addCheck(deferredReport, {
+    gate: 3,
+    id: "g3-penetrating-multihit-cover",
+    title: "Penetrating",
+    status: "not-tested",
+    reason: "Deferred to Part 2"
+  });
+  addCheck(deferredReport, {
+    gate: 3,
+    id: "g3-mob-reload-checkpoints",
+    title: "Mob",
+    status: "not-tested",
+    reason: "Deferred to Part 2"
+  });
+  const deferredSummary = summarizeReport(deferredReport);
+  assert.equal(deferredSummary.ok, false);
+  assert.equal(deferredSummary.incomplete, true);
+  assert.equal(deferredSummary.counts["not-tested"], 2);
+  const deferredMd = formatMarkdownReport(deferredReport);
+  assert.match(deferredMd, /- \*\*Overall:\*\* INCOMPLETE/);
+  assert.match(deferredMd, /g3-penetrating-multihit-cover/);
+  assert.match(deferredMd, /g3-mob-reload-checkpoints/);
+
+  // Case B: expected IDs omitted entirely -> INCOMPLETE and missingExpectedCheckIds lists every missing ID
+  const missingReport = createReport({
+    meta: { gitSha: "abc123", gitDirty: false, expectedCheckIds: expected },
+    gatesRequested: [3]
+  });
+  addCheck(missingReport, { gate: 3, id: "g3-stationary-pointer-invalidation", title: "Stationary", status: "pass" });
+  const missingSummary = summarizeReport(missingReport);
+  assert.equal(missingSummary.ok, false);
+  assert.equal(missingSummary.incomplete, true);
+  assert.deepEqual(missingSummary.missingCheckIds, ["g3-penetrating-multihit-cover", "g3-mob-reload-checkpoints"]);
+  const missingMd = formatMarkdownReport(missingReport);
+  assert.match(missingMd, /- \*\*Overall:\*\* INCOMPLETE/);
+  assert.match(missingMd, /g3-penetrating-multihit-cover/);
+  assert.match(missingMd, /g3-mob-reload-checkpoints/);
 });

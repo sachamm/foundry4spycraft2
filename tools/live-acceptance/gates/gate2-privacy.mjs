@@ -210,33 +210,66 @@ function scanClientForLeaks({ frames, excludedCoreKeys = [], surface, consoleEnt
   };
 }
 
-async function runCheck(report, only, { id, title }, fn) {
+let pendingGate2ResetErr = null;
+async function leadResetPreserveError(resetFn) {
+  try {
+    await resetFn();
+  } catch (err) {
+    pendingGate2ResetErr = err;
+  }
+}
+
+async function runCheckWithSweep(report, only, { id, title }, fn, getSweepPage) {
   if (!matchesOnlyFilter(id, only)) return;
   const t0 = Date.now();
+  pendingGate2ResetErr = null;
+  const sweepPageBefore = getSweepPage?.();
+  const beforeMsgIds =
+    sweepPageBefore && !sweepPageBefore.isClosed?.()
+      ? await sweepPageBefore.evaluate(() => [...(globalThis.game?.messages?.keys?.() ?? [])]).catch(() => null)
+      : null;
+  let status = "fail";
+  let reason = "";
+  let evidence = null;
+  let screenshot = null;
   try {
     const res = await fn();
-    addCheck(report, {
-      gate: 2,
-      id,
-      title,
-      status: res.status,
-      reason: res.reason ?? "",
-      evidence: res.evidence ?? null,
-      screenshot: res.screenshot ?? null,
-      durationMs: Date.now() - t0
-    });
-    console.log(`  [Gate 2] ${id}: ${res.status}`);
+    status = res.status;
+    reason = res.reason ?? "";
+    evidence = res.evidence ?? null;
+    screenshot = res.screenshot ?? null;
   } catch (err) {
+    status = "fail";
+    reason = err?.message ?? String(err);
+    evidence = { stack: String(err?.stack ?? "") };
+  } finally {
+    const sweepPageAfter = getSweepPage?.();
+    if (Array.isArray(beforeMsgIds) && sweepPageAfter && !sweepPageAfter.isClosed?.()) {
+      await sweepPageAfter
+        .evaluate(async prevIds => {
+          const prevSet = new Set(prevIds);
+          const toDelete = [...(globalThis.game?.messages ?? [])].filter(m => !prevSet.has(m.id)).map(m => m.id);
+          if (toDelete.length) await globalThis.ChatMessage.deleteDocuments(toDelete);
+        }, beforeMsgIds)
+        .catch(() => {});
+    }
+    if (pendingGate2ResetErr) {
+      const resetMsg = `resetFixtureHealth failed: ${pendingGate2ResetErr?.message ?? String(pendingGate2ResetErr)}`;
+      status = "fail";
+      reason = reason ? `${reason}; ${resetMsg}` : resetMsg;
+      pendingGate2ResetErr = null;
+    }
     addCheck(report, {
       gate: 2,
       id,
       title,
-      status: "fail",
-      reason: err?.message ?? String(err),
-      evidence: { stack: String(err?.stack ?? "") },
+      status,
+      reason,
+      evidence,
+      screenshot,
       durationMs: Date.now() - t0
     });
-    console.log(`  [Gate 2] ${id}: fail (${err?.message ?? err})`);
+    console.log(`  [Gate 2] ${id}: ${status}${status === "fail" && reason ? ` (${reason.slice(0, 120)})` : ""}`);
   }
 }
 
@@ -254,6 +287,7 @@ export async function runGate2PrivacyChecks({
 }) {
   const player1Page = player1Client.page;
   const player2Page = player2Client.page;
+  const runCheck = (rep, onlyFilter, meta, fn) => runCheckWithSweep(rep, onlyFilter, meta, fn, () => gcPage);
 
   // Ensure Welcome Tour / setup modals are dismissed, sidebar chat is expanded, and game is unpaused even when running --gate=2 standalone.
   await unpauseGame(gcPage);
@@ -1556,7 +1590,7 @@ export async function runGate2PrivacyChecks({
             { fx: fixtures, tId: hiddenTokId, wId: blastWeaponId, fId: flashWeaponId, mIds: createdMsgIds }
           )
           .catch(() => {});
-        await resetFixtureHealth(gcPage, fixtures).catch(() => {});
+        await leadResetPreserveError(async () => resetFixtureHealth(gcPage, fixtures));
       }
     }
   );
@@ -1965,7 +1999,7 @@ export async function runGate2PrivacyChecks({
             { fx: fixtures, orig: origState, mId: attackMsgId, wId: createdMeleeId }
           )
           .catch(() => {});
-        await resetFixtureHealth(gcPage, fixtures).catch(() => {});
+        await leadResetPreserveError(async () => resetFixtureHealth(gcPage, fixtures));
       }
     }
   );
