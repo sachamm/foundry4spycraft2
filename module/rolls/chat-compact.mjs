@@ -32,6 +32,8 @@ function compactSpendButtonLabel(btn) {
     }
   } else if (id === "generousControl" && full === "Generous teammate die") {
     compact = loc`Teammate die`;
+  } else if (id === "finishControl" && full === "Narrate and finish") {
+    compact = loc`Narrate`;
   }
   if (!compact || compact === full) return;
   btn.dataset.sc2CompactLabel = "true";

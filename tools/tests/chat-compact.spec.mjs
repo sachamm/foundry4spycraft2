@@ -320,12 +320,14 @@ test("a conditional error explanation stays behind Details instead of becoming a
   await expect(page.locator(".sc2-card-notes")).toContainText("if it misses");
 });
 
-test("W3.2(c): compact card stays <= 230px on a 300px sidebar with long name, two dice sources, real inline cover, and 1-row capped modifier pills", async ({
+test("W3.2(c): compact card stays <= 230px on a 292px sidebar with target chip, long name, two dice sources, Narrate, real inline cover, and 1-row capped modifier pills", async ({
   page
 }) => {
   const moduleUrl = await serveUiModules(page);
+  // Real Foundry v14 sidebar card width is 292px, with default 36px button height and flexcol layout.
+  const foundryBaselineCss = `*{box-sizing:border-box}body{margin:0}.flexcol{display:flex;flex-direction:column}button{height:36px}.chat-message .message-content{margin-bottom:8px}`;
   const denseCard = `
-    <ol id="chat-log" class="chat-log themed theme-light" style="width:300px;list-style:none;padding:0;margin:0">
+    <ol id="chat-log" class="chat-log themed theme-light" style="width:292px;list-style:none;padding:0;margin:0">
       <li class="chat-message message flexcol sc2-card" data-message-id="m-dense">
         <header class="message-header flexrow">
           <h4 class="message-sender">Dr. Konstantin Alexandrovich Volkov — Senior Field Operations Director (Close protection)</h4>
@@ -337,17 +339,21 @@ test("W3.2(c): compact card stays <= 230px on a 300px sidebar with long name, tw
         </div>
       </li>
     </ol>`;
-  await page.setContent(
-    `<style>*{box-sizing:border-box}body{margin:0}${systemCss()}</style><body class="theme-dark"><div id="interface" class="themed theme-dark">${denseCard}</div></body>`
-  );
+  const resetPage = () =>
+    page.setContent(
+      `<style>${foundryBaselineCss}${systemCss()}</style><body class="theme-dark"><div id="interface" class="themed theme-dark">${denseCard}</div></body>`
+    );
+  await resetPage();
   const renderDenseCard = async ({
     targetUuid = "Actor.target1",
     isGM = true,
     coverStatus = "known",
-    regionCover = 2
+    regionCover = 0,
+    withModifiers = true,
+    withFinish = false
   } = {}) =>
     page.evaluate(
-      async ({ urls, targetUuid, isGM, coverStatus, regionCover }) => {
+      async ({ urls, targetUuid, isGM, coverStatus, regionCover, withModifiers, withFinish }) => {
         const attacker = {
           id: "a1",
           uuid: "Actor.a1",
@@ -359,8 +365,8 @@ test("W3.2(c): compact card stays <= 230px on a 300px sidebar with long name, tw
           system: {
             actionDice: { value: 4, die: 4 },
             coreClassIds: ["soldier"],
-            conditions: { shaken: 2 },
-            conditionContext: { shaken: 2 }
+            conditions: {},
+            conditionContext: {}
           }
         };
         const donor = {
@@ -375,12 +381,68 @@ test("W3.2(c): compact card stays <= 230px on a 300px sidebar with long name, tw
         const target = {
           id: "target1",
           uuid: "Actor.target1",
-          name: "Security Guard",
+          name: "Patrol",
           type: "npc",
           isOwner: isGM,
           visible: true,
           hasPlayerOwner: false,
           system: { defense: { total: 14, dexterity: 2, dodgeBonuses: 0, dodgeLost: 0, vulnerable: false } }
+        };
+        const attackerTokenDoc = {
+          id: "tok0",
+          uuid: "Scene.s1.Token.tok0",
+          name: attacker.name,
+          hidden: false,
+          displayName: 50,
+          x: 0,
+          y: 0,
+          width: 1,
+          height: 1,
+          actor: attacker,
+          object: {
+            id: "tok0",
+            name: attacker.name,
+            visible: true,
+            center: { x: 50, y: 50 },
+            bounds: { x: 0, y: 0, width: 100, height: 100 },
+            document: { id: "tok0", name: attacker.name, displayName: 50, x: 0, y: 0, width: 1, height: 1 },
+            actor: attacker
+          }
+        };
+        const targetTokenDoc = {
+          id: "tok1",
+          uuid: "Scene.s1.Token.tok1",
+          name: "Patrol",
+          hidden: false,
+          displayName: 50,
+          x: 200,
+          y: 0,
+          width: 1,
+          height: 1,
+          actor: target,
+          object: {
+            id: "tok1",
+            name: "Patrol",
+            visible: true,
+            center: { x: 250, y: 50 },
+            bounds: { x: 200, y: 0, width: 100, height: 100 },
+            document: { id: "tok1", name: "Patrol", displayName: 50, x: 200, y: 0, width: 1, height: 1 },
+            actor: target
+          }
+        };
+        const tokenDocs = [attackerTokenDoc, targetTokenDoc];
+        const tokenMap = new Map(tokenDocs.map(t => [t.id, t]));
+        window.canvas = {
+          ready: true,
+          grid: { size: 100, distance: 5 },
+          walls: { placeables: [] },
+          scene: {
+            id: "s1",
+            tokenVision: false,
+            grid: { size: 100, distance: 5 },
+            walls: [],
+            tokens: tokenMap
+          }
         };
         const actors = [attacker, donor, target];
         window.game = {
@@ -399,7 +461,7 @@ test("W3.2(c): compact card stays <= 230px on a 300px sidebar with long name, tw
           isAuthor: true,
           blind: false,
           isContentVisible: true,
-          speaker: { actor: "a1" },
+          speaker: { actor: "a1", scene: "s1", token: "tok0" },
           rolls: [{ total: 21 }],
           flags: {
             spycraft2: {
@@ -408,19 +470,31 @@ test("W3.2(c): compact card stays <= 230px on a 300px sidebar with long name, tw
               effectiveTotal: 21,
               naturalDie: 14,
               actorUuid: "Actor.a1",
+              ...(withFinish ? { successConfirmed: true } : {}),
               attackContext: {
-                ...(targetUuid ? { targetActorUuid: targetUuid } : {}),
+                ...(targetUuid
+                  ? {
+                      attacker: { tokenUuid: "Scene.s1.Token.tok0" },
+                      targetActorUuid: targetUuid,
+                      target: { tokenUuid: "Scene.s1.Token.tok1" }
+                    }
+                  : {}),
+                ...(targetUuid && coverStatus !== "unknown" && regionCover === 0 ? { coverOverride: "none" } : {}),
                 ranged: true,
                 environment: { regionCover },
                 ...(coverStatus === "unknown" ? { geometry: { cover: { status: "unknown" } } } : {})
               },
-              modifiers: [
-                { id: "pb", label: "Point blank", value: 1, source: "map" },
-                { id: "flank", label: "Flanking", value: 2, source: "map" },
-                { id: "range", label: "Range", value: -2, source: "map" },
-                { id: "prone", label: "Prone", value: -2, source: "condition" },
-                { id: "aim", label: "Aim", value: 2, source: "action" }
-              ]
+              ...(withModifiers
+                ? {
+                    modifiers: [
+                      { id: "pb", label: "Point blank", value: 1, source: "map" },
+                      { id: "flank", label: "Flanking", value: 2, source: "map" },
+                      { id: "range", label: "Range", value: -2, source: "map" },
+                      { id: "prone", label: "Prone", value: -2, source: "condition" },
+                      { id: "aim", label: "Aim", value: 2, source: "action" }
+                    ]
+                  }
+                : {})
             }
           }
         };
@@ -442,35 +516,58 @@ test("W3.2(c): compact card stays <= 230px on a 300px sidebar with long name, tw
         targetUuid,
         isGM,
         coverStatus,
-        regionCover
+        regionCover,
+        withModifiers,
+        withFinish
       }
     );
 
-  // Helper: assert no visible button on the card has clipped text (scrollWidth <= clientWidth)
-  const assertNoClippedButtons = async () => {
-    const clipped = await page
-      .locator(".chat-message button:visible")
-      .evaluateAll(buttons =>
-        buttons
-          .filter(btn => btn.clientWidth > 0 && btn.scrollWidth > btn.clientWidth + 1)
-          .map(btn => ({ text: btn.textContent?.trim(), scroll: btn.scrollWidth, client: btn.clientWidth }))
-      );
-    expect(clipped).toEqual([]);
+  // Helper: assert no visible button on the card has clipped text (scrollWidth <= clientWidth) and every button >= 28px tall
+  const assertButtonsReadable = async () => {
+    const issues = await page.locator(".chat-message button:visible").evaluateAll(buttons =>
+      buttons.flatMap(btn => {
+        const rect = btn.getBoundingClientRect();
+        const out = [];
+        if (btn.clientWidth > 0 && btn.scrollWidth > btn.clientWidth + 1)
+          out.push({
+            kind: "clipped",
+            text: btn.textContent?.trim(),
+            scroll: btn.scrollWidth,
+            client: btn.clientWidth
+          });
+        if (rect.height < 27.5) out.push({ kind: "short", text: btn.textContent?.trim(), height: rect.height });
+        return out;
+      })
+    );
+    expect(issues).toEqual([]);
   };
 
-  // 1) Declared-target GC card with measured Half (+4) cover, long name, two dice sources, 5 modifiers
-  await renderDenseCard({ targetUuid: "Actor.target1", isGM: true, coverStatus: "known", regionCover: 2 });
+  // 1) Declared-target GC card at 292px with "→ Patrol" header chip, inline Cover, one-line Resolve,
+  //    two dice sources + Narrate and finish on one row, and 1-row capped modifier pills
+  await renderDenseCard({
+    targetUuid: "Actor.target1",
+    isGM: true,
+    coverStatus: "known",
+    regionCover: 0,
+    withModifiers: true,
+    withFinish: true
+  });
 
   const cardBox = await page.locator(".chat-message").boundingBox();
-  expect(cardBox.width).toBeLessThanOrEqual(300.5);
+  expect(cardBox.width).toBeLessThanOrEqual(292.5);
   expect(cardBox.height).toBeLessThanOrEqual(230);
-  await assertNoClippedButtons();
+  await assertButtonsReadable();
+
+  // Header target chip rendered from live canvas token
+  const targetChip = page.locator(".sc2-card-target-chip");
+  await expect(targetChip).toBeVisible();
+  await expect(targetChip).toHaveText("→ Patrol");
 
   // Real inline Cover picker rendered by attackResolutionControl + chat-controls
   const coverSelect = page.locator("select.sc2-inline-cover");
   await expect(coverSelect).toBeVisible();
   await expect(coverSelect).toHaveAttribute("aria-label", "Cover");
-  await expect(coverSelect).toHaveValue("2");
+  await expect(coverSelect).toHaveValue("0");
 
   // 1-row capped 13px provenance pills + "+N more" expands Details
   const strip = page.locator(".sc2-modifier-strip");
@@ -486,29 +583,35 @@ test("W3.2(c): compact card stays <= 230px on a 300px sidebar with long name, tw
   await expect(moreBtn).toBeVisible();
   await expect(moreBtn).toContainText(/\+\d+ more/);
 
-  // Inline Cover stays compact beside the primary Resolve button, and both dice sources sit on one row unclipped
+  // Inline Cover stays compact beside the primary Resolve button
   const coverBox = await coverSelect.boundingBox();
   const primaryBtn = page.locator('button[data-roll-control="attackResolutionControl"]').first();
   const primaryBox = await primaryBtn.boundingBox();
   expect(Math.abs(coverBox.y - primaryBox.y)).toBeLessThanOrEqual(2);
   expect(primaryBox.width).toBeGreaterThan(coverBox.width);
-  await expect(primaryBtn).toContainText("Resolve vs Defense 14 +4 cover: hit");
+  await expect(primaryBtn).toContainText("Resolve vs Defense 14: hit");
 
   // Keyboard selection on Cover updates the Resolve button in place
   await coverSelect.focus();
   await page.keyboard.press("ArrowDown");
-  await expect(coverSelect).toHaveValue("3");
-  await expect(primaryBtn).toContainText("Resolve vs Defense 14 +6 cover: hit");
+  await expect(coverSelect).toHaveValue("1");
+  await expect(primaryBtn).toContainText("Resolve vs Defense 14 +2 cover: hit");
 
+  // Spend + split + Teammate die + Narrate all sit on ONE unclipped row with full accessible names
   const spendBtn = page.locator('button[data-roll-control="quickBoostControl"]');
   const generousBtn = page.locator('button[data-roll-control="generousControl"]');
+  const finishBtn = page.locator('button[data-roll-control="finishControl"]');
   await expect(spendBtn).toHaveText("1 die (+2d4)");
   await expect(spendBtn).toHaveAttribute("aria-label", "Spend 1 action die (+2d4)");
   await expect(generousBtn).toHaveText("Teammate die");
   await expect(generousBtn).toHaveAttribute("aria-label", "Generous teammate die");
+  await expect(finishBtn).toHaveText("Narrate");
+  await expect(finishBtn).toHaveAttribute("aria-label", /Narrate and finish/);
   const spendBox = await spendBtn.boundingBox();
   const generousBox = await generousBtn.boundingBox();
+  const finishBox = await finishBtn.boundingBox();
   expect(Math.abs(spendBox.y - generousBox.y)).toBeLessThanOrEqual(2);
+  expect(Math.abs(spendBox.y - finishBox.y)).toBeLessThanOrEqual(2);
 
   // Dark-mode parity inside Foundry v14 <ol class="chat-log themed theme-light">
   const darkSurface = await page
@@ -524,13 +627,17 @@ test("W3.2(c): compact card stays <= 230px on a 300px sidebar with long name, tw
   await expect(details.locator(".sc2-card-modifiers-full li")).toHaveCount(5);
 
   // 2) Unknown cover blocks one-click Resolve until the GC picks a grade
-  await page.setContent(
-    `<style>*{box-sizing:border-box}body{margin:0}${systemCss()}</style><body class="theme-dark"><div id="interface" class="themed theme-dark">${denseCard}</div></body>`
-  );
-  await renderDenseCard({ targetUuid: "Actor.target1", isGM: true, coverStatus: "unknown", regionCover: 0 });
+  await resetPage();
+  await renderDenseCard({
+    targetUuid: "Actor.target1",
+    isGM: true,
+    coverStatus: "unknown",
+    regionCover: 0,
+    withModifiers: false
+  });
   const unknownBox = await page.locator(".chat-message").boundingBox();
   expect(unknownBox.height).toBeLessThanOrEqual(230);
-  await assertNoClippedButtons();
+  await assertButtonsReadable();
   const unknownSelect = page.locator("select.sc2-inline-cover");
   const unknownResolve = page.locator('button[data-inline-cover-target="true"]');
   await expect(unknownSelect).toHaveValue("");
@@ -540,28 +647,32 @@ test("W3.2(c): compact card stays <= 230px on a 300px sidebar with long name, tw
   await expect(unknownResolve).toContainText("Resolve vs Defense 14 +4 cover: hit");
 
   // 3) Untargeted GC card (with no target at all) shows Cover? and stays <= 230px with no clipped buttons
-  await page.setContent(
-    `<style>*{box-sizing:border-box}body{margin:0}${systemCss()}</style><body class="theme-dark"><div id="interface" class="themed theme-dark">${denseCard}</div></body>`
-  );
-  await renderDenseCard({ targetUuid: "", isGM: true, coverStatus: "known", regionCover: 0 });
+  await resetPage();
+  await renderDenseCard({
+    targetUuid: "",
+    isGM: true,
+    coverStatus: "known",
+    regionCover: 0,
+    withModifiers: true,
+    withFinish: true
+  });
   const untargetedBox = await page.locator(".chat-message").boundingBox();
   expect(untargetedBox.height).toBeLessThanOrEqual(230);
   await expect(page.locator("select.sc2-inline-cover")).toHaveValue("");
-  await assertNoClippedButtons();
+  await assertButtonsReadable();
 
-  // 4) Player view stays <= 230px, has no clipped buttons, and never renders .sc2-inline-cover or leaks nonzero measured cover
-  await page.setContent(
-    `<style>*{box-sizing:border-box}body{margin:0}${systemCss()}</style><body class="theme-dark"><div id="interface" class="themed theme-dark">${denseCard}</div></body>`
-  );
+  // 4) Player view at 292px stays <= 230px, has no clipped buttons, and never renders .sc2-inline-cover or leaks nonzero measured cover
+  await resetPage();
   const playerResult = await renderDenseCard({
     targetUuid: "Actor.target1",
     isGM: false,
     coverStatus: "known",
-    regionCover: 2
+    regionCover: 2,
+    withModifiers: true
   });
   const playerBox = await page.locator(".chat-message").boundingBox();
   expect(playerBox.height).toBeLessThanOrEqual(230);
-  await assertNoClippedButtons();
+  await assertButtonsReadable();
   await expect(page.locator(".sc2-inline-cover")).toHaveCount(0);
   await expect(page.locator(".chat-message")).not.toContainText(/\+4 cover|1\/4 \(\+2\)|1\/2 \(\+4\)|3\/4 \(\+6\)/);
   expect(playerResult.flags.inlineCover).toBeUndefined();

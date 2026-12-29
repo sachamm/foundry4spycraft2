@@ -1,16 +1,16 @@
 /* Chat cards posted by this system: a bar for who and what, a large result, then the next step. */
 .chat-message.sc2-card {
-  gap: 2px;
-  padding: var(--sc2-space-1) 6px;
+  gap: var(--sc2-space-hair);
+  padding: var(--sc2-space-hair) var(--sc2-space-1);
 }
 .chat-message.sc2-card .message-header {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   column-gap: var(--sc2-space-1);
   margin: 0;
-  padding: 2px 8px;
+  padding: 0 var(--sc2-space-1);
   color: var(--sc2-on-bar);
   background: var(--sc2-bar);
   border-radius: var(--sc2-radius);
@@ -43,10 +43,15 @@
   text-decoration-color: currentColor;
 }
 .chat-message.sc2-card .sc2-card-target-chip {
-  display: inline-block;
-  margin-left: 4px;
-  padding: 0 5px;
-  font: 600 var(--sc2-text-s)/1.5 var(--font-body, var(--font-primary, sans-serif));
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  height: auto;
+  min-height: var(--sc2-control-compact);
+  margin: 0;
+  margin-left: var(--sc2-space-1);
+  padding: 0 var(--sc2-space-1);
+  font: 600 var(--sc2-text-s) / 1.2 var(--font-body, var(--font-primary, sans-serif));
   color: var(--sc2-on-bar);
   background: transparent;
   border: 1px solid var(--sc2-on-bar-muted);
@@ -55,9 +60,9 @@
 .chat-message.sc2-card .message-header .flavor-text {
   flex: 1 1 100%;
   display: block;
-  margin-top: 1px;
+  margin-top: 0;
   font-size: var(--sc2-text-s);
-  line-height: 1.25;
+  line-height: 1.15;
   opacity: 0.92;
 }
 .chat-message.sc2-card .dice-roll {
@@ -69,7 +74,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--sc2-space-1) var(--sc2-space-2);
-  padding: 0 6px;
+  padding: 0 var(--sc2-space-1);
   background: var(--sc2-surface-raised);
   border: 1px solid var(--sc2-rule);
   border-bottom: 2px solid var(--sc2-bar-edge);
@@ -140,7 +145,10 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--sc2-space-1);
-  margin-top: 2px;
+  margin: 0;
+}
+.spycraft2.roll-controls.sc2-leading-controls {
+  margin-top: 0;
 }
 .spycraft2.roll-controls.sc2-leading-controls.sc2-has-inline-cover {
   flex-wrap: nowrap;
@@ -150,7 +158,7 @@
   :is(button.sc2-primary-action, button[data-inline-cover-target="true"]) {
   flex: 1 1 auto;
   min-width: 0;
-  padding: 2px 6px;
+  padding: var(--sc2-space-hair) var(--sc2-space-1);
   font-size: var(--sc2-text-s);
   line-height: 1.15;
 }
@@ -158,7 +166,7 @@
   flex: 0 0 auto;
   max-width: 84px;
   min-height: var(--sc2-control-compact);
-  padding: 1px 2px;
+  padding: 0 var(--sc2-space-hair);
   font-size: var(--sc2-text-s);
   color: var(--sc2-ink);
   background: var(--sc2-surface-raised);
@@ -171,12 +179,12 @@
 }
 .spycraft2.roll-controls.sc2-spend-close-row button {
   flex: 0 1 auto;
-  padding-inline: 4px;
+  padding-inline: var(--sc2-space-1);
   font-size: var(--sc2-text-s);
   white-space: nowrap;
 }
 .spycraft2.roll-controls.sc2-spend-close-row button.sc2-split-more {
-  min-width: 28px;
+  min-width: var(--sc2-control-compact);
 }
 .spycraft2.roll-controls.sc2-spend-close-row button[data-roll-control="finishControl"] {
   flex: 0 0 auto;
@@ -232,7 +240,7 @@
   align-items: baseline;
   column-gap: var(--sc2-space-2);
   border-left: 3px solid var(--sc2-action);
-  padding: 1px 6px;
+  padding: 0 var(--sc2-space-1);
   margin-bottom: 0;
   background: var(--sc2-surface-raised);
   color: var(--sc2-ink);
@@ -306,7 +314,7 @@
   flex-wrap: nowrap;
   align-items: center;
   gap: var(--sc2-space-1);
-  margin: 1px 0;
+  margin: 0;
   overflow: hidden;
 }
 .chat-message.sc2-card .sc2-modifier-pill {
@@ -325,8 +333,9 @@
 }
 .chat-message.sc2-card button.sc2-modifier-more {
   flex: 0 0 auto;
+  height: auto;
   min-height: var(--sc2-control-compact);
-  padding: 1px 6px;
+  padding: 0 var(--sc2-space-1);
   font-size: var(--sc2-text-s);
   line-height: 1.2;
   white-space: nowrap;
@@ -369,6 +378,8 @@
   border-color: var(--sc2-rule-strong);
 }
 .chat-message.sc2-card .message-content {
+  margin: 0;
+  padding: 0;
   color: var(--sc2-ink);
 }
 .chat-message.sc2-card .message-content a:not(.sc2-icon-button) {
@@ -412,7 +423,7 @@
 
 /* Rule notes and the system/table reminder, closed at the foot of the card (module/rolls/chat-compact.mjs). */
 .chat-message .spycraft2.sc2-card-details {
-  margin-top: 0;
+  margin: 0;
   font-size: var(--sc2-text-s);
   line-height: 1.35;
   color: var(--sc2-ink);
