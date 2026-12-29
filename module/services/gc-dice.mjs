@@ -106,9 +106,11 @@ export async function refreshGCDiceTransaction(controller, { allowRebind = false
   await refreshWorldSetting("spycraft2", "usagePeriods", world);
   await refreshWorldSetting("spycraft2", "usagePeriodReview", world);
   await refreshWorldSetting("spycraft2", "gcActionDice", world);
-  const current = gcDiceController({ required: !allowRebind, world });
-  if (!allowRebind && controller && current?.id !== controller.id)
-    throw new Refusal(loc`GC resource bookkeeping changed; retry using the current controller.`);
+  if (!allowRebind && controller) {
+    const current = gcDiceController({ required: true, world });
+    if (current.id !== controller.id)
+      throw new Refusal(loc`GC resource bookkeeping changed; retry using the current controller.`);
+  }
 }
 async function guarded(work) {
   requireGC();
