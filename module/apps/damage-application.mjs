@@ -5723,14 +5723,39 @@ export function installCoverLabelRefresh() {
   });
 }
 
-// A card drawn before the canvas was ready (a reload) read the scene without its tokens: once it is, the system's
-// cards in the log are drawn again, so their target lists and repair buttons match the map.
-globalThis.Hooks?.once?.("canvasReady", () => {
-  for (const node of globalThis.document?.querySelectorAll?.(".chat-message[data-message-id]") ?? []) {
-    const message = globalThis.game?.messages?.get?.(node.dataset.messageId);
-    if (message?.flags?.spycraft2) globalThis.ui?.chat?.updateMessage?.(message);
+// A card drawn before the canvas was ready (a reload) or before token vision resolved read the scene without
+// live token visibility: redraw recent target-bearing cards on canvasReady and (debounced) on sightRefresh.
+let visibilityRedrawTimer = null;
+export function refreshVisibleTargetCards({ delayMs = 80 } = {}) {
+  const run = () => {
+    visibilityRedrawTimer = null;
+    for (const node of globalThis.document?.querySelectorAll?.(".chat-message[data-message-id]") ?? []) {
+      const message = globalThis.game?.messages?.get?.(node.dataset.messageId);
+      const check = message?.flags?.spycraft2;
+      if (!check) continue;
+      if (
+        check.checkKind === "attack" ||
+        check.checkKind === "damage" ||
+        (check.checkKind === "note" && check.damageReport) ||
+        check.undo
+      ) {
+        Promise.resolve(globalThis.ui?.chat?.updateMessage?.(message)).catch(() => {});
+      }
+    }
+  };
+  if (delayMs <= 0) {
+    if (visibilityRedrawTimer) {
+      clearTimeout(visibilityRedrawTimer);
+      visibilityRedrawTimer = null;
+    }
+    run();
+    return;
   }
-});
+  if (visibilityRedrawTimer) clearTimeout(visibilityRedrawTimer);
+  visibilityRedrawTimer = setTimeout(run, delayMs);
+}
+globalThis.Hooks?.on?.("canvasReady", () => refreshVisibleTargetCards({ delayMs: 0 }));
+globalThis.Hooks?.on?.("sightRefresh", () => refreshVisibleTargetCards({ delayMs: 80 }));
 
 // A damage card counts against its attack card's hits: the attack card is drawn again, so its button moves on to the
 // next hit (or goes) as soon as the damage card posts.
@@ -5788,6 +5813,11 @@ globalThis.Hooks?.on?.("updateActor", refreshTargetDamageCards);
 globalThis.Hooks?.on?.("updateToken", (tokenDoc, changed) => {
   if (changed?.hidden === undefined && changed?.name === undefined) return;
   const actor = tokenDoc?.actor;
+  if (actor) refreshTargetDamageCards(actor);
+});
+globalThis.Hooks?.on?.("updateCombatant", (combatant, changed) => {
+  if (changed?.hidden === undefined) return;
+  const actor = combatant?.actor;
   if (actor) refreshTargetDamageCards(actor);
 });
 for (const hook of ["createActiveEffect", "updateActiveEffect", "deleteActiveEffect"])

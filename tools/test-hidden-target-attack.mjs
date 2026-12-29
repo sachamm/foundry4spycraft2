@@ -417,12 +417,71 @@ test("renderDamageResults and announcements mask hidden target names for non-see
     assert.ok(gmNotices.some(n => n.text.includes(`aimed at ${secretName}`)));
   }));
 
-test("maskTargetName and unmaskTargetName handle full and base names cleanly", () => {
-  const actor = { name: "Guard", token: { name: "Guard 2" } };
-  const masked = maskTargetName("6 lethal damage applied to Guard 2 (Guard)", actor);
-  assert.equal(masked, "6 lethal damage applied to the target (the target)");
+test("maskTargetName and unmaskTargetName handle full, base, codename and word boundaries cleanly", () => {
+  const actor = { name: "Guard", token: { name: "Guard 2" }, system: { codename: "Raven" } };
+  const masked = maskTargetName("6 lethal damage applied to Guard 2 (Guard), codename Raven; Guardian watches", actor);
+  assert.equal(masked, "6 lethal damage applied to the target (the target), codename the target; Guardian watches");
   assert.equal(
     unmaskTargetName("6 lethal damage applied to the target", "Guard 2"),
     "6 lethal damage applied to Guard 2"
   );
+});
+
+test("refreshVisibleTargetCards redraws cards rendered before canvasReady so seeing players get the name once vision loads", async () => {
+  const prevCanvas = globalThis.canvas;
+  const prevGame = globalThis.game;
+  const prevFromUuid = globalThis.fromUuidSync;
+  const prevDocument = globalThis.document;
+  const prevUi = globalThis.ui;
+  try {
+    const { secretName, targetActor, targetTokenDoc, playerUser } = setupScene({
+      hidden: false,
+      tokenVision: true,
+      tokenVisible: true,
+      canvasReady: false,
+      isGM: false
+    });
+    const attackCheck = {
+      checkKind: "attack",
+      actorUuid: "Actor.attacker",
+      baseFlavor: "Attack: Beretta 92",
+      rawTotal: 19,
+      effectiveTotal: 19,
+      attackContext: { targetActorUuid: targetActor.uuid, target: { tokenUuid: targetTokenDoc.uuid } }
+    };
+    const msg = {
+      id: "m-reload",
+      uuid: "ChatMessage.m-reload",
+      flavor: checkFlavor(attackCheck),
+      flags: { spycraft2: attackCheck }
+    };
+    globalThis.game.messages = new Map([[msg.id, msg]]);
+    globalThis.document = {
+      querySelectorAll: () => [{ dataset: { messageId: msg.id } }]
+    };
+
+    // Before canvasReady: seeing player gets neutral wording
+    assert.doesNotMatch(checkFlavor(attackCheck, { forViewer: true, user: playerUser }), new RegExp(secretName));
+
+    // Once canvasReady fires, refreshVisibleTargetCards triggers ui.chat.updateMessage(msg)
+    const redrawn = [];
+    globalThis.ui = {
+      chat: {
+        updateMessage: m => {
+          redrawn.push(m.id);
+        }
+      }
+    };
+    globalThis.canvas.ready = true;
+    const { refreshVisibleTargetCards } = await import("../module/apps/damage-application.mjs");
+    refreshVisibleTargetCards({ delayMs: 0 });
+    assert.deepEqual(redrawn, [msg.id]);
+    assert.match(checkFlavor(attackCheck, { forViewer: true, user: playerUser }), new RegExp(`at ${secretName}`));
+  } finally {
+    globalThis.canvas = prevCanvas;
+    globalThis.game = prevGame;
+    globalThis.fromUuidSync = prevFromUuid;
+    globalThis.document = prevDocument;
+    globalThis.ui = prevUi;
+  }
 });

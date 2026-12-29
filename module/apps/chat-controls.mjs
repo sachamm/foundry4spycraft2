@@ -28,7 +28,13 @@ export { renderDamageResults } from "../rolls/damage-results.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { automaticSkillSuccessSources, cunningPlanCheck, manualAdjustmentSource } from "../rules/class-checks.mjs";
 import { rerollEligibility } from "../rules/limited-uses.mjs";
-import { checkFlavor, checkCandidates, errorDecisionPending, viewerFlavor } from "../rules/outcomes.mjs";
+import {
+  attackTargetName,
+  checkFlavor,
+  checkCandidates,
+  errorDecisionPending,
+  viewerFlavor
+} from "../rules/outcomes.mjs";
 import {
   markedHappy,
   narratedCard,
@@ -1591,7 +1597,17 @@ function row(controls, context = {}) {
 
 function viewerTargetFlavor(message, check, user) {
   if (check?.checkKind !== "attack" || !check.baseFlavor) return null;
-  if (!check.attackResolution?.targetUuid && !check.attackContext?.targetActorUuid) return null;
+  const targetUuid = check.attackResolution?.targetUuid || check.attackContext?.targetActorUuid || "";
+  if (!targetUuid) return null;
+  const storedName = attackTargetName(check, { forViewer: false });
+  const viewerName = attackTargetName(check, { forViewer: true, user });
+  const flavor = String(message.flavor ?? "");
+  const neutralTarget = loc`the target`;
+  const needsViewerRewrite =
+    storedName !== viewerName ||
+    (viewerName === neutralTarget && !flavor.includes(neutralTarget)) ||
+    (viewerName !== neutralTarget && flavor.includes(`· ${loc`at ${neutralTarget}`}`));
+  if (!needsViewerRewrite) return null;
   const rendered = checkFlavor(check, { forViewer: true, user });
   return rendered !== message.flavor ? rendered : null;
 }

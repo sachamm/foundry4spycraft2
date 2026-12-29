@@ -47,7 +47,10 @@ function findTargetTokens(actor, { tokenUuid = "" } = {}) {
 export function isHiddenCombatant(actor) {
   if (!actor?.uuid) return false;
   const sceneId = viewedOrActiveScene()?.id ?? null;
-  const combats = [globalThis.game?.combat, ...values(globalThis.game?.combats)].filter(Boolean);
+  const activeCombat = globalThis.game?.combat ?? null;
+  const combats = [activeCombat, ...values(globalThis.game?.combats)].filter(
+    (combat, idx, arr) => combat && arr.indexOf(combat) === idx && (combat === activeCombat || combat.started === true)
+  );
   let sawAny = false;
   let sawVisible = false;
   for (const combat of combats) {
@@ -137,17 +140,21 @@ export function targetNameVisibleToAllPlayers(actor, { tokenUuid = "" } = {}) {
 }
 
 const escapeHtml = v => String(v).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+const escapeRegex = v => String(v).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Replace a target's known name variants in `text` with a neutral phrase. */
+/** Replace a target's known name variants in `text` with a neutral phrase, respecting word boundaries. */
 export function maskTargetName(text, target, { replacement = loc`the target`, html = false } = {}) {
   let out = String(text ?? "");
   if (!out || !target) return out;
-  const names = [...new Set([characterName(target), target.token?.name, target.name].filter(Boolean))].sort(
-    (a, b) => b.length - a.length
-  );
+  const names = [
+    ...new Set([characterName(target), target.token?.name, target.name, target.system?.codename].filter(Boolean))
+  ].sort((a, b) => b.length - a.length);
   for (const name of names) {
     const needle = html ? escapeHtml(name) : name;
-    if (needle) out = out.split(needle).join(replacement);
+    if (!needle) continue;
+    const prefix = /^\w/.test(needle) ? "\\b" : "";
+    const suffix = /\w$/.test(needle) ? "\\b" : "";
+    out = out.replace(new RegExp(`${prefix}${escapeRegex(needle)}${suffix}`, "g"), () => replacement);
   }
   return out;
 }
