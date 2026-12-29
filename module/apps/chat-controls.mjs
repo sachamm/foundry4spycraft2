@@ -1091,7 +1091,7 @@ function button(control, { message = null, expectedRevision = undefined } = {}) 
     if (!control.inlineCover) return element;
   }
   element.addEventListener("click", event => {
-    if (element.disabled) return;
+    if (element.disabled || element.getAttribute?.("aria-disabled") === "true") return;
     return runChatAction(element, () => {
       if (message && Number.isSafeInteger(expectedRevision)) {
         const liveCheck = message.flags?.spycraft2;

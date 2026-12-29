@@ -343,12 +343,22 @@ test("threat and error attack cards stay <= 230px at 292px for GC and rolling pl
     } else {
       await expect(confirmBtn, `${s.label} confirm visible text`).toHaveText("Awaits GC");
       await expect(confirmBtn, `${s.label} confirm aria-disabled`).toHaveAttribute("aria-disabled", "true");
-      await expect(confirmBtn, `${s.label} confirm has no native disabled attribute`).not.toHaveAttribute(
-        "disabled",
-        ""
-      );
+      expect(
+        await confirmBtn.evaluate(el => el.hasAttribute("disabled")),
+        `${s.label} confirm has no native disabled attribute`
+      ).toBe(false);
       await confirmBtn.focus();
       await expect(confirmBtn, `${s.label} confirm receives keyboard focus`).toBeFocused();
+      // Clicking or pressing Enter/Space on the aria-disabled button must never invoke a confirm handler.
+      const fired = await confirmBtn.evaluate(el => {
+        let count = 0;
+        const onClick = () => count++;
+        el.addEventListener("click", onClick);
+        el.click();
+        el.removeEventListener("click", onClick);
+        return count;
+      });
+      expect(fired, `${s.label} aria-disabled confirm blocks click`).toBe(0);
       await expect(confirmBtn, `${s.label} confirm accessible reason`).toHaveAccessibleName(
         /Waits for the GC to confirm.*settled by the GC/
       );
@@ -411,6 +421,8 @@ test("name shortening preserves whole emoji and wide Unicode characters without 
   const resolveText = await resolveBtn.textContent();
   expect(chipText).toMatch(/…$/);
   expect(resolveText).toMatch(/…$/);
+  expect(chipText).toContain("🕵️‍♂️");
+  expect(resolveText).toContain("🕵️‍♂️");
   expect(chipText.isWellFormed()).toBe(true);
   expect(resolveText.isWellFormed()).toBe(true);
   await expect(chip).toHaveAttribute("aria-label", `Locate ${emojiTarget} on the map`);

@@ -70,9 +70,21 @@ function compactSpendButtonLabel(btn) {
     btn.setAttribute("aria-disabled", "true");
     btn.setAttribute("aria-label", reason);
     btn.dataset.tooltip = reason;
-    btn.addEventListener?.("click", event => {
+    const block = event => {
       event.preventDefault();
       event.stopImmediatePropagation();
+    };
+    // Guard in capture phase on the row so earlier or ancestor listeners cannot fire on an aria-disabled button.
+    btn.parentElement?.addEventListener?.(
+      "click",
+      event => {
+        if (event.target === btn || btn.contains?.(event.target)) block(event);
+      },
+      true
+    );
+    btn.addEventListener?.("click", block, true);
+    btn.addEventListener?.("keydown", event => {
+      if (event.key === "Enter" || event.key === " ") block(event);
     });
   } else {
     if (!btn.getAttribute("aria-label")) btn.setAttribute("aria-label", full);
