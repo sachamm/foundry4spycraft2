@@ -619,14 +619,21 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
               const savedMissionState = await gcPage.evaluate(async fx => {
                 const g = globalThis.game;
                 const conflicts = structuredClone(g.settings.get("spycraft2", "conflicts") ?? {});
+                const prevMissionSetting = structuredClone(g.settings.get("spycraft2", "mission") ?? null);
                 await g.settings.set("spycraft2", "conflicts", {});
-                const mDoc = g.journal.get(fx.missionJournalId);
-                const mPage = mDoc?.pages?.contents?.[0] ?? null;
-                const prevStatus = mPage?.flags?.spycraft2?.mission?.status ?? null;
-                if (mPage && prevStatus === "in-play") {
-                  await mPage.update({ "flags.spycraft2.mission.status": "planned" });
+                if (prevMissionSetting) {
+                  await g.settings.set("spycraft2", "mission", {
+                    ...prevMissionSetting,
+                    active: false,
+                    state: "planned"
+                  });
                 }
-                return { conflicts, prevStatus };
+                const mDoc = g.journal.get(fx.missionJournalId);
+                const prevDocState = mDoc?.flags?.spycraft2?.mission?.state ?? null;
+                if (mDoc && prevDocState) {
+                  await mDoc.update({ "flags.spycraft2.mission.state": "planned" });
+                }
+                return { conflicts, prevMissionSetting, prevDocState };
               }, fixtures);
               let directBase;
               let baseShot;
@@ -667,10 +674,12 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
                     async ({ fx, saved }) => {
                       const g = globalThis.game;
                       await g.settings.set("spycraft2", "conflicts", saved.conflicts);
+                      if (saved.prevMissionSetting) {
+                        await g.settings.set("spycraft2", "mission", saved.prevMissionSetting);
+                      }
                       const mDoc = g.journal.get(fx.missionJournalId);
-                      const mPage = mDoc?.pages?.contents?.[0] ?? null;
-                      if (mPage && saved.prevStatus) {
-                        await mPage.update({ "flags.spycraft2.mission.status": saved.prevStatus });
+                      if (mDoc && saved.prevDocState) {
+                        await mDoc.update({ "flags.spycraft2.mission.state": saved.prevDocState });
                       }
                     },
                     { fx: fixtures, saved: savedMissionState }

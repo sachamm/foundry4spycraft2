@@ -1767,10 +1767,21 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
             .locator(`#chat .chat-log .chat-message[data-message-id="${dmgMsgId}"] button`)
             .filter({ hasText: /Apply/i })
             .first();
+          await applyBtn.waitFor({ state: "visible", timeout: 4000 }).catch(() => {});
           if ((await applyBtn.count()) > 0) {
             await applyBtn.scrollIntoViewIfNeeded().catch(() => {});
             await clickTracked(gcPage, applyBtn, counter, "hit-apply-damage");
-            await gcPage.waitForTimeout(650);
+            await gcPage
+              .waitForFunction(
+                ({ fx, tid, vit0 }) =>
+                  Number(
+                    globalThis.game.scenes.get(fx.scenes.tactical)?.tokens.get(tid)?.actor?.system?.vitality?.value ??
+                      vit0
+                  ) < vit0,
+                { fx: fixtures, tid: setup.targetTokId, vit0: origVit },
+                { timeout: 5000 }
+              )
+              .catch(() => {});
           }
         }
 
