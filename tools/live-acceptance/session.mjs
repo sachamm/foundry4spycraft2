@@ -172,12 +172,13 @@ export const IGNORED_RESET_FIELDS = Object.freeze(["_stats"]);
  * tokens, combatants, and combat round/turn to their exact seeded `toObject()` snapshots using
  * Foundry v14 record-patch operators, then verify complete source equality (failing on any diff).
  */
-export async function resetFixtureHealth(page, fixtures) {
+export async function resetFixtureHealth(page, fixtures, { extraPages = [] } = {}) {
   const result = await page.evaluate(
     async ({ fx, ignoredFields }) => {
       const g = globalThis.game;
       const { recordReplacementPatch, replacementEntry } =
         await import("/systems/spycraft2/module/rules/record-patch.mjs");
+      const rememberedMod = await import("/systems/spycraft2/module/apps/remembered-choices.mjs").catch(() => null);
       const ignored = new Set(ignoredFields);
 
       const canonicalize = (value, extraIgnored = null) => {
@@ -469,10 +470,51 @@ export async function resetFixtureHealth(page, fixtures) {
           diffs.push(`settings.spycraft2.mission differs at ${detail}`);
         }
       }
+      // Clear client-side remembered dialog choices for all fixture actors via the module's own `forgetChoices`.
+      if (rememberedMod?.forgetChoices && rememberedMod?.choiceKey) {
+        const allActors = [
+          ...Object.keys(base.actors ?? {}).map(id => g.actors.get(id)),
+          ...Object.keys(base.unlinkedActors ?? {}).map(tokId => scene?.tokens.get(tokId)?.actor)
+        ].filter(Boolean);
+        for (const actor of allActors) {
+          for (const item of actor.items ?? []) {
+            if (item.type === "weapon") rememberedMod.forgetChoices(rememberedMod.choiceKey("attack", actor, item.id));
+          }
+          for (const skillKey of Object.keys(actor.system?.skills ?? {})) {
+            rememberedMod.forgetChoices(rememberedMod.choiceKey("skill", actor, skillKey));
+          }
+        }
+      }
       return { ok: diffs.length === 0, diffs };
     },
     { fx: fixtures, ignoredFields: IGNORED_RESET_FIELDS }
   );
+
+  // Clear client-side remembered choices on any additional connected client pages too.
+  for (const extraPage of extraPages) {
+    if (!extraPage || extraPage === page || extraPage.isClosed?.()) continue;
+    await extraPage
+      .evaluate(async fx => {
+        const g = globalThis.game;
+        const rememberedMod = await import("/systems/spycraft2/module/apps/remembered-choices.mjs").catch(() => null);
+        if (!rememberedMod?.forgetChoices || !rememberedMod?.choiceKey) return;
+        const base = fx.seededBaseline ?? {};
+        const scene = g.scenes.get(fx.scenes?.tactical);
+        const allActors = [
+          ...Object.keys(base.actors ?? {}).map(id => g.actors.get(id)),
+          ...Object.keys(base.unlinkedActors ?? {}).map(tokId => scene?.tokens.get(tokId)?.actor)
+        ].filter(Boolean);
+        for (const actor of allActors) {
+          for (const item of actor.items ?? []) {
+            if (item.type === "weapon") rememberedMod.forgetChoices(rememberedMod.choiceKey("attack", actor, item.id));
+          }
+          for (const skillKey of Object.keys(actor.system?.skills ?? {})) {
+            rememberedMod.forgetChoices(rememberedMod.choiceKey("skill", actor, skillKey));
+          }
+        }
+      }, fixtures)
+      .catch(() => {});
+  }
 
   if (!result.ok) {
     throw new Error(`resetFixtureHealth verification failed:\n- ${result.diffs.join("\n- ")}`);

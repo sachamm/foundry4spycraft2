@@ -848,6 +848,84 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
               const shot = await captureScreenshot(player1Page, outDir, `g1-agent-play-${theme}-${vp.label}.png`);
               m.baseScreenshot = baseShot;
 
+              // Second stress measurement: conflict leading (no waiting defense, conflict as primary strip,
+              // mission as single waiting extra) — guards the taller 592px #884 case under the same 594px limit.
+              let conflictLead;
+              let conflictLeadShot;
+              try {
+                await gcPage.evaluate(async msgId => {
+                  await globalThis.game.messages.get(msgId)?.update?.({ "flags.spycraft2.superseded": true });
+                }, stressSetup.waitingMsgId);
+                await player1Page.evaluate(async actorId => {
+                  const actor = globalThis.game.actors.get(actorId);
+                  await actor.sheet.render({ force: true });
+                }, fixtures.layoutStressAgentId);
+                await player1Page.waitForTimeout(550);
+
+                conflictLead = await player1Page.evaluate(async actorId => {
+                  const actor = globalThis.game.actors.get(actorId);
+                  const el = actor?.sheet?.element;
+                  if (!el) return { rendered: false };
+                  const { waitingDefenseChecks } = await import("/systems/spycraft2/module/apps/target-response.mjs");
+                  const waitingCount = waitingDefenseChecks(actor).length;
+                  const sheetRect = el.getBoundingClientRect();
+                  const dash = el.querySelector(".play-dashboard");
+                  const railScroll = el.querySelector(".rail-scroll");
+                  const boostBtn = el.querySelector('[data-action="boostDefense"]');
+                  const weapons = [...el.querySelectorAll(".dashboard-weapons .sc2-weapon")];
+                  const skills = el.querySelector(".dashboard-skills");
+                  const primaryConflict = el.querySelector(".play-dashboard > .conflict-strip");
+                  const extraContext = el.querySelector(".sc2-extra-context");
+                  const dashTop = dash ? dash.getBoundingClientRect().top : 0;
+                  const thirdWeaponDelta =
+                    weapons[2] && weapons[1]
+                      ? weapons[2].getBoundingClientRect().bottom - weapons[1].getBoundingClientRect().bottom
+                      : weapons[2]
+                        ? weapons[2].getBoundingClientRect().height
+                        : 0;
+                  const skillsBottom = skills ? skills.getBoundingClientRect().bottom : 0;
+                  const withTwoWeaponsAndContext =
+                    skills && dash ? Math.round(skillsBottom - dashTop - thirdWeaponDelta) : null;
+                  const railScrollHeight = railScroll ? Math.round(railScroll.scrollHeight) : null;
+                  const railClientHeight = railScroll ? Math.round(railScroll.clientHeight) : null;
+                  const railNoScroll =
+                    railScrollHeight !== null && railClientHeight !== null
+                      ? railScrollHeight <= railClientHeight + 1
+                      : false;
+                  let boostVisible = false;
+                  if (boostBtn) {
+                    const br = boostBtn.getBoundingClientRect();
+                    boostVisible =
+                      br.width > 0 && br.height > 0 && br.top >= sheetRect.top - 1 && br.bottom <= sheetRect.bottom + 1;
+                  }
+                  return {
+                    rendered: true,
+                    waitingCount,
+                    primaryConflictRendered: Boolean(primaryConflict),
+                    hasExtraContext: Boolean(extraContext),
+                    extraContextText: extraContext?.querySelector("summary")?.textContent?.trim() ?? null,
+                    withTwoWeaponsAndContext,
+                    railScrollHeight,
+                    railClientHeight,
+                    railNoScroll,
+                    boostVisible
+                  };
+                }, fixtures.layoutStressAgentId);
+                conflictLeadShot = await captureScreenshot(
+                  player1Page,
+                  outDir,
+                  `g1-agent-play-conflict-lead-${theme}-${vp.label}.png`
+                );
+              } finally {
+                await gcPage
+                  .evaluate(async msgId => {
+                    await globalThis.game.messages.get(msgId)?.update?.({ "flags.spycraft2.superseded": false });
+                  }, stressSetup.waitingMsgId)
+                  .catch(() => {});
+              }
+              m.conflictLeading = conflictLead;
+              m.conflictLeadingScreenshot = conflictLeadShot;
+
               const failures = [];
               if (!m.rendered) failures.push("Agent sheet did not render");
               if (!stressSetup.shakenActive || !m.shakenStampPresent) {
@@ -869,7 +947,34 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
                 failures.push(`base blocks height ${m.baseBlocksOnly}px > 482px`);
               }
               if (m.withTwoWeaponsAndContext === null || m.withTwoWeaponsAndContext > 594) {
-                failures.push(`base + context (2 weapons) height ${m.withTwoWeaponsAndContext}px > 594px`);
+                failures.push(
+                  `base + context (2 weapons, defense leading) height ${m.withTwoWeaponsAndContext}px > 594px`
+                );
+              }
+              if (!conflictLead?.rendered || !conflictLead.primaryConflictRendered || conflictLead.waitingCount !== 0) {
+                failures.push(
+                  `Precondition not observed: conflict-leading state not rendered (rendered=${conflictLead?.rendered}, primaryConflict=${conflictLead?.primaryConflictRendered}, waitingCount=${conflictLead?.waitingCount})`
+                );
+              }
+              if (!conflictLead?.hasExtraContext) {
+                failures.push("Expected 1 waiting item (mission) in conflict-leading Agent Play state");
+              }
+              if (
+                conflictLead?.withTwoWeaponsAndContext === null ||
+                conflictLead?.withTwoWeaponsAndContext === undefined ||
+                conflictLead.withTwoWeaponsAndContext > 594
+              ) {
+                failures.push(
+                  `base + context (2 weapons, conflict leading) height ${conflictLead?.withTwoWeaponsAndContext}px > 594px`
+                );
+              }
+              if (conflictLead && !conflictLead.railNoScroll) {
+                failures.push(
+                  `rail scrolls in conflict-leading state (${conflictLead.railScrollHeight} > ${conflictLead.railClientHeight})`
+                );
+              }
+              if (conflictLead && !conflictLead.boostVisible) {
+                failures.push("Boost Defense control is not visible in conflict-leading state");
               }
               if (!m.railNoScroll) {
                 failures.push(`rail scrolls (${m.railScrollHeight} > ${m.railClientHeight})`);
@@ -1161,6 +1266,7 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
           overflowingRowCount,
           scrollWidth: combatTab ? Math.round(combatTab.scrollWidth) : 0,
           clientWidth: combatTab ? Math.round(combatTab.clientWidth) : 0,
+          listFound: Boolean(trackerList),
           listScrollWidth: trackerList ? Math.round(trackerList.scrollWidth) : 0,
           listClientWidth: trackerList ? Math.round(trackerList.clientWidth) : 0,
           combatantsRendered: rows.length
@@ -1171,6 +1277,7 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
         m.width >= 280 &&
         m.width <= 320 &&
         m.combatantsRendered >= 12 &&
+        m.listFound &&
         m.scrollWidth <= m.clientWidth + 4 &&
         m.listScrollWidth <= m.listClientWidth + 4 &&
         m.overflowingRowCount === 0;
