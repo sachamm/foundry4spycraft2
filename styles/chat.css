@@ -183,8 +183,11 @@
 }
 .spycraft2.roll-controls.sc2-spend-close-row button {
   flex: 0 1 auto;
+  max-width: 100%;
   padding-inline: var(--sc2-space-1);
   font-size: var(--sc2-text-s);
+}
+.spycraft2.roll-controls.sc2-spend-close-row button[data-sc2-spend-close="true"] {
   white-space: nowrap;
 }
 .spycraft2.roll-controls.sc2-spend-close-row button.sc2-split-more {
@@ -418,6 +421,14 @@
   color: var(--sc2-action);
   background: var(--sc2-surface-raised);
   border: 1px solid var(--sc2-rule);
+}
+.chat-message.sc2-card button[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.chat-message.sc2-card button[aria-disabled="true"]:focus-visible {
+  outline: 2px solid var(--sc2-focus-color, var(--sc2-action));
+  outline-offset: 1px;
 }
 .spycraft2.roll-controls button.sc2-quiet-action:hover {
   color: var(--sc2-ink-strong);

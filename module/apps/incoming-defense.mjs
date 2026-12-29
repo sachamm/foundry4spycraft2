@@ -71,7 +71,6 @@ export function quickDefensePlan(
   if (combatStanceState(system)?.key) addInput("stance", loc`Stance`);
   if (activeAnticipations(actor).length > 0) addInput("anticipate", loc`Anticipate`);
   if (system.duelingBasics?.opponentUuid && feats.includes("Dueling Basics")) addInput("dueling", loc`Dueling Basics`);
-  if (feats.includes("Whirling Stance")) addInput("whirling", loc`Whirling Stance`);
   if (known.humanShieldPossible === true || Number(known.humanShieldDefense) > 0) {
     addInput("humanShield", loc`Human shield`);
   }

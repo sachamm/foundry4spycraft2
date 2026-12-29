@@ -488,7 +488,7 @@ export function skillDialogOwnership(actor, key, checks = []) {
   if (feats.has("Ambush Supremacy")) timingReductionOptions.add("ambushSupremacy");
   if (feats.has("Simply Irresistible") && ["impress", "networking"].includes(key))
     timingReductionOptions.add("irresistible");
-  if (key === "networking" && (system.contacts?.length || feats.has("Contact"))) {
+  if (key === "networking" && system.contacts?.length) {
     timingReductionOptions.add("contactMission");
     timingReductionOptions.add("contactFeat");
   }

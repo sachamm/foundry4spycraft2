@@ -37,6 +37,8 @@ export function overlaps(token, rect, size) {
 }
 
 export function squareFacts(token, offset, maximum) {
+  if (!Number.isFinite(maximum) || maximum <= 0)
+    throw new Refusal(loc`Set this weapon’s range increment and category before placing fire on the map.`);
   const { grid, dimensions } = canvas;
   const corner = grid.getTopLeftPoint(offset),
     center = grid.getCenterPoint(offset);
@@ -154,7 +156,13 @@ export async function pickSquares(token, count) {
     );
     view.addEventListener("pointercancel", () => finish(null), opts);
     window.addEventListener("keydown", key, opts);
-    window.addEventListener("blur", () => finish(null), opts);
+    window.addEventListener(
+      "blur",
+      event => {
+        if (event.target === window) finish(null);
+      },
+      { signal: abort.signal }
+    );
     paint();
   });
 }
@@ -164,6 +172,8 @@ export async function prepareStrafe(actor, item, options) {
   if (!token) return options;
   const preview = actor.weaponAttack(item, options);
   if (preview.fireAction?.blocked) throw new Refusal(preview.fireAction.reason);
+  if (!Number.isFinite(preview.maximumRange) || preview.maximumRange <= 0)
+    throw new Refusal(loc`Set this weapon’s range increment and category before placing fire on the map.`);
   const cells = await pickSquares(token, preview.fireAction?.squares);
   if (!cells) return null;
   const inspect = () =>

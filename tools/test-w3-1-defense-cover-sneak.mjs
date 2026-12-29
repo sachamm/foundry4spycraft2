@@ -260,7 +260,8 @@ test("W3.1(b): open defender-side conditional inputs hide Send Defense N and mak
     uuid: "Actor.def-open",
     name: "Agent Rook",
     system: {
-      activeFeatNames: ["Dueling Basics", "Whirling Stance"],
+      activeFeatNames: ["Dueling Basics", "Staff Basics"],
+      combatStance: { version: 1, id: "s1", key: "whirling" },
       duelingBasics: { opponentUuid: "Actor.foe", opponentName: "Foe" },
       weaponSpecialist: { abilities: ["Foibles"], proficiencies: ["handgun"] }
     }
@@ -273,7 +274,7 @@ test("W3.1(b): open defender-side conditional inputs hide Send Defense N and mak
   );
   assert.equal(checkOpen.eligible, false);
   const ids = checkOpen.openInputs.map(i => i.id);
-  for (const id of ["dueling", "whirling", "foibles", "laserDamage", "securityDevice", "terrainCover"]) {
+  for (const id of ["dueling", "stance", "foibles", "laserDamage", "securityDevice", "terrainCover"]) {
     assert.ok(ids.includes(id));
   }
   assert.match(openDefenseInputPrompt(checkOpen.openInputs), /^Check: /);

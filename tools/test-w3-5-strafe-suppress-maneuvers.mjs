@@ -1,9 +1,20 @@
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { escapeHTML } from "./lib/fake-foundry.mjs";
 import { attackDamageBasis, newDamageHitLedger, reserveDamageHit } from "../module/rules/attack-damage-hits.mjs";
 import assert from "node:assert/strict";
 import { systemDialog } from "../module/apps/dialog-theme.mjs";
-import { pickSquares, resolveStrafe, validChain, strafeRows } from "../module/apps/fire-squares.mjs";
+import {
+  pickSquares,
+  prepareStrafe,
+  resolveStrafe,
+  squareFacts,
+  validChain,
+  strafeRows
+} from "../module/apps/fire-squares.mjs";
+import { firearmDefaults, rangedAttackContext } from "../module/rules/firearms.mjs";
+import { weaponAttack } from "../module/rules/gear.mjs";
+import { SPYCRAFT as cfg } from "../module/config.mjs";
 import {
   recoverFire,
   suppressiveAttack,
@@ -219,6 +230,7 @@ test("GC rechecks occupancy and ownership, spends five, deduplicates committed m
   };
   globalThis.fromUuidSync = id => docs.get(id);
   globalThis.canvas = {
+    ready: true,
     scene,
     grid: {
       type: 1,
@@ -649,4 +661,414 @@ test("Bull Rush accounts for Size and both critical directions, and rechecks int
     [400, 500]
   );
   for (const x of [100, 200, 300, 400, 500]) assert.throws(() => moves((t, from, to) => to.x !== x));
+});
+
+const shippedWeapons = JSON.parse(readFileSync(new URL("../src/data/equipment.json", import.meta.url))).weapons;
+function shippedWeaponItem(name, overrides = {}) {
+  const row = shippedWeapons.find(w => w.name === name);
+  assert.ok(row, `shipped weapon not found: ${name}`);
+  const defaults = firearmDefaults(row.sourceTable, row.qualities, row.name);
+  const profKey =
+    {
+      "Submachine gun": "submachineGun",
+      Rifle: "rifle",
+      "Exotic (Hurled)": "exoticHurled",
+      Hurled: "hurled"
+    }[row.proficiency] ?? row.proficiency;
+  return {
+    id: `w-${row.num}`,
+    uuid: `Item.w-${row.num}`,
+    name: row.name,
+    type: "weapon",
+    system: {
+      equipped: true,
+      carried: true,
+      range: row.range,
+      recoil: row.recoil,
+      ammo: row.ammo,
+      qualities: row.qualities,
+      damage: row.damage,
+      errorThreat: row.errorThreat,
+      proficiency: profKey,
+      ...defaults,
+      ...(row.maxRangeIncrements ? { maxRangeIncrements: row.maxRangeIncrements } : {}),
+      shotsLoaded: 20,
+      shotsSpare: 0,
+      ...overrides
+    }
+  };
+}
+
+function realShooterSystem({ str = 14, dex = 16, feats = [] } = {}) {
+  return {
+    size: "Medium",
+    bab: 4,
+    abilities: {
+      str: { value: str, mod: Math.floor((str - 10) / 2) },
+      dex: { value: dex, mod: Math.floor((dex - 10) / 2) }
+    },
+    proficiencyTotals: {
+      submachineGun: { proficient: true },
+      rifle: { proficient: true },
+      exoticHurled: { proficient: true },
+      hurled: { proficient: true }
+    },
+    activeFeatNames: feats
+  };
+}
+
+test("unmeasured rangedAttackContext and weaponAttack report range increment and maximum range without penalty or block (#879)", () => {
+  const smg = shippedWeaponItem("CZ Skorpion .32 ACP");
+  const baseSys = realShooterSystem();
+  const quick = weaponAttack(baseSys, smg.system, cfg);
+  assert.equal(quick.rangeKnown, false);
+  assert.equal(quick.rangePenalty, 0);
+  assert.equal(quick.rangeBlocked, false);
+  assert.equal(quick.blocked, false);
+  assert.equal(quick.rangeIncrement, 20);
+  assert.equal(quick.maxIncrements, 10);
+  assert.equal(quick.maximumRange, 200);
+  assert.match(quick.notes, /Range not measured; this quick roll has no distance modifier\./);
+
+  // Range feats adjust both increment and maximum range even when unmeasured.
+  const boosted = weaponAttack(realShooterSystem({ feats: ["Marksmanship Supremacy"] }), smg.system, cfg);
+  assert.equal(boosted.rangeKnown, false);
+  assert.equal(boosted.rangePenalty, 0);
+  assert.equal(boosted.rangeBlocked, false);
+  assert.equal(boosted.rangeIncrement, 40);
+  assert.equal(boosted.maximumRange, 400);
+
+  // Hurled weapons apply the Strength rule to maxIncrements and maximumRange when unmeasured.
+  const atlatl = shippedWeaponItem("Atlatl");
+  const hurled = weaponAttack(realShooterSystem({ str: 14 }), atlatl.system, cfg);
+  assert.equal(hurled.rangeKnown, false);
+  assert.equal(hurled.rangePenalty, 0);
+  assert.equal(hurled.rangeBlocked, false);
+  assert.equal(hurled.rangeIncrement, 30);
+  assert.equal(hurled.maxIncrements, 6);
+  assert.equal(hurled.maximumRange, 180);
+
+  // Missing range data never blocks an ordinary quick roll.
+  const noRange = weaponAttack(baseSys, { ...smg.system, range: 0 }, cfg);
+  assert.equal(noRange.rangeKnown, false);
+  assert.equal(noRange.rangeBlocked, false);
+  assert.equal(noRange.blocked, false);
+  assert.equal(noRange.maximumRange, undefined);
+
+  const noCategory = rangedAttackContext(baseSys, { range: 20, proficiency: "rifle" });
+  assert.equal(noCategory.rangeKnown, false);
+  assert.equal(noCategory.rangeBlocked, false);
+  assert.equal(noCategory.rangeIncrement, 20);
+  assert.equal(noCategory.maximumRange, undefined);
+});
+
+test("Suppressive Fire, Strafe, and Cover Fire work end-to-end with real weaponAttack and a shipped weapon (#879)", async t => {
+  const prevGame = globalThis.game,
+    prevCanvas = globalThis.canvas,
+    prevConfig = globalThis.CONFIG,
+    prevChatMessage = globalThis.ChatMessage,
+    prevFromUuid = globalThis.fromUuidSync,
+    prevPIXI = globalThis.PIXI,
+    prevHooks = globalThis.Hooks,
+    prevWindow = globalThis.window,
+    prevUi = globalThis.ui;
+  t.after(() => {
+    globalThis.game = prevGame;
+    globalThis.canvas = prevCanvas;
+    globalThis.CONFIG = prevConfig;
+    globalThis.ChatMessage = prevChatMessage;
+    globalThis.fromUuidSync = prevFromUuid;
+    globalThis.PIXI = prevPIXI;
+    globalThis.Hooks = prevHooks;
+    globalThis.window = prevWindow;
+    globalThis.ui = prevUi;
+  });
+
+  const smg = shippedWeaponItem("CZ Skorpion .32 ACP"); // lightSMG, range 20, maxIncrements 10 => maximumRange 200
+  const sys = realShooterSystem();
+  const docs = new Map();
+  let measuredDist = 50;
+  let sightBlocked = false;
+
+  const scene = {
+    tokens: [],
+    regions: [],
+    async createEmbeddedDocuments(type, [data]) {
+      const region = {
+        ...data,
+        uuid: "region-879",
+        delete: async () => {
+          scene.regions = [];
+          docs.delete("region-879");
+        }
+      };
+      scene.regions.push(region);
+      docs.set("region-879", region);
+      return [region];
+    }
+  };
+  const actor = {
+    id: "shooter879",
+    uuid: "Actor.shooter879",
+    system: sys,
+    testUserPermission: () => true,
+    weaponAttack: (item, opts = {}) => weaponAttack(sys, item.system, cfg, "agent", opts)
+  };
+  smg.parent = actor;
+  smg.update = async patch => {
+    if ("system.shotsLoaded" in patch) smg.system.shotsLoaded = patch["system.shotsLoaded"];
+    for (const [k, v] of Object.entries(patch)) {
+      if (k.startsWith("flags.spycraft2.mobAmmoReceipts.")) {
+        smg.flags ??= { spycraft2: { mobAmmoReceipts: {} } };
+        smg.flags.spycraft2.mobAmmoReceipts[k.split(".").at(-1)] = v;
+      }
+    }
+  };
+
+  const tokenDoc = {
+    ...mover,
+    uuid: "Token.shooter879",
+    parent: scene,
+    actor,
+    object: {
+      center: { x: 50, y: 50 },
+      actor,
+      document: null
+    },
+    disposition: 1,
+    x: 0,
+    y: 0
+  };
+  tokenDoc.object.document = tokenDoc;
+  actor.getActiveTokens = () => [tokenDoc.object];
+
+  const enemyActor = {
+    id: "enemy879",
+    uuid: "Actor.enemy879",
+    effects: [],
+    async createEmbeddedDocuments(type, [data]) {
+      this.effects.push({
+        ...data,
+        delete: async () => {
+          this.effects = [];
+        }
+      });
+    }
+  };
+  const enemyDoc = {
+    ...mover,
+    uuid: "Token.enemy879",
+    parent: scene,
+    actor: enemyActor,
+    object: { center: { x: 650, y: 50 }, actor: enemyActor, document: null },
+    disposition: -1,
+    x: 600,
+    y: 0
+  };
+  enemyDoc.object.document = enemyDoc;
+  enemyActor.getActiveTokens = () => [enemyDoc.object];
+
+  const combat = {
+    started: true,
+    id: "combat-879",
+    turns: [
+      { token: tokenDoc, actor },
+      { token: enemyDoc, actor: enemyActor }
+    ],
+    round: 1,
+    turn: 0
+  };
+  const gm = { isGM: true, id: "gm-879" };
+  globalThis.game = {
+    user: gm,
+    users: Object.assign([gm], { activeGM: gm }),
+    combat,
+    combats: new Map([["combat-879", combat]]),
+    messages: [],
+    settings: { get: (_, key) => (key === "mapMeasure" || key === "countAmmunition" ? true : undefined) }
+  };
+  globalThis.fromUuidSync = id => docs.get(id);
+  globalThis.CONFIG = {
+    Canvas: {
+      polygonBackends: {
+        sight: { testCollision: () => sightBlocked }
+      }
+    }
+  };
+  globalThis.canvas = {
+    ready: true,
+    scene,
+    tokens: { placeables: [tokenDoc.object, enemyDoc.object], controlled: [tokenDoc.object] },
+    grid: {
+      type: 1,
+      size: 100,
+      distance: 5,
+      getOffset: p => ({ i: Math.floor(p.y / 100), j: Math.floor(p.x / 100) }),
+      getTopLeftPoint: o => ({ x: o.j * 100, y: o.i * 100 }),
+      getCenterPoint: o => ({ x: o.j * 100 + 50, y: o.i * 100 + 50 }),
+      measurePath: () => ({ distance: measuredDist })
+    },
+    dimensions: { sceneRect: { contains: () => true } }
+  };
+  globalThis.ChatMessage = {
+    create: async data => {
+      const card = {
+        ...data,
+        author: gm,
+        id: "card-879-" + game.messages.length,
+        uuid: "ChatMessage.card879",
+        async update(patch) {
+          for (const [k, v] of Object.entries(patch)) this.flags.spycraft2.suppression[k.split(".").at(-1)] = v;
+        },
+        async delete() {
+          docs.delete(this.uuid);
+        }
+      };
+      docs.set(card.uuid, card);
+      game.messages.push(card);
+      return card;
+    }
+  };
+  docs.set(tokenDoc.uuid, tokenDoc);
+  docs.set(actor.uuid, actor);
+  docs.set(smg.uuid, smg);
+  docs.set(enemyDoc.uuid, enemyDoc);
+  docs.set(enemyActor.uuid, enemyActor);
+
+  // 1. Suppressive Fire: accepts clear square in range (50 ft. <= 200 ft.), refuses beyond max range (205 ft.) and blocked line.
+  measuredDist = 205;
+  await assert.rejects(
+    placeFire(
+      {
+        tokenUuid: tokenDoc.uuid,
+        actorUuid: actor.uuid,
+        weaponUuid: smg.uuid,
+        ammoSourceId: smg.id,
+        offset: cell(1, 1)
+      },
+      gm
+    ),
+    /Choose a square in range/
+  );
+  measuredDist = 50;
+  sightBlocked = true;
+  await assert.rejects(
+    placeFire(
+      {
+        tokenUuid: tokenDoc.uuid,
+        actorUuid: actor.uuid,
+        weaponUuid: smg.uuid,
+        ammoSourceId: smg.id,
+        offset: cell(1, 1)
+      },
+      gm
+    ),
+    /Choose a square in range/
+  );
+  sightBlocked = false;
+  const cardUuid = await placeFire(
+    { tokenUuid: tokenDoc.uuid, actorUuid: actor.uuid, weaponUuid: smg.uuid, ammoSourceId: smg.id, offset: cell(1, 1) },
+    gm
+  );
+  assert.equal(cardUuid, "ChatMessage.card879");
+  assert.equal(smg.system.shotsLoaded, 15);
+
+  // Zone crossing applies the penalty and expiry cleans it up.
+  await onCommittedMove(enemyDoc, {
+    id: "m1",
+    origin: { x: 0, y: 100 },
+    passed: { waypoints: [{ x: 200, y: 100 }] }
+  });
+  assert.equal(enemyActor.effects.length, 1);
+  combat.round = 2;
+  assert.equal(expired(docs.get(cardUuid).flags.spycraft2.suppression, combat), true);
+  await cleanupFire(docs.get(cardUuid));
+  assert.equal(enemyActor.effects.length, 0);
+
+  // 2. Strafe (prepareStrafe + squareFacts): accepts valid square in range, refuses square out of range.
+  const view = new EventTarget();
+  view.setPointerCapture = () => {};
+  view.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 1000 });
+  globalThis.PIXI = {
+    Graphics: class {
+      clear() {}
+      lineStyle() {
+        return this;
+      }
+      beginFill() {
+        return this;
+      }
+      drawRect() {
+        return this;
+      }
+      endFill() {}
+      destroy() {}
+    }
+  };
+  globalThis.Hooks = { on() {}, off() {} };
+  globalThis.window = new EventTarget();
+  globalThis.ui = { notifications: { info() {}, warn() {} } };
+  globalThis.canvas.app = { canvas: view, screen: { width: 1000, height: 1000 } };
+  globalThis.canvas.stage = { addChild: g => g, toLocal: p => p };
+
+  measuredDist = 50;
+  const strafePromise = prepareStrafe(actor, smg, {
+    fireMode: "auto",
+    fireAction: "strafe",
+    fireSquares: 2,
+    shotsRemaining: smg.system.shotsLoaded
+  });
+  view.dispatchEvent(Object.assign(new Event("pointerdown"), { button: 0, clientX: 150, clientY: 150 }));
+  view.dispatchEvent(Object.assign(new Event("pointermove"), { buttons: 1, clientX: 250, clientY: 150 }));
+  view.dispatchEvent(Object.assign(new Event("pointerup"), { button: 0, clientX: 250, clientY: 150 }));
+  const strafeReady = await strafePromise;
+  assert.equal(strafeReady.strafeChain.length, 2);
+  assert.equal(strafeReady.distanceFeet, 50);
+
+  measuredDist = 205;
+  assert.throws(() => squareFacts(tokenDoc.object, cell(1, 1), actor.weaponAttack(smg).maximumRange), /in range/);
+
+  // 3. Cover Fire: half-range limit (100 ft. for 200 ft. max range) applies when map measures distance with no typed distanceFeet.
+  enemyDoc.x = 2100;
+  enemyDoc.object.center = { x: 2150, y: 50 };
+  measuredDist = 105;
+  assert.match(coverFireTargetIssue(actor, smg, enemyActor), /half the weapon's maximum range: 100 ft\./);
+  enemyDoc.x = 2000;
+  enemyDoc.object.center = { x: 2050, y: 50 };
+  measuredDist = 100;
+  assert.equal(coverFireTargetIssue(actor, smg, enemyActor), "");
+
+  // 4. Weapon with no usable range data gives a clear reason (not "Choose a square in range").
+  const brokenWeapon = shippedWeaponItem("CZ Skorpion .32 ACP", { range: 0 });
+  brokenWeapon.parent = actor;
+  brokenWeapon.update = async () => {};
+  docs.set(brokenWeapon.uuid, brokenWeapon);
+  measuredDist = 15;
+  await assert.rejects(
+    placeFire(
+      {
+        tokenUuid: tokenDoc.uuid,
+        actorUuid: actor.uuid,
+        weaponUuid: brokenWeapon.uuid,
+        ammoSourceId: brokenWeapon.id,
+        offset: cell(1, 1)
+      },
+      gm
+    ),
+    err => {
+      assert.match(err.message, /range increment and category/);
+      assert.doesNotMatch(err.message, /Choose a square in range/);
+      return true;
+    }
+  );
+  await assert.rejects(
+    prepareStrafe(actor, brokenWeapon, {
+      fireMode: "auto",
+      fireAction: "strafe",
+      fireSquares: 2,
+      shotsRemaining: brokenWeapon.system.shotsLoaded
+    }),
+    /range increment and category/
+  );
+  assert.match(coverFireTargetIssue(actor, brokenWeapon, enemyActor), /range increment and category/);
 });

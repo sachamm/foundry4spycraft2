@@ -795,6 +795,7 @@ core("confirmControl", 9170, ctx => {
       return [
         {
           label: loc`Waits for the GC to confirm`,
+          labelKey: "SPYCRAFT.RollControl.confirmWaitsForGC",
           placement: "card",
           disabled: loc`An attack's result is settled by the GC against the target's Defense, threat or error included.`,
           run: () => null
@@ -1091,7 +1092,7 @@ function button(control, { message = null, expectedRevision = undefined } = {}) 
     if (!control.inlineCover) return element;
   }
   element.addEventListener("click", event => {
-    if (element.disabled) return;
+    if (element.disabled || element.getAttribute?.("aria-disabled") === "true") return;
     return runChatAction(element, () => {
       if (message && Number.isSafeInteger(expectedRevision)) {
         const liveCheck = message.flags?.spycraft2;
