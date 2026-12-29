@@ -6,6 +6,7 @@ import { characterName } from "../rules/token-numbers.mjs";
 import {
   TARGET_NAME_SLOT,
   canRevealHiddenTargetTo,
+  hiddenTargetRecipients,
   isAttackTargetHidden,
   isTargetGCHidden,
   maskTargetNameWithSlot
@@ -173,6 +174,7 @@ export const postDamageReport = (
 ) =>
   ChatMessage.create({
     speaker: hideTargetName ? { alias: loc`Damage result` } : ChatMessage.getSpeaker({ actor }),
+    ...(hideTargetName ? { whisper: hiddenTargetRecipients(actor) } : {}),
     content: `<div class="spycraft2 chat-note">${lines
       .filter(Boolean)
       .map(line => `<p>${line}</p>`)
@@ -4388,11 +4390,21 @@ export async function applyDamage(message, options = {}) {
           : loc`${net} ${kind} damage applied to ${tokenName(target)} (${damage} before defenses)`,
       maskedApplied = hideForStorage ? maskTargetNameWithSlot(appliedLabel, target) : null,
       storedAppliedLabel = maskedApplied ? maskedApplied.text : appliedLabel,
-      appliedLabelTemplate = maskedApplied ? maskedApplied.template : "";
+      appliedLabelTemplate = maskedApplied ? maskedApplied.template : "",
+      publicSummary = hideForStorage
+        ? loc`${damage} ${kind} damage applied to the target`
+        : reportText([storedAppliedLabel])[0],
+      publicSummaryTemplate = hideForStorage ? loc`${damage} ${kind} damage applied to ${TARGET_NAME_SLOT}` : "";
     const report = reportText(lines),
       reportTemplates = lineTemplates ? reportText(lineTemplates) : null,
       inline =
-        !failed && !pendingSave && !rolls.length && report.length > 0 && !message.blind && !message.whisper?.length;
+        !hideForStorage &&
+        !failed &&
+        !pendingSave &&
+        !rolls.length &&
+        report.length > 0 &&
+        !message.blind &&
+        !message.whisper?.length;
     let reportCard = null;
     if (!inline && lines.filter(Boolean).length)
       reportCard = await postDamageReport(target, lines, {
@@ -4411,8 +4423,8 @@ export async function applyDamage(message, options = {}) {
         name: hideForStorage ? loc`the target` : tokenName(target),
         damage,
         kind,
-        summary: reportText([storedAppliedLabel])[0],
-        ...(hideForStorage ? { targetNameHidden: true, summaryTemplate: reportText([appliedLabelTemplate])[0] } : {}),
+        summary: publicSummary,
+        ...(hideForStorage ? { targetNameHidden: true, summaryTemplate: publicSummaryTemplate } : {}),
         ...(ouch ? { ouch: true, net: result.net } : {}),
         ...(inline ? { report, ...(reportTemplates ? { reportTemplates } : {}) } : {})
       },

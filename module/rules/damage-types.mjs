@@ -204,7 +204,7 @@ export const DAMAGE_TYPES = {
     stress: { share: 1 / 4, round: "down" },
     injuries: [
       { at: 25, ability: "dex" },
-      { at: 50, condition: "paralysis", duration: "2d6" }
+      { at: 50, condition: "paralyzed", duration: "2d6" }
     ]
   },
   explosive: {
