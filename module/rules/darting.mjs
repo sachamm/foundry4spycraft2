@@ -14,9 +14,9 @@ export const followUpWeaponEligible = w =>
   ["handgun", "rifle", "shotgun", "submachineGun", "tactical", "guided", "indirectFire"].includes(w?.proficiency);
 export const FINAL_ATTACK_TRADEOFFS = Object.freeze({
   darting: { feat: "Darting Weapon", double: "Flashing Weapon", eligible: dartingWeaponEligible },
-  followUp: { feat: "Follow-Up Shot", double: "Hail of Fire", eligible: followUpWeaponEligible },
-  // Two-Hit Combo / Warrior's Grace, p.188: the same tradeoff with unarmed attacks.
-  twoHit: { feat: "Two-Hit Combo", double: "Warrior's Grace", eligible: w => unarmedWeapon(w) }
+  followUp: { feat: "Follow-up Shot", double: "Hail of Fire", eligible: followUpWeaponEligible },
+  // Two-hit Combo / Warrior's Grace, p.188: the same tradeoff with unarmed attacks.
+  twoHit: { feat: "Two-hit Combo", double: "Warrior's Grace", eligible: w => unarmedWeapon(w) }
 });
 function canAct(system, combat) {
   const block = restraintActionBlock(system, { free: true }) || attributeActionBlock(system, { kind: "attack" });
