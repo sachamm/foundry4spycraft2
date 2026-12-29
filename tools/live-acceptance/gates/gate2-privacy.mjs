@@ -1180,7 +1180,9 @@ export async function runGate2PrivacyChecks({
             delete flashObj._id;
             flashObj.system.equipped = true;
             flashObj.system.carried = true;
-            const [createdWeapon, createdFlash] = await attacker.createEmbeddedDocuments("Item", [blastObj, flashObj]);
+            const createdItems = await attacker.createEmbeddedDocuments("Item", [blastObj, flashObj]);
+            const createdWeapon = createdItems.find(i => i.name === blastObj.name) ?? null;
+            const createdFlash = createdItems.find(i => i.name === flashObj.name) ?? null;
             return {
               ok: Boolean(tok && createdWeapon && createdFlash),
               hiddenTokId: tok?.id ?? null,
@@ -2259,7 +2261,7 @@ export async function runGate2PrivacyChecks({
                   const s = new Set(prev);
                   return [...globalThis.game.messages.values()].some(m => !s.has(m.id) && m.flags?.spycraft2?.undo);
                 },
-                before,
+                beforeApplyIds,
                 { timeout: 6000 }
               )
               .catch(() => {});
@@ -2327,7 +2329,7 @@ export async function runGate2PrivacyChecks({
               [...globalThis.game.messages.values()].reverse().find(m => !s.has(m.id) && m.flags?.spycraft2?.undo)
                 ?.id ?? null
             );
-          }, before);
+          }, beforeApplyIds);
           if (!undoMsgId) {
             return {
               ok: false,
