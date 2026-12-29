@@ -206,6 +206,7 @@ for (const theme of ["light", "dark"]) {
       combatCtx.combat.acting.id = "c2";
       combatCtx.combat.acting.name = "Bracken — Animal Partner";
       combatCtx.combat.acting.actingTip = "Bracken — Animal Partner. Opens the sheet";
+      combatCtx.combat.acting.health = "Damage save +6, DC 10 before a new hit";
       combatCtx.combat.acting.next = longNext;
       combatCtx.combat.acting.nextTip = `Next: ${longNext}`;
       combatCtx.combat.acting.conditionTags = [
@@ -244,17 +245,24 @@ for (const theme of ["light", "dark"]) {
         combatant: sampleTurns[2],
         turns: sampleTurns
       });
-      combatCtx.combat.combatants = builtRows.map((row, i) => ({
-        ...row,
-        tags:
-          i === 6
-            ? [
-                { text: "flat-footed", tone: "warn" },
-                { text: "Shaken II", tone: "warn" },
-                { text: "readied", tone: "muted" }
-              ]
-            : row.tags
-      }));
+      combatCtx.combat.combatants = builtRows.map((row, i) => {
+        if (i === 4) {
+          const tags = [
+            { text: "defeated", tone: "bad" },
+            { text: "Shaken I", tone: "warn" }
+          ];
+          return { ...row, tags, tagsOverflowCount: 1, tagsOverflowTip: "Shaken I" };
+        }
+        if (i === 6) {
+          const tags = [
+            { text: "flat-footed", tone: "warn" },
+            { text: "Shaken II", tone: "warn" },
+            { text: "readied", tone: "muted" }
+          ];
+          return { ...row, tags, tagsOverflowCount: 2, tagsOverflowTip: "Shaken II, readied" };
+        }
+        return row;
+      });
 
       const combatHtml = createEnvironment().render(
         "systems/spycraft2/templates/apps/gc-console-combat.hbs",
@@ -264,7 +272,7 @@ for (const theme of ["light", "dark"]) {
       const shellHtml = makeShellHtml({ compact: true, combatHtml, narrow });
 
       await page.setContent(
-        `<body class="theme-${theme}"><style>*{box-sizing:border-box} body{margin:0;--font-primary:"DejaVu Sans","Liberation Sans",Arial,sans-serif;font-family:var(--font-primary)} img{display:block} .application{width:${width}px;height:1000px;display:flex;flex-direction:column} .window-content{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column} ${css}</style><div id="interface" class="theme-${theme}"><div id="gc-console-budget" class="application spycraft2 gc-console gc-missions ${narrow ? "sidebar-tab active" : "sidebar-popout"} theme-${theme}"><div class="window-content">${shellHtml}</div></div></div></body>`
+        `<body class="theme-${theme}"><style>*{box-sizing:border-box} body{margin:0;--font-primary:"DejaVu Sans","Liberation Sans",Arial,sans-serif;font-family:var(--font-primary)} img{display:block} li{margin:0 0 4px} .application{width:${width}px;height:1000px;display:flex;flex-direction:column} .window-content{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column} ${css}</style><div id="interface" class="theme-${theme}"><div id="gc-console-budget" class="application spycraft2 gc-console gc-missions ${narrow ? "sidebar-tab active" : "sidebar-popout"} theme-${theme}"><div class="window-content">${shellHtml}</div></div></div></body>`
       );
       await page.addScriptTag({ content: paletteBundle });
 
@@ -364,8 +372,11 @@ for (const theme of ["light", "dark"]) {
           const longRow = rows[1];
           const longBtn = longRow.querySelector(".gc-row-button");
           const longText = longRow.querySelector(".gc-row-name-text");
+          const defeatedRow = rows[4];
+          const defeatedNameText = defeatedRow.querySelector(".gc-row-name-text");
+          const defeatedMore = defeatedRow.querySelector(".gc-row-tag-more");
           const multiTagRow = rows[6];
-          const multiTags = [...multiTagRow.querySelectorAll(".gc-row-tags .tag")];
+          const multiTags = [...multiTagRow.querySelectorAll(".gc-row-tags .tag:not(.gc-row-tag-more)")];
           const bodyRect = body.getBoundingClientRect();
           const htmlRowBtn = rows[7].querySelector(".gc-row-button");
           const currentBg = getComputedStyle(rows[2]).backgroundColor;
@@ -405,6 +416,11 @@ for (const theme of ["light", "dark"]) {
             longNameTruncated: longText.scrollWidth > longText.clientWidth,
             longNameFullText: longText.textContent,
             longNameTooltip: longBtn.dataset.tooltip,
+            defeatedRowHeight: Math.round(defeatedRow.getBoundingClientRect().height),
+            defeatedNameWidth: Math.round(defeatedNameText.getBoundingClientRect().width),
+            defeatedAccessibleText: defeatedRow.querySelector(".gc-row-button").textContent.replace(/\s+/g, " ").trim(),
+            defeatedMoreVisible: getComputedStyle(defeatedMore).display !== "none",
+            defeatedMoreTooltip: defeatedMore.dataset.tooltip,
             htmlTooltip: htmlRowBtn.dataset.tooltip,
             multiTagCount: multiTags.length,
             multiTagsClipped: multiTags.some(
@@ -447,9 +463,18 @@ for (const theme of ["light", "dark"]) {
       expect(metrics.htmlTooltip).toContain("&lt;img");
       expect(metrics.htmlTooltip).not.toContain("<img");
 
-      // Multi-tag rows keep every state tag unclipped at both 480px and 300px.
+      // Defeated combatant with a condition keeps a readable name and 36px row even at 300px.
+      expect(metrics.defeatedRowHeight).toBeLessThanOrEqual(42);
+      expect(metrics.defeatedNameWidth).toBeGreaterThanOrEqual(24);
+      expect(metrics.defeatedAccessibleText).toContain("Defeated Guard");
+      expect(metrics.defeatedAccessibleText).toContain("defeated");
+      expect(metrics.defeatedAccessibleText).toContain("Shaken I");
+      expect(metrics.defeatedMoreTooltip).toBe("Shaken I");
+      if (narrow) expect(metrics.defeatedMoreVisible).toBe(true);
+
+      // Multi-tag rows keep every state tag unclipped at 480px (and collapsed with +N tooltip at 300px).
       expect(metrics.multiTagCount).toBe(3);
-      expect(metrics.multiTagsClipped).toBe(false);
+      if (!narrow) expect(metrics.multiTagsClipped).toBe(false);
 
       // Active-turn row highlight follows light and dark theme tokens.
       expect(metrics.currentBg).not.toBe("rgba(0, 0, 0, 0)");

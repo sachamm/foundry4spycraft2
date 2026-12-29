@@ -763,6 +763,16 @@ export function combatRows(combat) {
       countValue: Number.isFinite(acting) ? String(acting) : "—",
       notes: notes.join(", "),
       tags,
+      tagsOverflowCount: tags.length > 1 ? tags.length - 1 : 0,
+      tagsOverflowTip:
+        tags.length > 1
+          ? esc(
+              tags
+                .slice(1)
+                .map(tag => tag.text)
+                .join(", ")
+            )
+          : "",
       // Kept for callers that read the older fields.
       pending: pending ? signed(pending) : "",
       mustPress: !!combatant.flags?.spycraft2?.mustPress

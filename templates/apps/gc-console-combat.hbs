@@ -120,8 +120,11 @@
             loading="lazy" />{{/if}}{{#if hidden}}<i class="fa-solid fa-eye-slash" role="img"
             aria-label="{{localize 'SPYCRAFT.Console.HiddenCombatant'}}"
             data-tooltip="{{localize 'SPYCRAFT.Console.HiddenCombatant'}}"></i> {{/if}}<span
-            class="gc-row-name-text">{{name}}</span></span>{{#if tags.length}} <span class="gc-row-tags">{{#each tags}}
-          <span class="tag gc-tag-{{tone}}"{{#if tip}} data-tooltip="{{tip}}"{{/if}}>{{text}}</span>{{/each}}</span>{{/if}}<span
+            class="gc-row-name-text">{{name}}</span></span>{{#if tags.length}} <span class="gc-row-tags">{{#each tags}}{{#if @first}}
+          <span class="tag gc-tag-{{tone}}"{{#if tip}} data-tooltip="{{tip}}"{{/if}}>{{text}}</span>{{else}}
+          <span class="tag gc-tag-{{tone}} gc-row-tag-extra"{{#if tip}} data-tooltip="{{tip}}"{{/if}}>{{text}}</span>{{/if}}{{/each}}{{#if tagsOverflowCount}}
+          <span class="tag gc-tag-muted gc-row-tag-more" aria-hidden="true"
+            data-tooltip="{{tagsOverflowTip}}">+{{tagsOverflowCount}}</span>{{/if}}</span>{{/if}}<span
           class="sc2-visually-hidden"> {{count}}</span></button><span
           class="gc-row-count" aria-hidden="true">{{countValue}}</span></li>{{/each}}
     </ul>
