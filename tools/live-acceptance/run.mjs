@@ -77,23 +77,25 @@ async function main() {
   let foundry = null;
   let activeCleanup = null;
   let browser = null;
-  let shuttingDown = false;
+  let cleanupPromise = null;
 
-  const cleanupAll = async () => {
-    if (shuttingDown) return;
-    shuttingDown = true;
-    if (browser) {
-      await browser.close().catch(() => {});
-      browser = null;
-    }
-    if (foundry) {
-      await foundry.cleanup();
-      foundry = null;
-      activeCleanup = null;
-    } else if (activeCleanup) {
-      await activeCleanup().catch(() => {});
-      activeCleanup = null;
-    }
+  const cleanupAll = () => {
+    if (cleanupPromise) return cleanupPromise;
+    cleanupPromise = (async () => {
+      if (browser) {
+        await browser.close().catch(() => {});
+        browser = null;
+      }
+      if (foundry) {
+        await foundry.cleanup();
+        foundry = null;
+        activeCleanup = null;
+      } else if (activeCleanup) {
+        await activeCleanup().catch(() => {});
+        activeCleanup = null;
+      }
+    })();
+    return cleanupPromise;
   };
 
   const onSignal = sig => {
