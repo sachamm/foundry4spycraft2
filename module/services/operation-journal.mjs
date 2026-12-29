@@ -152,6 +152,7 @@ function isFinishedEntry(entry) {
 }
 
 function resolveLegacyBurstApplicationId(entry, world) {
+  if (entry?.state !== OPERATION_STATES.COMPLETE && entry?.state !== OPERATION_STATES.UNDONE) return null;
   const damageMessageId = entry?.damageMessageId ?? entry?.rollEvidence?.damageMessageId;
   const targetUuid = entry?.rollEvidence?.targetUuid;
   if (!damageMessageId || !targetUuid) return null;
@@ -171,9 +172,25 @@ function resolveLegacyBurstApplicationId(entry, world) {
   if (!apps || typeof apps !== "object") return null;
   const msg = world?.messages?.get?.(String(damageMessageId)) ?? null;
   const exactKey = msg ? damageApplicationKey(msg.flags?.spycraft2, String(damageMessageId)) : null;
-  if (exactKey && apps[exactKey]?.attempt) return String(apps[exactKey].attempt);
+  const exactRow = exactKey ? apps[exactKey] : null;
+  if (exactRow?.attempt && exactRow.state === entry.state) return String(exactRow.attempt);
+  const matchingState = Object.values(apps).find(
+    row => row?.messageId === String(damageMessageId) && row?.attempt && row.state === entry.state
+  );
+  if (matchingState?.attempt) return String(matchingState.attempt);
+  if (exactRow?.attempt) return String(exactRow.attempt);
   const match = Object.values(apps).find(row => row?.messageId === String(damageMessageId) && row?.attempt);
   return match?.attempt ? String(match.attempt) : null;
+}
+
+function isLegacyEventIdString(evId) {
+  if (typeof evId !== "string" || !evId) return false;
+  if (LEGACY_UUID_RE.test(evId)) return true;
+  const resIdx = evId.indexOf(":resolve:");
+  if (resIdx !== -1 && !NEW_RESOLVE_SUFFIX_RE.test(evId.slice(resIdx + ":resolve:".length))) return true;
+  const defIdx = evId.indexOf(":defense:");
+  if (defIdx !== -1 && !NEW_DEFENSE_SUFFIX_RE.test(evId.slice(defIdx + ":defense:".length))) return true;
+  return false;
 }
 
 /**
@@ -258,8 +275,9 @@ export function migrateSharedJournalData(raw, world = null) {
   for (const [evId, opId] of Object.entries(rawEvents)) {
     const idStr = String(opId);
     if (removedIds.has(idStr) || rekeyMap.has(idStr)) continue;
+    if (isLegacyEventIdString(evId)) continue;
     const entry = nextEntries[idStr];
-    if (entry && entry.eventId === evId) nextEventIndex[evId] = idStr;
+    if (entry) nextEventIndex[evId] = idStr;
   }
   for (const entry of Object.values(nextEntries)) {
     if (entry.eventId) nextEventIndex[entry.eventId] = entry.operationId;

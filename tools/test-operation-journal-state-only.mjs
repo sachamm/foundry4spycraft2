@@ -27,9 +27,9 @@ import { Refusal } from "../module/error-notices.mjs";
 const MARKERS = {
   targetUuid: "Actor.SECRET_TARGET_UUID_859",
   targetName: "MARKED_VIPER_859",
-  defense: "147",
-  attackTotal: "153",
-  damage: "139",
+  defense: "84729",
+  attackTotal: "85319",
+  damage: "83941",
   evidence: "EVIDENCE_MARKER_859",
   reason: "SECRET_REASON_859"
 };
@@ -130,7 +130,7 @@ test("#859: shared store allowlist strips private, nested receipt, and unknown f
     operationId: "op-allowlist-1",
     eventId: "evt-allowlist-1",
     kind: "resolve",
-    rollEvidence: { total: 153, defense: 147, targetUuid: MARKERS.targetUuid },
+    rollEvidence: { total: 85319, defense: 84729, targetUuid: MARKERS.targetUuid },
     meta: {
       unknownField: MARKERS.targetName,
       damageMessageId: "should-not-stick-on-resolve",
@@ -139,13 +139,13 @@ test("#859: shared store allowlist strips private, nested receipt, and unknown f
     },
     actors: [{ uuid: MARKERS.targetUuid }],
     messages: [{ id: "msg-secret-1" }],
-    captureBefore: () => ({ targetName: MARKERS.targetName, defense: 147 }),
-    captureAfter: () => ({ targetName: MARKERS.targetName, damage: 139 }),
+    captureBefore: () => ({ targetName: MARKERS.targetName, defense: 84729 }),
+    captureAfter: () => ({ targetName: MARKERS.targetName, damage: 83941 }),
     work: async ({ recordReceipt }) => {
       await recordReceipt({
         stepId: "step-1",
         summary: `Defense ${MARKERS.defense} on ${MARKERS.targetName}`,
-        data: { damage: 139, targetUuid: MARKERS.targetUuid }
+        data: { damage: 83941, targetUuid: MARKERS.targetUuid }
       });
       return { secretOutcome: MARKERS.evidence };
     }
@@ -399,15 +399,15 @@ test("#859: serialized shared setting contains no private markers across resolve
       await reportIncomingDefense(
         attackMsg,
         target,
-        { total: 147, cover: { grade: 2, defenseBonus: 4 } },
+        { total: 84729, cover: { grade: 2, defenseBonus: 4 } },
         { evidence: MARKERS.evidence }
       );
       assertNoMarkers(JSON.stringify(state.setting), "after defense submission");
 
       // 2. Attack resolution (normal)
       await settleAttackResolution(attackMsg, attacker, target, {
-        total: 153,
-        defense: 147,
+        total: 85319,
+        defense: 84729,
         hit: true,
         hits: 2,
         targetUuid: MARKERS.targetUuid,
@@ -435,7 +435,7 @@ test("#859: serialized shared setting contains no private markers across resolve
         rolled.rolledCards.map((card, i) => ({
           card,
           hitIndex: i + 1,
-          damage: 139,
+          damage: 83941,
           damageMessageId: card.id,
           targetUuid: MARKERS.targetUuid
         })),
@@ -485,7 +485,7 @@ test("#859: serialized shared setting contains no private markers across resolve
         eventId: "evt-fail-859",
         kind: "resolve",
         work: async () => {
-          throw new Error(`${MARKERS.reason} on ${MARKERS.targetName} (${MARKERS.targetUuid}) Defense 147`);
+          throw new Error(`${MARKERS.reason} on ${MARKERS.targetName} (${MARKERS.targetUuid}) Defense 84729`);
         }
       });
       assert.equal(failed.status, OPERATION_STATES.INTERRUPTED);
@@ -595,14 +595,26 @@ test("#859: correcting Defense after failed resolve/defense write succeeds via :
         }
       };
       assert.equal(selectCardOperationId(partialEntries, "atk-p:resolve:rev2:r0"), "atk-p:resolve:rev2:r0");
-      // Cover completion, NPC Defense review, and reopen produce distinct opaque IDs.
-      const ids = new Set([
-        "atk-x:resolve:rev2:r0",
-        "atk-x:resolve:rev2:r0:cover:cov1",
-        "atk-x:resolve:rev2:r0:npc:npc1",
-        "atk-x:resolve:rev2:r1"
-      ]);
-      assert.equal(ids.size, 4);
+
+      // Reopen produces a distinct opaque journal ID (`:r1` vs `:r0`) on settleAttackResolution.
+      const reopenedMsg = makeMockMessage("atk-reopen-1", {
+        checkKind: "attack",
+        effectiveTotal: 25,
+        rawTotal: 25,
+        attackContext: { operationId: "atk-phase-op", revision: 1, targetActorUuid: target.uuid },
+        npcDefenseReopenHistory: [{ reopenedAt: 1 }]
+      });
+      world.messages.set(reopenedMsg.id, reopenedMsg);
+      await settleAttackResolution(reopenedMsg, attacker, target, {
+        total: 25,
+        defense: 84729,
+        hit: false,
+        hits: 0,
+        targetUuid: target.uuid,
+        cover: null
+      });
+      assert.ok(state.setting.entries["atk-phase-op:resolve:rev2:r1"]);
+      assert.equal(state.setting.entries["atk-phase-op:resolve:rev2:r1"].state, OPERATION_STATES.COMPLETE);
       assertNoMarkers(JSON.stringify(state.setting), "after retry with corrected Defense");
     }
   );
@@ -709,8 +721,28 @@ test("#859: same damage card on two targets, undo one, re-apply, and refuse when
   assert.equal(state.setting.entries[opB2].state, OPERATION_STATES.COMPLETE);
   assert.equal(state.setting.entries[opB2].applicationId, "app_3");
 
-  // Missing applicationId on an otherwise matching entry refuses for GC review.
-  delete state.setting.entries[opB2].applicationId;
+  // Cancelled apply on Target A (declined, no applicationId) must NOT block Undo/re-apply on Target B.
+  const cancelledA = await applyJournaledHitBatch(
+    [{ card, hitIndex: 2, damage: 39, damageMessageId: card.id, targetUuid: targetA.uuid }],
+    {
+      journal,
+      attackKey: "atk-cancel-other",
+      target: targetA,
+      applyHit: async () => null
+    }
+  );
+  assert.equal(cancelledA.status, OPERATION_STATES.DECLINED);
+  const cancelledOp = state.setting.entries[cancelledA.perHitOperations[0].operationId];
+  assert.equal(cancelledOp.state, OPERATION_STATES.DECLINED);
+  assert.equal(cancelledOp.applicationId, undefined);
+  // Target B can still reconcile/re-apply cleanly despite Target A's declined entry for the same card.
+  targetB.flags.spycraft2.damageApplications[appKey].state = "undone";
+  const resB3 = await applyFor(targetB);
+  assert.equal(resB3.status, OPERATION_STATES.COMPLETE);
+
+  // Missing applicationId on an otherwise matching COMPLETE entry refuses for GC review.
+  const opB3 = resB3.perHitOperations[0].operationId;
+  delete state.setting.entries[opB3].applicationId;
   targetB.flags.spycraft2.damageApplications[appKey].state = "undone";
   await assert.rejects(
     () => applyFor(targetB),

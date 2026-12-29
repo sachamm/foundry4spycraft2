@@ -2460,7 +2460,14 @@ function batchDamageControls(message, check, target, user) {
               (e.damageMessageId ?? e.rollEvidence?.damageMessageId) === card.id
           );
           const matchingEntry = applicationId ? candidates.findLast(e => e.applicationId === applicationId) : null;
-          if (!matchingEntry && candidates.some(e => !e.applicationId)) {
+          const incompleteApplied = candidates.some(
+            e =>
+              !e.applicationId &&
+              (e.state === "complete" ||
+                e.workCompleted === true ||
+                (e.receipts ?? []).some(r => r?.status === "complete"))
+          );
+          if (!matchingEntry && incompleteApplied) {
             throw new Refusal(
               loc`This hit's application record is incomplete. Review this target's cards before Undo.`
             );
