@@ -24,7 +24,6 @@ function stateFor(doc) {
       docStates.delete(doc);
     };
     win.addEventListener("pagehide", cleanup, { once: true });
-    win.addEventListener("unload", cleanup, { once: true });
   }
   return state;
 }

@@ -261,9 +261,8 @@ export function installFocusReturn(doc = globalThis.document) {
       controller.abort();
       focusDocs.delete(doc);
     };
-    if (win?.addEventListener) {
+    if (doc !== globalThis.document && win?.addEventListener) {
       win.addEventListener("pagehide", cleanup, { once: true, signal: controller.signal });
-      win.addEventListener("unload", cleanup, { once: true, signal: controller.signal });
     }
     const opts = { capture: true, signal: controller.signal };
     const schedule = win?.setTimeout?.bind(win) ?? setTimeout;
@@ -473,13 +472,11 @@ export function laterUnlessMoved(doc, repair, delays) {
     doc.removeEventListener("pointerdown", onMove, { capture: true });
     doc.removeEventListener("keydown", onMove, { capture: true });
     win?.removeEventListener?.("pagehide", cleanup);
-    win?.removeEventListener?.("unload", cleanup);
   };
   doc.addEventListener("focusin", onMove, { capture: true });
   doc.addEventListener("pointerdown", onMove, { capture: true, once: true });
   doc.addEventListener("keydown", onMove, { capture: true, once: true });
-  win?.addEventListener?.("pagehide", cleanup, { once: true });
-  win?.addEventListener?.("unload", cleanup, { once: true });
+  if (doc !== globalThis.document) win?.addEventListener?.("pagehide", cleanup, { once: true });
   const last = Math.max(...delays);
   for (const delay of delays)
     timers.push(

@@ -889,9 +889,8 @@ export function installTooltipDocument(doc = globalThis.document) {
     controller.abort();
     tooltipDocs.delete(doc);
   };
-  if (win?.addEventListener) {
+  if (doc !== globalThis.document && win?.addEventListener) {
     win.addEventListener("pagehide", cleanup, { once: true, signal: controller.signal });
-    win.addEventListener("unload", cleanup, { once: true, signal: controller.signal });
   }
   dismissTooltipOnPress(doc, { signal: controller.signal });
   dismissStaleTooltips(doc, { signal: controller.signal });
