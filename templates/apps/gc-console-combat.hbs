@@ -33,20 +33,31 @@
           class="gc-acting-name-text">{{name}}</span></button>{{#if next}}<span
           class="gc-note gc-next-up"{{#if nextTip}} data-tooltip="{{nextTip}}"{{/if}}>{{localize "SPYCRAFT.Console.NextUp" name=next}}</span>{{/if}}</h3>
       <dl class="gc-acting-facts">
-        {{#if defense}}<div><dt>{{localize "SPYCRAFT.Console.Defense"}}</dt><dd>{{defense}}</dd></div>{{/if}}
-        <div><dt><span class="gc-label-full">{{localize "SPYCRAFT.Console.TurnLeft"}}</span><span
-          class="gc-label-short" aria-hidden="true">{{localize "SPYCRAFT.Console.TurnLeftShort"}}</span></dt><dd>{{halfActions}}</dd></div>
-        {{!-- Each condition is a tag that takes it off, with the rounds left on a timed one (XG1-08). --}}
-        {{#if conditionTags.length}}<div><dt>{{localize "SPYCRAFT.Console.Conditions"}}</dt><dd class="gc-condition-tags">{{#each conditionTags}}<button
-          type="button" class="sc2-stamp gc-condition" data-action="actingClearCondition" data-condition="{{id}}" data-name="{{name}}" data-combatant="{{../id}}"
-          aria-label="{{remove}}" data-tooltip="{{remove}}">{{name}}{{#if left}} · {{left}}{{/if}}</button>{{/each}}</dd></div>{{/if}}
-        <div class="gc-wide"><dt>{{localize "SPYCRAFT.Console.Health"}}</dt><dd>{{health}}</dd></div>
+        <div class="gc-acting-line gc-acting-line-1">
+          {{#if defense}}<span class="gc-fact-item gc-fact-defense"><dt>{{localize "SPYCRAFT.Console.Defense"}}</dt><dd>{{defense}}</dd></span>{{/if}}
+          <span class="gc-fact-item gc-fact-turn"><dt><span class="gc-label-full">{{localize "SPYCRAFT.Console.TurnLeft"}}</span><span
+            class="gc-label-short" aria-hidden="true">{{localize "SPYCRAFT.Console.TurnLeftShort"}}</span></dt><dd><span
+            class="gc-label-full">{{halfActions}}</span><span
+            class="gc-label-short" aria-hidden="true">{{#if halfActionsShort}}{{halfActionsShort}}{{else}}{{halfActions}}{{/if}}</span></dd></span>
+        </div>
+        <div class="gc-acting-line gc-acting-line-2">
+          <span class="gc-fact-item gc-fact-health"{{#if healthTip}} data-tooltip="{{healthTip}}"{{/if}}><dt>{{localize "SPYCRAFT.Console.Health"}}</dt><dd><span
+            class="gc-label-full">{{health}}</span><span
+            class="gc-label-short" aria-hidden="true">{{#if healthShort}}{{healthShort}}{{else}}{{health}}{{/if}}</span></dd></span>
+          {{!-- Each condition is a tag that takes it off, with the rounds left on a timed one (XG1-08). --}}
+          {{#if conditionTags.length}}<span class="gc-fact-item gc-fact-conditions"><dt>{{localize "SPYCRAFT.Console.Conditions"}}</dt><dd
+            class="gc-condition-tags">{{#each conditionTags}}{{#if @first}}<button
+            type="button" class="sc2-stamp gc-condition" data-action="actingClearCondition" data-condition="{{id}}" data-name="{{name}}" data-combatant="{{../id}}"
+            aria-label="{{remove}}" data-tooltip="{{remove}}">{{name}}{{#if left}} · {{left}}{{/if}}</button>{{/if}}{{/each}}{{#if conditionsMoreCount}}<span
+            class="sc2-stamp gc-condition-more" role="note" tabindex="0" aria-label="{{conditionsMoreList}}"
+            data-tooltip="{{conditionsMoreTip}}">+{{conditionsMoreCount}}</span>{{/if}}</dd></span>{{/if}}
+        </div>
       </dl>
       {{#if pendingCoverFire}}<p class="gc-note" role="status">{{pendingCoverFire}}</p>{{/if}}
       {{#if pendingStep}}<p class="gc-note" role="status">{{pendingStep}}</p>{{/if}}
       {{#if weaponsPrimary.length}}<p class="controls gc-weapons">{{#each weaponsPrimary}}
         <button type="button" data-action="actingAttack" data-id="{{id}}" data-combatant="{{../id}}"{{#if ../spentOut}} disabled data-tooltip="{{../spentOut}}"{{else}} data-tooltip="{{tip}}"{{/if}}{{#if errorLabel}} aria-disabled="true"{{/if}}{{#if key}}
-          aria-keyshortcuts="{{key}}"{{/if}}>{{localize "SPYCRAFT.Console.AttackWith" weapon=name}}{{#if facts}} <span
+          aria-keyshortcuts="{{key}}"{{/if}}><span class="gc-weapon-label">{{localize "SPYCRAFT.Console.AttackWith" weapon=name}}</span>{{#if facts}} <span
           class="gc-note">{{facts}}</span>{{/if}}{{#if errorLabel}} <span class="sc2-stamp">{{errorLabel}}</span>{{/if}}</button>{{#if
           recovery}}<button type="button" data-action="actingClearError" data-id="{{id}}" data-combatant="{{../id}}"
           {{#if recoveryOut}}aria-disabled="true" data-tooltip="{{recoveryOut}}"{{else}}data-tooltip="{{errorReason}}"{{/if}}>{{recovery}}</button>{{/if}}{{/each}}

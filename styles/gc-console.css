@@ -465,14 +465,6 @@
 .gc-console-body.gc-narrow .gc-label-short {
   display: inline;
 }
-@container (max-width: 520px) {
-  .gc-console-body .gc-acting-facts .gc-label-full {
-    display: none;
-  }
-  .gc-console-body .gc-acting-facts .gc-label-short {
-    display: inline;
-  }
-}
 @container (max-width: 380px) {
   .gc-console-body .gc-label-full {
     display: none;
@@ -501,16 +493,61 @@
 }
 .gc-console-body .gc-acting-facts {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--sc2-space-1);
+  flex-direction: column;
+  gap: var(--sc2-space-hair);
   margin: 0 0 var(--sc2-space-hair);
   font-size: var(--sc2-text-s);
   line-height: 1.2;
 }
-.gc-console-body .gc-acting-facts > div {
-  flex: 0 1 auto;
+.gc-console-body .gc-acting-line {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--sc2-space-2);
   min-width: 0;
+}
+.gc-console-body .gc-fact-item {
+  flex: 0 0 auto;
+  min-width: 0;
+  white-space: nowrap;
+}
+.gc-console-body .gc-fact-turn {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gc-console-body .gc-fact-health {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gc-console-body .gc-fact-conditions {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.gc-console-body.gc-narrow .gc-acting-line-2 {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sc2-space-hair);
+}
+.gc-console-body.gc-narrow .gc-fact-health {
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+@container (max-width: 380px) {
+  .gc-console-body .gc-acting-line-2 {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--sc2-space-hair);
+  }
+  .gc-console-body .gc-fact-health {
+    flex: 0 0 auto;
+    max-width: 100%;
+  }
 }
 .gc-console-body .gc-acting-facts dt {
   display: inline;
@@ -527,33 +564,48 @@
 }
 .gc-console-body .gc-acting-facts .gc-condition-tags {
   display: inline-flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  align-items: center;
   gap: var(--sc2-space-hair);
   vertical-align: middle;
 }
-.gc-console-body .gc-acting-facts .gc-condition {
+.gc-console-body .gc-acting-facts .gc-condition,
+.gc-console-body .gc-acting-facts .gc-condition-more {
+  display: inline-flex;
+  align-items: center;
   min-height: var(--sc2-control-compact);
   padding: 0 var(--sc2-space-1);
   line-height: 1;
+  white-space: nowrap;
 }
 /* The weapons are the acting combatant's main choices: drawn heavier than the bookkeeping buttons. */
-/* Two weapons share one row at 480px and stack cleanly at 300px without clipping costs. */
+/* Two weapons share one fixed-height row at 480px and stack cleanly at 300px without clipping costs. */
 .gc-console-body details.gc-section .controls.gc-weapons {
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: var(--sc2-space-hair);
 }
 .gc-console-body .gc-weapons button {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 var(--sc2-space-1);
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--sc2-space-1);
   min-height: var(--sc2-control-compact);
-  padding: var(--sc2-space-hair) var(--sc2-space-1);
-  line-height: 1.15;
+  height: var(--sc2-control-compact);
+  padding: 0 var(--sc2-space-1);
+  line-height: 1;
   font-weight: 700;
   border-color: var(--sc2-rule-strong);
+  overflow: hidden;
+}
+.gc-console-body .gc-weapons button .gc-weapon-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .gc-console-body .gc-weapons button .gc-note {
+  flex: 0 0 auto;
   font-weight: 400;
   margin-inline-start: 0;
   white-space: nowrap;
@@ -562,12 +614,13 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 var(--sc2-space-3);
+  gap: 0 var(--sc2-space-1);
   margin: 0;
 }
 .spycraft2.gc-console-body .gc-acting details.gc-more {
   margin: 0;
   flex: 0 1 auto;
+  min-width: 0;
 }
 .spycraft2.gc-console-body .gc-acting details.gc-more[open] {
   flex: 1 1 100%;
@@ -577,6 +630,7 @@
   padding: 0 var(--sc2-space-hair);
   font-size: var(--sc2-text-s);
   line-height: 1.2;
+  white-space: nowrap;
 }
 .gc-console-body ul.gc-combat-rows > li:not(.gc-combat-head) {
   display: grid;

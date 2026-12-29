@@ -187,319 +187,353 @@ test("W5.1 connected player turn folds weapons under 1-line disclosure and unini
 
 for (const theme of ["light", "dark"]) {
   for (const width of [480, 300]) {
-    test(`#839 GC Console combat order rows stay single-line and within budget at ${width}px (${theme} theme)`, async ({
-      page
-    }) => {
-      const narrow = width <= 300;
-      const budget = narrow ? 692 : 626;
-      await page.setViewportSize({ width: 1366, height: 1100 });
+    for (const fontMode of ["normal", "wide"]) {
+      if (theme === "dark" && fontMode === "wide") continue;
+      test(`#839 GC Console combat order rows stay single-line and within budget at ${width}px (${theme} theme, ${fontMode} font)`, async ({
+        page
+      }) => {
+        const narrow = width <= 300;
+        const budget = narrow ? 692 : 626;
+        const fontCss =
+          fontMode === "wide"
+            ? "--font-primary:Verdana,sans-serif;font-family:Verdana,sans-serif;letter-spacing:0.05em;"
+            : '--font-primary:"DejaVu Sans","Liberation Sans",Arial,sans-serif;font-family:var(--font-primary);';
+        await page.setViewportSize({ width: 1366, height: 1100 });
 
-      const longName = "Maximilian Bartholomew Montgomery-Vance III — Senior Field Operative";
-      const longNext = `${longName} · count 27`;
-      const htmlName = '<img src=x onerror="alert(1)">';
-      const avatar =
-        "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><rect width='20' height='20' fill='%23666'/></svg>";
+        const longName = "Maximilian Bartholomew Montgomery-Vance III — Senior Field Operative";
+        const longNext = `${longName} · count 27`;
+        const htmlName = '<img src=x onerror="alert(1)">';
+        const avatar =
+          "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><rect width='20' height='20' fill='%23666'/></svg>";
 
-      const combatCtx = makeCombatContext({ connectedPlayer: false, weaponCount: 3, combatantCount: 12 });
-      combatCtx.combat.mobs = [];
-      combatCtx.combat.scene = "Accept Tactical Courtyard";
-      combatCtx.combat.acting.id = "c2";
-      combatCtx.combat.acting.name = "Bracken — Animal Partner";
-      combatCtx.combat.acting.actingTip = "Bracken — Animal Partner. Opens the sheet";
-      combatCtx.combat.acting.health = "Damage save +6, DC 10 before a new hit";
-      combatCtx.combat.acting.next = longNext;
-      combatCtx.combat.acting.nextTip = `Next: ${longNext}`;
-      combatCtx.combat.acting.conditionTags = [
-        { id: "shaken-1", name: "Shaken I", left: "", remove: "Remove Shaken I" }
-      ];
-      const sampleTurns = Array.from({ length: 12 }, (_, i) => {
-        const name =
-          i === 0
-            ? "Luka Petrov"
-            : i === 1
-              ? longName
-              : i === 2
-                ? "Bracken — Animal Partner"
-                : i === 3
-                  ? "Hidden Sniper"
-                  : i === 4
-                    ? "Defeated Guard"
-                    : i === 7
-                      ? htmlName
-                      : `Combatant ${i + 1}`;
-        return {
-          id: `c${i}`,
-          name,
-          img: avatar,
-          hidden: i === 3,
-          isDefeated: i === 4,
-          initiative: 30 - i,
-          flags: { spycraft2: {} },
-          actor: { id: `a${i}`, name, type: "agent", statuses: new Set(), effects: [], system: {} }
-        };
-      });
-      const builtRows = combatRows({
-        started: true,
-        round: 1,
-        turn: 2,
-        combatant: sampleTurns[2],
-        turns: sampleTurns
-      });
-      combatCtx.combat.combatants = builtRows.map((row, i) => {
-        if (i === 4) {
-          const tags = [
-            { text: "defeated", tone: "bad" },
-            { text: "Shaken I", tone: "warn" }
-          ];
-          return { ...row, tags, tagsOverflowCount: 1, tagsOverflowTip: "Shaken I" };
-        }
-        if (i === 6) {
-          const tags = [
-            { text: "flat-footed", tone: "warn" },
-            { text: "Shaken II", tone: "warn" },
-            { text: "readied", tone: "muted" }
-          ];
-          return { ...row, tags, tagsOverflowCount: 2, tagsOverflowTip: "Shaken II, readied" };
-        }
-        return row;
-      });
-
-      const combatHtml = createEnvironment().render(
-        "systems/spycraft2/templates/apps/gc-console-combat.hbs",
-        combatCtx,
-        { root: combatCtx }
-      );
-      const shellHtml = makeShellHtml({ compact: true, combatHtml, narrow });
-
-      await page.setContent(
-        `<body class="theme-${theme}"><style>*{box-sizing:border-box} body{margin:0;--font-primary:"DejaVu Sans","Liberation Sans",Arial,sans-serif;font-family:var(--font-primary)} img{display:block} li{margin:0 0 4px} .application{width:${width}px;height:1000px;display:flex;flex-direction:column} .window-content{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column} ${css}</style><div id="interface" class="theme-${theme}"><div id="gc-console-budget" class="application spycraft2 gc-console gc-missions ${narrow ? "sidebar-tab active" : "sidebar-popout"} theme-${theme}"><div class="window-content">${shellHtml}</div></div></div></body>`
-      );
-      await page.addScriptTag({ content: paletteBundle });
-
-      const metrics = await page.evaluate(
-        async ({ pinUrl, count }) => {
-          window.CONFIG = {
-            statusEffects: ["flat-footed", "vulnerable", "stunned", "bleeding", "dazed"].map(id => ({ id, name: id }))
-          };
-          window.__warns = [];
-          window.foundry = { utils: { hasProperty: () => false, randomID: () => "id-1" } };
-          window.ui = {
-            notifications: {
-              info() {},
-              warn(m) {
-                window.__warns.push(String(m));
-              },
-              error(m) {
-                window.__warns.push(String(m));
-              }
-            }
-          };
-          const list = Array.from({ length: count }, (_, i) => ({
-            id: `c${i}`,
-            name: `Combatant ${i + 1}`,
-            hidden: i === 3,
-            actor: {
-              id: `a${i}`,
-              uuid: `Actor.a${i}`,
-              name: `Combatant ${i + 1}`,
-              type: "agent",
-              isOwner: true,
-              statuses: new Set(),
-              effects: [],
-              system: {},
-              flags: { spycraft2: {} },
-              getFlag: () => null
-            }
-          }));
-          list.get = id => list.find(x => x.id === id) ?? null;
-          const combat = { id: "fight-839", combatants: list, turns: list };
-          const combats = [combat];
-          combats.get = id => (id === combat.id ? combat : null);
-          window.game = {
-            user: { isGM: true },
-            settings: { get: (_, key) => (key === "conditionFavorites" ? [] : false) },
-            i18n: { localize: k => k },
-            combat,
-            combats
-          };
-
-          const root = document.getElementById("gc-console-budget");
-          window.SC2ConsolePalette.mountOrderPalettes(root, combat);
-          const { pinConsoleTurnBar } = await import(pinUrl);
-          pinConsoleTurnBar(document.querySelector(".gc-panels"));
-
-          const body = document.querySelector(".gc-console-body");
-          const bodyTop = body.getBoundingClientRect().top;
-          const rel = sel => {
-            const el = document.querySelector(sel);
-            if (!el) return null;
-            const r = el.getBoundingClientRect();
-            return { top: Math.round(r.top - bodyTop), height: Math.round(r.height) };
-          };
-          const turnBar = document.querySelector(".gc-turn-bar");
-          const turnBtns = [...turnBar.querySelectorAll("button")];
-          const rows = [...document.querySelectorAll(".gc-combat-rows > li:not(.gc-combat-head)")];
-          const sixth = rows[5].getBoundingClientRect();
-          const actingH3 = document.querySelector(".gc-acting h3");
-          const actingNext = document.querySelector(".gc-acting .gc-next-up");
-          const rowMetrics = rows.slice(0, 6).map(li => {
-            const btn = li.querySelector(".gc-row-button");
-            const img = li.querySelector(".gc-row-img");
-            const nameText = li.querySelector(".gc-row-name-text");
-            const cond = li.querySelector('button[data-action="openConditions"]');
-            const countEl = li.querySelector(".gc-row-count");
-            const liRect = li.getBoundingClientRect();
-            const imgRect = img.getBoundingClientRect();
-            const nameRect = nameText.getBoundingClientRect();
-            const condRect = cond.getBoundingClientRect();
-            const countRect = countEl.getBoundingClientRect();
-            return {
-              height: Math.round(liRect.height),
-              btnHeight: Math.round(btn.getBoundingClientRect().height),
-              condHeight: Math.round(condRect.height),
-              condFont: parseFloat(getComputedStyle(cond).fontSize),
-              condClipped: cond.scrollWidth > cond.clientWidth + 1,
-              sameLine:
-                Math.abs(imgRect.top + imgRect.height / 2 - (nameRect.top + nameRect.height / 2)) <= 6 &&
-                Math.abs(nameRect.top + nameRect.height / 2 - (condRect.top + condRect.height / 2)) <= 6 &&
-                Math.abs(condRect.top + condRect.height / 2 - (countRect.top + countRect.height / 2)) <= 6,
-              orderOk:
-                imgRect.left < nameRect.left &&
-                nameRect.right <= condRect.left + 2 &&
-                condRect.right <= countRect.left + 2
-            };
-          });
-          const longRow = rows[1];
-          const longBtn = longRow.querySelector(".gc-row-button");
-          const longText = longRow.querySelector(".gc-row-name-text");
-          const defeatedRow = rows[4];
-          const defeatedNameText = defeatedRow.querySelector(".gc-row-name-text");
-          const defeatedMore = defeatedRow.querySelector(".gc-row-tag-more");
-          const multiTagRow = rows[6];
-          const multiTags = [...multiTagRow.querySelectorAll(".gc-row-tags .tag:not(.gc-row-tag-more)")];
-          const bodyRect = body.getBoundingClientRect();
-          const htmlRowBtn = rows[7].querySelector(".gc-row-button");
-          const currentBg = getComputedStyle(rows[2]).backgroundColor;
-
-          const cardBtn = document.querySelector('[data-action="cardNextStep"]').getBoundingClientRect();
-          const delayBtn = document.querySelector('[data-action="actingDelay"]').getBoundingClientRect();
-          const readyBtn = document.querySelector('[data-action="actingReady"]').getBoundingClientRect();
-          const actionBtns = [...document.querySelectorAll(".gc-acting-actions > button")];
-
+        const combatCtx = makeCombatContext({ connectedPlayer: false, weaponCount: 3, combatantCount: 12 });
+        combatCtx.combat.mobs = [];
+        combatCtx.combat.scene = "Accept Tactical Courtyard";
+        combatCtx.combat.acting.id = "c2";
+        combatCtx.combat.acting.name = "Bracken — Animal Partner";
+        combatCtx.combat.acting.actingTip = "Bracken — Animal Partner. Opens the sheet";
+        combatCtx.combat.acting.health = "Damage save +6, DC 10 before a new hit";
+        combatCtx.combat.acting.healthShort = "Save +6, DC 10";
+        combatCtx.combat.acting.healthTip = "Damage save +6, DC 10 before a new hit";
+        combatCtx.combat.acting.halfActionsShort = "2 half";
+        combatCtx.combat.acting.next = longNext;
+        combatCtx.combat.acting.nextTip = `Next: ${longNext}`;
+        combatCtx.combat.acting.conditionTags = [
+          { id: "shaken-1", name: "Shaken I", left: "", remove: "Remove Shaken I" },
+          { id: "flat-footed", name: "Flat-footed", left: "", remove: "Remove Flat-footed" }
+        ];
+        combatCtx.combat.acting.conditionsMoreCount = 1;
+        combatCtx.combat.acting.conditionsMoreList = "Flat-footed";
+        combatCtx.combat.acting.conditionsMoreTip = "Flat-footed";
+        const sampleTurns = Array.from({ length: 12 }, (_, i) => {
+          const name =
+            i === 0
+              ? "Luka Petrov"
+              : i === 1
+                ? longName
+                : i === 2
+                  ? "Bracken — Animal Partner"
+                  : i === 3
+                    ? "Hidden Sniper"
+                    : i === 4
+                      ? "Defeated Guard"
+                      : i === 7
+                        ? htmlName
+                        : `Combatant ${i + 1}`;
           return {
-            overflow: body.scrollWidth > body.clientWidth + 1,
-            throughSixHeight: Math.round(sixth.bottom - bodyTop),
-            offsets: {
-              strip: rel(".gc-strip"),
-              compactTop: rel(".gc-top-widgets"),
-              tabs: rel(".gc-tabs-row"),
-              turnBar: rel(".gc-turn-bar"),
-              combatSummary: rel('details[data-section="combat"] > summary'),
-              acting: rel(".gc-acting"),
-              actingH3: rel(".gc-acting h3"),
-              actingFacts: rel(".gc-acting-facts"),
-              actingWeapons: rel(".gc-acting > .gc-weapons"),
-              actingActions: rel(".gc-acting-actions"),
-              actingDisclosures: rel(".gc-acting-disclosures"),
-              orderList: rel(".gc-combat-rows"),
-              sixthBottom: Math.round(sixth.bottom - bodyTop)
-            },
-            turnBarSingleRow: turnBtns.every(
-              b => Math.abs(b.getBoundingClientRect().top - turnBtns[0].getBoundingClientRect().top) <= 2
-            ),
-            turnBtnsClipped: turnBtns.some(b => b.scrollWidth > b.clientWidth + 1),
-            turnBtnsMinHeight: Math.min(...turnBtns.map(b => Math.round(b.getBoundingClientRect().height))),
-            actingHeadingSingleLine: Math.round(actingH3.getBoundingClientRect().height) <= 32,
-            nextTruncated: actingNext.scrollWidth > actingNext.clientWidth,
-            nextTooltip: actingNext.dataset.tooltip,
-            rowMetrics,
-            longNameTruncated: longText.scrollWidth > longText.clientWidth,
-            longNameFullText: longText.textContent,
-            longNameTooltip: longBtn.dataset.tooltip,
-            defeatedRowHeight: Math.round(defeatedRow.getBoundingClientRect().height),
-            defeatedNameWidth: Math.round(defeatedNameText.getBoundingClientRect().width),
-            defeatedAccessibleText: defeatedRow.querySelector(".gc-row-button").textContent.replace(/\s+/g, " ").trim(),
-            defeatedMoreVisible: getComputedStyle(defeatedMore).display !== "none",
-            defeatedMoreTooltip: defeatedMore.dataset.tooltip,
-            htmlTooltip: htmlRowBtn.dataset.tooltip,
-            multiTagCount: multiTags.length,
-            multiTagsClipped: multiTags.some(
-              t => t.scrollWidth > t.clientWidth + 1 || t.getBoundingClientRect().right > bodyRect.right + 1
-            ),
-            currentBg,
-            actionRowSameLine: Math.abs(cardBtn.top - delayBtn.top) <= 2 && Math.abs(delayBtn.top - readyBtn.top) <= 2,
-            actionBtnsClipped: actionBtns.some(b => b.scrollWidth > b.clientWidth + 1),
-            actionBtnsMinHeight: Math.min(...actionBtns.map(b => Math.round(b.getBoundingClientRect().height)))
+            id: `c${i}`,
+            name,
+            img: avatar,
+            hidden: i === 3,
+            isDefeated: i === 4,
+            initiative: 30 - i,
+            flags: { spycraft2: {} },
+            actor: { id: `a${i}`, name, type: "agent", statuses: new Set(), effects: [], system: {} }
           };
-        },
-        { pinUrl: uiModuleUrl("module/apps/gc/console-view.mjs"), count: 12 }
-      );
+        });
+        const builtRows = combatRows({
+          started: true,
+          round: 1,
+          turn: 2,
+          combatant: sampleTurns[2],
+          turns: sampleTurns
+        });
+        combatCtx.combat.combatants = builtRows.map((row, i) => {
+          if (i === 4) {
+            const tags = [
+              { text: "defeated", tone: "bad" },
+              { text: "Shaken I", tone: "warn" }
+            ];
+            return { ...row, tags, tagsOverflowCount: 1, tagsOverflowTip: "Shaken I" };
+          }
+          if (i === 6) {
+            const tags = [
+              { text: "flat-footed", tone: "warn" },
+              { text: "Shaken II", tone: "warn" },
+              { text: "readied", tone: "muted" }
+            ];
+            return { ...row, tags, tagsOverflowCount: 2, tagsOverflowTip: "Shaken II, readied" };
+          }
+          return row;
+        });
 
-      expect(metrics.overflow).toBe(false);
-      expect(metrics.turnBarSingleRow).toBe(true);
-      expect(metrics.turnBtnsClipped).toBe(false);
-      expect(metrics.turnBtnsMinHeight).toBeGreaterThanOrEqual(28);
-      expect(metrics.actingHeadingSingleLine).toBe(true);
-      expect(metrics.nextTruncated).toBe(true);
-      expect(metrics.nextTooltip).toContain(longNext);
-      expect(metrics.throughSixHeight, JSON.stringify(metrics.offsets)).toBeLessThanOrEqual(budget);
-      for (const r of metrics.rowMetrics) {
-        expect(r.height).toBeGreaterThanOrEqual(34);
-        expect(r.height).toBeLessThanOrEqual(42);
-        expect(r.btnHeight).toBeGreaterThanOrEqual(28);
-        expect(r.condHeight).toBeGreaterThanOrEqual(28);
-        expect(r.condFont).toBeGreaterThanOrEqual(13);
-        expect(r.condClipped).toBe(false);
-        expect(r.sameLine).toBe(true);
-        expect(r.orderOk).toBe(true);
-      }
+        const combatHtml = createEnvironment().render(
+          "systems/spycraft2/templates/apps/gc-console-combat.hbs",
+          combatCtx,
+          { root: combatCtx }
+        );
+        const shellHtml = makeShellHtml({ compact: true, combatHtml, narrow });
 
-      // Long name truncates visually while keeping the full name in DOM text and hover tooltip.
-      expect(metrics.longNameTruncated).toBe(true);
-      expect(metrics.longNameFullText).toBe(longName);
-      expect(metrics.longNameTooltip).toContain(longName);
+        await page.setContent(
+          `<body class="theme-${theme}"><style>*{box-sizing:border-box} body{margin:0;${fontCss}} img{display:block} li{margin:0 0 4px} .application{width:${width}px;height:1000px;display:flex;flex-direction:column} .window-content{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column} ${css}</style><div id="interface" class="theme-${theme}"><div id="gc-console-budget" class="application spycraft2 gc-console gc-missions ${narrow ? "sidebar-tab active" : "sidebar-popout"} theme-${theme}"><div class="window-content">${shellHtml}</div></div></div></body>`
+        );
+        await page.addScriptTag({ content: paletteBundle });
 
-      // HTML-special characters in a player-controlled combatant name are escaped in data-tooltip.
-      expect(metrics.htmlTooltip).toContain("&lt;img");
-      expect(metrics.htmlTooltip).not.toContain("<img");
+        const metrics = await page.evaluate(
+          async ({ pinUrl, count }) => {
+            window.CONFIG = {
+              statusEffects: ["flat-footed", "vulnerable", "stunned", "bleeding", "dazed"].map(id => ({ id, name: id }))
+            };
+            window.__warns = [];
+            window.foundry = { utils: { hasProperty: () => false, randomID: () => "id-1" } };
+            window.ui = {
+              notifications: {
+                info() {},
+                warn(m) {
+                  window.__warns.push(String(m));
+                },
+                error(m) {
+                  window.__warns.push(String(m));
+                }
+              }
+            };
+            const list = Array.from({ length: count }, (_, i) => ({
+              id: `c${i}`,
+              name: `Combatant ${i + 1}`,
+              hidden: i === 3,
+              actor: {
+                id: `a${i}`,
+                uuid: `Actor.a${i}`,
+                name: `Combatant ${i + 1}`,
+                type: "agent",
+                isOwner: true,
+                statuses: new Set(),
+                effects: [],
+                system: {},
+                flags: { spycraft2: {} },
+                getFlag: () => null
+              }
+            }));
+            list.get = id => list.find(x => x.id === id) ?? null;
+            const combat = { id: "fight-839", combatants: list, turns: list };
+            const combats = [combat];
+            combats.get = id => (id === combat.id ? combat : null);
+            window.game = {
+              user: { isGM: true },
+              settings: { get: (_, key) => (key === "conditionFavorites" ? [] : false) },
+              i18n: { localize: k => k },
+              combat,
+              combats
+            };
 
-      // Defeated combatant with a condition keeps a readable name and 36px row even at 300px.
-      expect(metrics.defeatedRowHeight).toBeLessThanOrEqual(42);
-      expect(metrics.defeatedNameWidth).toBeGreaterThanOrEqual(24);
-      expect(metrics.defeatedAccessibleText).toContain("Defeated Guard");
-      expect(metrics.defeatedAccessibleText).toContain("defeated");
-      expect(metrics.defeatedAccessibleText).toContain("Shaken I");
-      expect(metrics.defeatedMoreTooltip).toBe("Shaken I");
-      if (narrow) expect(metrics.defeatedMoreVisible).toBe(true);
+            const root = document.getElementById("gc-console-budget");
+            window.SC2ConsolePalette.mountOrderPalettes(root, combat);
+            const { pinConsoleTurnBar } = await import(pinUrl);
+            pinConsoleTurnBar(document.querySelector(".gc-panels"));
 
-      // Multi-tag rows keep every state tag unclipped at 480px (and collapsed with +N tooltip at 300px).
-      expect(metrics.multiTagCount).toBe(3);
-      if (!narrow) expect(metrics.multiTagsClipped).toBe(false);
+            const body = document.querySelector(".gc-console-body");
+            const bodyTop = body.getBoundingClientRect().top;
+            const rel = sel => {
+              const el = document.querySelector(sel);
+              if (!el) return null;
+              const r = el.getBoundingClientRect();
+              return { top: Math.round(r.top - bodyTop), height: Math.round(r.height) };
+            };
+            const turnBar = document.querySelector(".gc-turn-bar");
+            const turnBtns = [...turnBar.querySelectorAll("button")];
+            const rows = [...document.querySelectorAll(".gc-combat-rows > li:not(.gc-combat-head)")];
+            const sixth = rows[5].getBoundingClientRect();
+            const actingH3 = document.querySelector(".gc-acting h3");
+            const actingNext = document.querySelector(".gc-acting .gc-next-up");
+            const rowMetrics = rows.slice(0, 6).map(li => {
+              const btn = li.querySelector(".gc-row-button");
+              const img = li.querySelector(".gc-row-img");
+              const nameText = li.querySelector(".gc-row-name-text");
+              const cond = li.querySelector('button[data-action="openConditions"]');
+              const countEl = li.querySelector(".gc-row-count");
+              const liRect = li.getBoundingClientRect();
+              const imgRect = img.getBoundingClientRect();
+              const nameRect = nameText.getBoundingClientRect();
+              const condRect = cond.getBoundingClientRect();
+              const countRect = countEl.getBoundingClientRect();
+              return {
+                height: Math.round(liRect.height),
+                btnHeight: Math.round(btn.getBoundingClientRect().height),
+                condHeight: Math.round(condRect.height),
+                condFont: parseFloat(getComputedStyle(cond).fontSize),
+                condClipped: cond.scrollWidth > cond.clientWidth + 1,
+                sameLine:
+                  Math.abs(imgRect.top + imgRect.height / 2 - (nameRect.top + nameRect.height / 2)) <= 6 &&
+                  Math.abs(nameRect.top + nameRect.height / 2 - (condRect.top + condRect.height / 2)) <= 6 &&
+                  Math.abs(condRect.top + condRect.height / 2 - (countRect.top + countRect.height / 2)) <= 6,
+                orderOk:
+                  imgRect.left < nameRect.left &&
+                  nameRect.right <= condRect.left + 2 &&
+                  condRect.right <= countRect.left + 2
+              };
+            });
+            const longRow = rows[1];
+            const longBtn = longRow.querySelector(".gc-row-button");
+            const longText = longRow.querySelector(".gc-row-name-text");
+            const defeatedRow = rows[4];
+            const defeatedNameText = defeatedRow.querySelector(".gc-row-name-text");
+            const defeatedMore = defeatedRow.querySelector(".gc-row-tag-more");
+            const multiTagRow = rows[6];
+            const multiTags = [...multiTagRow.querySelectorAll(".gc-row-tags .tag:not(.gc-row-tag-more)")];
+            const bodyRect = body.getBoundingClientRect();
+            const htmlRowBtn = rows[7].querySelector(".gc-row-button");
+            const currentBg = getComputedStyle(rows[2]).backgroundColor;
 
-      // Active-turn row highlight follows light and dark theme tokens.
-      expect(metrics.currentBg).not.toBe("rgba(0, 0, 0, 0)");
+            const cardBtn = document.querySelector('[data-action="cardNextStep"]').getBoundingClientRect();
+            const delayBtn = document.querySelector('[data-action="actingDelay"]').getBoundingClientRect();
+            const readyBtn = document.querySelector('[data-action="actingReady"]').getBoundingClientRect();
+            const actionBtns = [...document.querySelectorAll(".gc-acting-actions > button")];
+            const factDefense = document.querySelector(".gc-fact-defense");
+            const factTurn = document.querySelector(".gc-fact-turn");
+            const factHealth = document.querySelector(".gc-fact-health");
+            const condMore = document.querySelector(".gc-condition-more");
 
-      // Hidden and defeated states remain rendered and marked.
-      await expect(page.locator('.gc-combat-rows li[data-hidden="true"] .fa-eye-slash')).toHaveCount(1);
-      await expect(page.locator('.gc-combat-rows li[data-defeated="true"] .gc-tag-bad')).toHaveText("defeated");
-      await expect(page.locator(".gc-combat-rows li.gc-current-turn")).toHaveAttribute("aria-current", "true");
+            return {
+              overflow: body.scrollWidth > body.clientWidth + 1,
+              throughSixHeight: Math.round(sixth.bottom - bodyTop),
+              offsets: {
+                strip: rel(".gc-strip"),
+                compactTop: rel(".gc-top-widgets"),
+                tabs: rel(".gc-tabs-row"),
+                turnBar: rel(".gc-turn-bar"),
+                combatSummary: rel('details[data-section="combat"] > summary'),
+                acting: rel(".gc-acting"),
+                actingH3: rel(".gc-acting h3"),
+                actingFacts: rel(".gc-acting-facts"),
+                actingWeapons: rel(".gc-acting > .gc-weapons"),
+                actingActions: rel(".gc-acting-actions"),
+                actingDisclosures: rel(".gc-acting-disclosures"),
+                orderList: rel(".gc-combat-rows"),
+                sixthBottom: Math.round(sixth.bottom - bodyTop)
+              },
+              defenseClipped: factDefense.scrollWidth > factDefense.clientWidth + 1,
+              turnClipped: factTurn.scrollWidth > factTurn.clientWidth + 1,
+              healthClipped: factHealth.scrollWidth > factHealth.clientWidth + 1,
+              healthTooltip: factHealth.dataset.tooltip,
+              condMoreLabel: condMore?.getAttribute("aria-label") ?? "",
+              condMoreTip: condMore?.dataset?.tooltip ?? "",
+              turnBarSingleRow: turnBtns.every(
+                b => Math.abs(b.getBoundingClientRect().top - turnBtns[0].getBoundingClientRect().top) <= 2
+              ),
+              turnBtnsClipped: turnBtns.some(b => b.scrollWidth > b.clientWidth + 1),
+              turnBtnsMinHeight: Math.min(...turnBtns.map(b => Math.round(b.getBoundingClientRect().height))),
+              actingHeadingSingleLine: Math.round(actingH3.getBoundingClientRect().height) <= 32,
+              nextTruncated: actingNext.scrollWidth > actingNext.clientWidth,
+              nextTooltip: actingNext.dataset.tooltip,
+              rowMetrics,
+              longNameTruncated: longText.scrollWidth > longText.clientWidth,
+              longNameFullText: longText.textContent,
+              longNameTooltip: longBtn.dataset.tooltip,
+              defeatedRowHeight: Math.round(defeatedRow.getBoundingClientRect().height),
+              defeatedNameWidth: Math.round(defeatedNameText.getBoundingClientRect().width),
+              defeatedAccessibleText: defeatedRow
+                .querySelector(".gc-row-button")
+                .textContent.replace(/\s+/g, " ")
+                .trim(),
+              defeatedMoreVisible: getComputedStyle(defeatedMore).display !== "none",
+              defeatedMoreTooltip: defeatedMore.dataset.tooltip,
+              htmlTooltip: htmlRowBtn.dataset.tooltip,
+              multiTagCount: multiTags.length,
+              multiTagsClipped: multiTags.some(
+                t => t.scrollWidth > t.clientWidth + 1 || t.getBoundingClientRect().right > bodyRect.right + 1
+              ),
+              currentBg,
+              actionRowSameLine:
+                Math.abs(cardBtn.top - delayBtn.top) <= 2 && Math.abs(delayBtn.top - readyBtn.top) <= 2,
+              actionBtnsClipped: actionBtns.some(b => b.scrollWidth > b.clientWidth + 1),
+              actionBtnsMinHeight: Math.min(...actionBtns.map(b => Math.round(b.getBoundingClientRect().height)))
+            };
+          },
+          { pinUrl: uiModuleUrl("module/apps/gc/console-view.mjs"), count: 12 }
+        );
 
-      // Card step, Delay and Ready share one row at both 480px and 300px without clipping.
-      expect(metrics.actionBtnsClipped).toBe(false);
-      expect(metrics.actionBtnsMinHeight).toBeGreaterThanOrEqual(28);
-      expect(metrics.actionRowSameLine).toBe(true);
+        expect(metrics.overflow).toBe(false);
+        expect(metrics.turnBarSingleRow).toBe(true);
+        expect(metrics.turnBtnsClipped).toBe(false);
+        expect(metrics.turnBtnsMinHeight).toBeGreaterThanOrEqual(28);
+        expect(metrics.actingHeadingSingleLine).toBe(true);
+        expect(metrics.nextTruncated).toBe(true);
+        expect(metrics.nextTooltip).toContain(longNext);
+        expect(metrics.defenseClipped).toBe(false);
+        expect(metrics.turnClipped).toBe(false);
+        expect(metrics.healthTooltip).toBe("Damage save +6, DC 10 before a new hit");
+        if (narrow) expect(metrics.healthClipped).toBe(false);
+        expect(metrics.condMoreLabel).toBe("Flat-footed");
+        expect(metrics.condMoreTip).toBe("Flat-footed");
+        expect(metrics.throughSixHeight, JSON.stringify(metrics.offsets)).toBeLessThanOrEqual(budget);
+        for (const r of metrics.rowMetrics) {
+          expect(r.height).toBeGreaterThanOrEqual(34);
+          expect(r.height).toBeLessThanOrEqual(42);
+          expect(r.btnHeight).toBeGreaterThanOrEqual(28);
+          expect(r.condHeight).toBeGreaterThanOrEqual(28);
+          expect(r.condFont).toBeGreaterThanOrEqual(13);
+          expect(r.condClipped).toBe(false);
+          expect(r.sameLine).toBe(true);
+          expect(r.orderOk).toBe(true);
+        }
 
-      // Keyboard: open Conditions drawer from a console row and return focus on Escape.
-      const condBtn = page.locator('.gc-combat-rows button[data-action="openConditions"][data-combatant="c2"]');
-      await condBtn.focus();
-      await page.keyboard.press("Enter");
-      expect(await page.evaluate(() => window.__warns)).toEqual([]);
-      const drawer = page.locator(".sc2-drawer");
-      await expect(drawer).toBeVisible();
-      await page.keyboard.press("Escape");
-      await expect(drawer).toHaveCount(0);
-      await expect(condBtn).toBeFocused();
-    });
+        // Long name truncates visually while keeping the full name in DOM text and hover tooltip.
+        expect(metrics.longNameTruncated).toBe(true);
+        expect(metrics.longNameFullText).toBe(longName);
+        expect(metrics.longNameTooltip).toContain(longName);
+
+        // HTML-special characters in a player-controlled combatant name are escaped in data-tooltip.
+        expect(metrics.htmlTooltip).toContain("&lt;img");
+        expect(metrics.htmlTooltip).not.toContain("<img");
+
+        // Defeated combatant with a condition keeps a readable name and 36px row even at 300px.
+        expect(metrics.defeatedRowHeight).toBeLessThanOrEqual(42);
+        expect(metrics.defeatedNameWidth).toBeGreaterThanOrEqual(24);
+        expect(metrics.defeatedAccessibleText).toContain("Defeated Guard");
+        expect(metrics.defeatedAccessibleText).toContain("defeated");
+        expect(metrics.defeatedAccessibleText).toContain("Shaken I");
+        expect(metrics.defeatedMoreTooltip).toBe("Shaken I");
+        if (narrow) expect(metrics.defeatedMoreVisible).toBe(true);
+
+        // Multi-tag rows keep every state tag unclipped at 480px (and collapsed with +N tooltip at 300px).
+        expect(metrics.multiTagCount).toBe(3);
+        if (!narrow) expect(metrics.multiTagsClipped).toBe(false);
+
+        // Active-turn row highlight follows light and dark theme tokens.
+        expect(metrics.currentBg).not.toBe("rgba(0, 0, 0, 0)");
+
+        // Hidden and defeated states remain rendered and marked.
+        await expect(page.locator('.gc-combat-rows li[data-hidden="true"] .fa-eye-slash')).toHaveCount(1);
+        await expect(page.locator('.gc-combat-rows li[data-defeated="true"] .gc-tag-bad')).toHaveText("defeated");
+        await expect(page.locator(".gc-combat-rows li.gc-current-turn")).toHaveAttribute("aria-current", "true");
+
+        // Card step, Delay and Ready share one row at both 480px and 300px without clipping.
+        expect(metrics.actionBtnsClipped).toBe(false);
+        expect(metrics.actionBtnsMinHeight).toBeGreaterThanOrEqual(28);
+        expect(metrics.actionRowSameLine).toBe(true);
+
+        // Keyboard: open Conditions drawer from a console row and return focus on Escape.
+        const condBtn = page.locator('.gc-combat-rows button[data-action="openConditions"][data-combatant="c2"]');
+        await condBtn.focus();
+        await page.keyboard.press("Enter");
+        expect(await page.evaluate(() => window.__warns)).toEqual([]);
+        const drawer = page.locator(".sc2-drawer");
+        await expect(drawer).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(drawer).toHaveCount(0);
+        await expect(condBtn).toBeFocused();
+      });
+    }
   }
 }
 

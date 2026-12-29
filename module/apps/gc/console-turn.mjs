@@ -108,6 +108,15 @@ export function healthLine(actor) {
   return extra.length ? `${base}, ${extra.join(", ")}` : base;
 }
 
+/** Compact health summary for narrow columns so a standard NPC's save bonus and DC are never cut off. */
+export function healthLineShort(actor) {
+  const system = actor?.system;
+  if (!system || actor.type !== "npc" || npcIsSpecial(actor)) return "";
+  const save = damageSaveState(actor);
+  if (save.track.state && save.track.state !== "active") return "";
+  return loc`Save ${signed(save.bonus)}, DC ${save.nextDC}`;
+}
+
 const OUTCOME_KEY = "SPYCRAFT.Template.ActorAgentMain.";
 // Loaded when pressed; each import names its file, so the release bundle keeps it.
 const tripOutcomes = () => import("../trip-outcomes.mjs"),
@@ -216,6 +225,12 @@ export function actingBlock(combat) {
     );
   const actingName = combatantLabels(combat).get(combatant.id) ?? combatant.name;
   const next = nextUp(combat);
+  const health = healthLine(actor);
+  const tags = conditionTags(actor);
+  const extraConditions = tags
+    .slice(1)
+    .map(tag => (tag.left ? `${tag.name} · ${tag.left}` : tag.name))
+    .join(", ");
   return {
     resetOut: ready ? loc`Finish the readied half action before correcting the ordinary turn.` : "",
     defeated,
@@ -227,9 +242,14 @@ export function actingBlock(combat) {
     connectedPlayer,
     standard: actor.type === "npc" && !npcIsSpecial(actor),
     defense: actor.system?.defense?.total ?? null,
-    health: healthLine(actor),
+    health,
+    healthShort: healthLineShort(actor),
+    healthTip: health ? esc(health) : "",
     conditions: conditionNames(actor).join(", "),
-    conditionTags: conditionTags(actor),
+    conditionTags: tags,
+    conditionsMoreCount: tags.length > 1 ? tags.length - 1 : 0,
+    conditionsMoreList: extraConditions,
+    conditionsMoreTip: extraConditions ? esc(extraConditions) : "",
     pendingCoverFire: pendingCoverFire(actor),
     // At no half actions left the spend buttons are off, with the reason; Give back stays.
     spentOut: !defeated && left <= 0 ? loc`No half actions left this turn.` : "",
@@ -251,6 +271,7 @@ export function actingBlock(combat) {
         : left === 1
           ? loc`1 half action left`
           : loc`${left} half actions left`,
+    halfActionsShort: ready ? loc`Readied` : defeated ? loc`Pass` : loc`${left} half`,
     weapons,
     weaponsPrimary: connectedPlayer ? [] : weapons.slice(0, 2),
     weaponsMore: connectedPlayer ? weapons : weapons.slice(2),
