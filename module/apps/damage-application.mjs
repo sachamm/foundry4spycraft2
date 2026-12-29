@@ -5074,15 +5074,17 @@ export async function rollDamageBatch(
   const activeJournal = journal ?? getOperationJournal();
   const baseBatchId = batchOperationId ?? plan.batchOperationId;
   const existingCardsByHit = new Map();
-  const messageSource = globalThis.game?.messages;
-  const allMessages = typeof messageSource?.values === "function" ? messageSource.values() : (messageSource ?? []);
-  for (const msg of allMessages) {
-    const f = msg?.flags?.spycraft2;
-    if (f?.checkKind !== "damage" || f.superseded) continue;
-    if (f.sourceAttack?.uuid !== message.uuid) continue;
-    const idx = Number(f.sourceAttack?.hitIndex);
-    if (Number.isSafeInteger(idx) && idx >= 1 && !existingCardsByHit.has(idx)) {
-      existingCardsByHit.set(idx, msg);
+  if (message?.uuid) {
+    const messageSource = globalThis.game?.messages;
+    const allMessages = typeof messageSource?.values === "function" ? messageSource.values() : (messageSource ?? []);
+    for (const msg of allMessages) {
+      const f = msg?.flags?.spycraft2;
+      if (f?.checkKind !== "damage" || f.superseded) continue;
+      if (f.sourceAttack?.uuid !== message.uuid) continue;
+      const idx = Number(f.sourceAttack?.hitIndex);
+      if (Number.isSafeInteger(idx) && idx >= 1 && !existingCardsByHit.has(idx)) {
+        existingCardsByHit.set(idx, msg);
+      }
     }
   }
   const existingEntries = (await activeJournal.readAll())?.entries ?? {};
@@ -5100,7 +5102,7 @@ export async function rollDamageBatch(
     : plan.hits.slice(rolled);
   const slice = unrolledHits.slice(0, toRoll);
   if (slice.length < 1) {
-    return { batchOperationId: batchId, plan, rolledCards: [], perHitOperations: [] };
+    return { status: "complete", batchOperationId: batchId, plan, rolledCards: [], perHitOperations: [] };
   }
 
   const commit = await activeJournal.execute({
@@ -5909,18 +5911,6 @@ globalThis.Hooks?.once?.("canvasReady", () => {
 });
 
 const queuedAttackRedraws = new Set();
-const DAMAGE_CARD_REDRAW_KEYS = [
-  "appliedDamage",
-  "-=appliedDamage",
-  "damageApplied",
-  "-=damageApplied",
-  "resolved",
-  "-=resolved",
-  "superseded",
-  "-=superseded",
-  "damageApplicationStarted",
-  "-=damageApplicationStarted"
-];
 
 /**
  * Redraw only the affected source attack card when one of its damage cards is posted, updated
@@ -5933,7 +5923,7 @@ export function redrawAttackForDamageCard(message, changed = null) {
   if (!source) return false;
   if (changed !== null) {
     const flags = changed?.flags?.spycraft2;
-    if (!flags || !DAMAGE_CARD_REDRAW_KEYS.some(key => key in flags)) return false;
+    if (!flags || typeof flags !== "object" || Object.keys(flags).length === 0) return false;
   }
   const id = String(source).split(".").pop();
   if (!id || queuedAttackRedraws.has(id)) return false;
