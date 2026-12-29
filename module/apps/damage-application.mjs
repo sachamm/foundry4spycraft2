@@ -5085,17 +5085,37 @@ export async function rollDamageBatch(
   const target = targetUuid ? (globalThis.fromUuidSync?.(targetUuid) ?? null) : null;
   const activeJournal = journal ?? getOperationJournal();
   const baseBatchId = batchOperationId ?? plan.batchOperationId;
-  // When resuming after a partial cancellation/interruption, use a fresh continuation parent ID so
-  // OperationJournal does not reject the interrupted parent with needsReview while each hit keeps its
-  // own deterministic per-hit operationId/eventId.
-  const existingParent = await activeJournal.get(baseBatchId);
-  const batchId =
-    existingParent && ["interrupted", "needsReview"].includes(existingParent.state)
-      ? `${baseBatchId}:resume:${rolled + 1}`
-      : baseBatchId;
+  const existingCardsByHit = new Map();
+  if (message?.uuid) {
+    const messageSource = globalThis.game?.messages;
+    const allMessages = typeof messageSource?.values === "function" ? messageSource.values() : (messageSource ?? []);
+    for (const msg of allMessages) {
+      const f = msg?.flags?.spycraft2;
+      if (f?.checkKind !== "damage" || f.superseded) continue;
+      if (f.sourceAttack?.uuid !== message.uuid) continue;
+      const idx = Number(f.sourceAttack?.hitIndex);
+      if (Number.isSafeInteger(idx) && idx >= 1 && !existingCardsByHit.has(idx)) {
+        existingCardsByHit.set(idx, msg);
+      }
+    }
+  }
+  const existingEntries = (await activeJournal.readAll())?.entries ?? {};
+  // When resuming after one or more partial cancellations/interruptions (including older worlds
+  // where a prior roll attempt was interrupted after posting a card), advance past every
+  // interrupted/needsReview parent ID so remaining hits can finish in one press.
+  let batchId = baseBatchId;
+  for (let retry = 1; ["interrupted", "needsReview"].includes(existingEntries[batchId]?.state); retry++) {
+    batchId = `${baseBatchId}:resume:${rolled + 1}${retry === 1 ? "" : `:${retry}`}`;
+  }
   const rolledCards = [];
   const perHitOperations = [];
-  const slice = plan.hits.slice(rolled, rolled + toRoll);
+  const unrolledHits = existingCardsByHit.size
+    ? plan.hits.filter(hit => !existingCardsByHit.has(hit.hitIndex))
+    : plan.hits.slice(rolled);
+  const slice = unrolledHits.slice(0, toRoll);
+  if (slice.length < 1) {
+    return { status: "complete", batchOperationId: batchId, plan, rolledCards: [], perHitOperations: [] };
+  }
 
   const commit = await activeJournal.execute({
     operationId: batchId,
@@ -5113,9 +5133,25 @@ export async function rollDamageBatch(
     requireLeadGC: false,
     work: async ({ executeChild, recordReceipt }) => {
       for (const hit of slice) {
+        if (existingCardsByHit.has(hit.hitIndex)) continue;
+        let hitOpId = hit.operationId;
+        let hitEvtId = hit.eventId;
+        for (let attempt = 2; ; attempt++) {
+          const prior = existingEntries[hitOpId];
+          if (!prior) break;
+          const hasCompleted =
+            prior.workCompleted === true || (prior.receipts ?? []).some(r => r?.status === "complete");
+          if (["interrupted", "needsReview"].includes(prior.state) && !hasCompleted) {
+            hitOpId = `${hit.operationId}:attempt:${attempt}`;
+            hitEvtId = `${hit.eventId}:attempt:${attempt}`;
+            continue;
+          }
+          break;
+        }
+        let liveCard = null;
         const hitRes = await executeChild({
-          operationId: hit.operationId,
-          eventId: hit.eventId,
+          operationId: hitOpId,
+          eventId: hitEvtId,
           kind: "burstAutofireHit",
           rollEvidence: {
             hitIndex: hit.hitIndex,
@@ -5210,6 +5246,7 @@ export async function rollDamageBatch(
             if (!card) {
               throw new Refusal(loc`Hit ${hit.hitIndex} damage roll was cancelled.`);
             }
+            liveCard = card;
             await recordHitReceipt({
               stepId: `roll-hit-${hit.hitIndex}`,
               summary: loc`Rolled hit ${hit.hitIndex} of ${plan.potentialHits}`,
@@ -5221,20 +5258,22 @@ export async function rollDamageBatch(
                 critical: hit.critical
               }
             });
-            return { hitIndex: hit.hitIndex, cardUuid: card?.uuid ?? card?.id ?? null, card };
+            return { hitIndex: hit.hitIndex, cardUuid: card?.uuid ?? card?.id ?? null };
           }
         });
         if (hitRes.status === "complete" || hitRes.status === "deduplicated") {
-          if (hitRes.result?.card) rolledCards.push(hitRes.result.card);
+          const resolvedCard =
+            liveCard ?? (hitRes.result?.cardUuid ? (globalThis.fromUuidSync?.(hitRes.result.cardUuid) ?? null) : null);
+          if (resolvedCard) rolledCards.push(resolvedCard);
           perHitOperations.push({
             hitIndex: hit.hitIndex,
-            operationId: hit.operationId,
-            eventId: hit.eventId,
+            operationId: hitOpId,
+            eventId: hitEvtId,
             direct: hit.direct,
             intercepted: hit.intercepted,
             critical: hit.critical,
             coverMargin: hit.coverMargin,
-            cardUuid: hitRes.result?.cardUuid ?? null
+            cardUuid: hitRes.result?.cardUuid ?? liveCard?.uuid ?? liveCard?.id ?? null
           });
         } else {
           if (rolledCards.length === 0 && hitRes.status !== "declined" && hitRes.error) {
@@ -5395,6 +5434,7 @@ export async function applyJournaledHitBatch(
         const { hitIndex, damageMessageId, opId, evtId } = attempts[i];
         // p.355: Critical effects apply to hit 1 only.
         const hitCritical = hitIndex === 1 && entry?.critical === true;
+        let liveOut = null;
         const child = await executeChild({
           operationId: opId,
           eventId: evtId,
@@ -5430,6 +5470,7 @@ export async function applyJournaledHitBatch(
             if (out === null || out === false) {
               throw new Refusal(loc`Hit ${hitIndex} damage application was cancelled.`);
             }
+            liveOut = out;
             const resolvedAppId =
               entry?.applicationId ??
               (target && damageMessageId
@@ -5442,7 +5483,7 @@ export async function applyJournaledHitBatch(
               summary: loc`Applied hit ${hitIndex}`,
               data: { hitIndex, critical: hitCritical }
             });
-            return out;
+            return { hitIndex, applied: true, ...(resolvedAppId ? { applicationId: String(resolvedAppId) } : {}) };
           }
         });
         perHitOperations.push({ hitIndex, operationId: opId, eventId: evtId, status: child.status });
@@ -5460,7 +5501,7 @@ export async function applyJournaledHitBatch(
           }
           throw new Refusal(child.reason || loc`Damage batch application stopped on hit ${hitIndex}.`);
         }
-        results.push(child);
+        results.push(liveOut !== null ? { ...child, result: liveOut } : child);
       }
       await recordReceipt({
         stepId: "batch-applied",
@@ -5881,15 +5922,39 @@ globalThis.Hooks?.once?.("canvasReady", () => {
   }
 });
 
-// A damage card counts against its attack card's hits: the attack card is drawn again, so its button moves on to the
-// next hit (or goes) as soon as the damage card posts.
-globalThis.Hooks?.on?.("createChatMessage", message => {
-  const source = message?.flags?.spycraft2?.checkKind === "damage" && message.flags.spycraft2.sourceAttack?.uuid;
-  if (!source) return;
+const queuedAttackRedraws = new Set();
+
+/**
+ * Redraw only the affected source attack card when one of its damage cards is posted, updated
+ * (apply, Undo all, single-hit Undo, supersede), or deleted. Coalesced per attack message ID.
+ */
+export function redrawAttackForDamageCard(message, changed = null) {
+  const check = message?.flags?.spycraft2;
+  if (check?.checkKind !== "damage") return false;
+  const source = check.sourceAttack?.uuid;
+  if (!source) return false;
+  if (changed !== null) {
+    const flags = changed?.flags?.spycraft2;
+    if (!flags || typeof flags !== "object" || Object.keys(flags).length === 0) return false;
+  }
   const id = String(source).split(".").pop();
+  if (!id || queuedAttackRedraws.has(id)) return false;
   const attack = globalThis.game?.messages?.get?.(id);
-  if (attack) globalThis.ui?.chat?.updateMessage?.(attack);
-});
+  if (!attack) return false;
+  queuedAttackRedraws.add(id);
+  queueMicrotask(() => {
+    queuedAttackRedraws.delete(id);
+    const live = globalThis.game?.messages?.get?.(id) ?? attack;
+    redrawDrawnCard(live);
+  });
+  return true;
+}
+
+// A damage card counts against its attack card's hits and applied state: redraw only that attack card
+// whenever a damage card posts, updates (apply / Undo all / single-hit Undo), or is deleted.
+globalThis.Hooks?.on?.("createChatMessage", message => redrawAttackForDamageCard(message));
+globalThis.Hooks?.on?.("updateChatMessage", (message, changed) => redrawAttackForDamageCard(message, changed));
+globalThis.Hooks?.on?.("deleteChatMessage", message => redrawAttackForDamageCard(message));
 
 rollPipeline.register({
   id: "electricalOutcome",

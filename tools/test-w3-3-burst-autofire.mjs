@@ -29,6 +29,7 @@ import {
   autofireMasterySuggestion
 } from "../module/apps/autofire.mjs";
 import { OperationJournal, createMemoryJournalStore } from "../module/services/operation-journal.mjs";
+import { fakeChatMessage } from "./lib/fake-foundry.mjs";
 
 const makeAttackCheck = ({
   total = 24,
@@ -302,7 +303,7 @@ test("W3.3: rollDamageBatch rolls N independent hits keyed by distinct per-hit e
     flags: { spycraft2: { attackDamageHits: {} } },
     async rollDamage(weapon, opts) {
       rolledCalls.push({ weapon, opts });
-      return { id: `dmg-${rolledCalls.length}`, uuid: `ChatMessage.dmg-${rolledCalls.length}` };
+      return fakeChatMessage({ id: `dmg-${rolledCalls.length}`, uuid: `ChatMessage.dmg-${rolledCalls.length}` });
     }
   };
   const weapon = { id: "rifle", uuid: "Actor.attacker.Item.rifle", system: { damage: "2d6", qualities: "" } };
