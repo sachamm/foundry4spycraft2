@@ -4,7 +4,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { escapeHTML, installFoundry, randomID } from "./lib/fake-foundry.mjs";
+import { escapeHTML, fakeActor, fakeChatMessage, fakeItem, installFoundry, randomID } from "./lib/fake-foundry.mjs";
 import { readSetting } from "../module/settings.mjs";
 import { refuseStep, decline } from "../module/error-notices.mjs";
 
@@ -41,8 +41,12 @@ test("notices, chat messages and dialogs are recorded, and restore puts the glob
     world.notices.map(entry => entry.level),
     ["warn", "info"]
   );
-  await ChatMessage.create({ content: "<p>card</p>" });
+  const created = await ChatMessage.create({ content: "<p>card</p>" });
   assert.equal(world.messages.length, 1);
+  assert.throws(() => structuredClone(created), { name: "DataCloneError" });
+  assert.throws(() => structuredClone(fakeChatMessage({ content: "x" })), { name: "DataCloneError" });
+  assert.throws(() => structuredClone(fakeActor({ name: "Agent" })), { name: "DataCloneError" });
+  assert.throws(() => structuredClone(fakeItem({ name: "Pistol" })), { name: "DataCloneError" });
   assert.equal(await foundry.applications.api.DialogV2.confirm({ window: { title: "Sure?" } }), true);
   assert.equal(await foundry.applications.api.DialogV2.input({ window: { title: "Options" } }), null);
   assert.deepEqual(
