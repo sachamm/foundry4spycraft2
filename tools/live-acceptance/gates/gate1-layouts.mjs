@@ -914,9 +914,17 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
                 : Boolean(damageSave && damageSave.getBoundingClientRect().height > 0);
 
               const dexMod = Number(actor.system?.abilities?.dex?.mod ?? 0);
-              const flatFooted = Boolean(actor.system?.flatFooted || el.textContent?.includes("FLAT-FOOTED"));
+              const flatFooted = Boolean(
+                actor.system?.defenseConditions?.flatFooted ||
+                actor.system?.flatFooted ||
+                /flat-footed/i.test(el.textContent ?? "")
+              );
               const vulnerableNote =
-                el.querySelector(".npc-vulnerable-note, .vulnerable-note")?.textContent?.trim() ?? null;
+                el.querySelector(".npc-vulnerable-note, .vulnerable-note, .defense-vulnerable")?.textContent?.trim() ??
+                [...el.querySelectorAll("p, div")]
+                  .find(n => /^Vulnerable:/i.test(n.textContent?.trim() ?? ""))
+                  ?.textContent?.trim() ??
+                null;
               const hasRealDexLoss = flatFooted && dexMod > 0;
 
               return {
