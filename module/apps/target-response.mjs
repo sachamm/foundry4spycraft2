@@ -80,6 +80,26 @@ export async function reportIncomingDefense(
     ...(Number.isSafeInteger(plan.cover?.defenseBonus) ? { coverBonus: plan.cover.defenseBonus } : {}),
     ...(Number.isSafeInteger(plan.cover?.personalCover) ? { personalCover: plan.cover.personalCover } : {}),
     ...(Number.isSafeInteger(plan.cover?.sceneryCover) ? { sceneryCover: plan.cover.sceneryCover } : {}),
+    ...(Number.isSafeInteger(plan.cover?.humanShieldDefense) && plan.cover.humanShieldDefense > 0
+      ? { humanShieldDefense: plan.cover.humanShieldDefense }
+      : {}),
+    ...(plan.cover?.terrainCover?.context
+      ? {
+          ...(plan.cover.terrainCover.context.homeTurfCover === true
+            ? {
+                homeTurfCover: true,
+                homeTurfCoverSource: plan.cover.terrainCover.context.homeTurfCoverSource ?? "scenery"
+              }
+            : {}),
+          ...(plan.cover.terrainCover.context.partialSubmersionCover === true ? { partialSubmersionCover: true } : {}),
+          ...(Number.isSafeInteger(plan.cover.terrainCover.context.personalCover)
+            ? { rawPersonalCover: plan.cover.terrainCover.context.personalCover }
+            : {}),
+          ...(Number.isSafeInteger(plan.cover.terrainCover.context.sceneryCover)
+            ? { rawSceneryCover: plan.cover.terrainCover.context.sceneryCover }
+            : {})
+        }
+      : {}),
     ...(Number.isSafeInteger(plan.sharpshooter?.sizeReduction) && plan.sharpshooter.sizeReduction > 0
       ? { sharpshooterSizeReduction: plan.sharpshooter.sizeReduction }
       : {}),

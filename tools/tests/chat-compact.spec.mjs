@@ -320,11 +320,14 @@ test("a conditional error explanation stays behind Details instead of becoming a
   await expect(page.locator(".sc2-card-notes")).toContainText("if it misses");
 });
 
-test("W3.2(c): compact card stays <= 230px on a 300px sidebar with long name, two dice sources, inline cover, and 1-row capped modifier pills", async ({
+test("W3.2(c): compact card stays <= 230px on a 292px sidebar with target chip, long name, two dice sources, Narrate, real inline cover, and 1-row capped modifier pills", async ({
   page
 }) => {
+  const moduleUrl = await serveUiModules(page);
+  // Real Foundry v14 sidebar card width is 292px, with default 36px button height and flexcol layout.
+  const foundryBaselineCss = `*{box-sizing:border-box}body{margin:0}.flexcol{display:flex;flex-direction:column}button{height:36px}.chat-message .message-content{margin-bottom:8px}`;
   const denseCard = `
-    <ol id="chat-log" class="chat-log themed theme-light" style="width:300px;list-style:none;padding:0;margin:0">
+    <ol id="chat-log" class="chat-log themed theme-light" style="width:292px;list-style:none;padding:0;margin:0">
       <li class="chat-message message flexcol sc2-card" data-message-id="m-dense">
         <header class="message-header flexrow">
           <h4 class="message-sender">Dr. Konstantin Alexandrovich Volkov — Senior Field Operations Director (Close protection)</h4>
@@ -334,64 +337,237 @@ test("W3.2(c): compact card stays <= 230px on a 300px sidebar with long name, tw
         <div class="message-content">
           <div class="dice-roll"><div class="dice-result"><div class="dice-formula">1d20 + 7</div><div class="dice-tooltip" style="display:none">14 + 7</div><h4 class="dice-total">21</h4></div></div>
         </div>
-        <div class="spycraft2 roll-controls">
-          <select class="sc2-inline-cover" aria-label="Cover"><option>Half (+4)</option></select>
-          <button type="button" class="sc2-primary-action" data-roll-control="attackResolutionControl">Resolve vs Defense 16: hit</button>
-        </div>
-        <div class="spycraft2 roll-controls">
-          <button type="button" data-roll-control="quickBoostControl">Spend 2 action dice (+1d4), Shaken II +1</button>
-          <button type="button" class="sc2-split-more" data-roll-control="boostControl">▾</button>
-          <button type="button" class="sc2-quiet-action" data-roll-control="finishControl">I'm done</button>
-        </div>
       </li>
     </ol>`;
-  await page.setContent(
-    `<style>*{box-sizing:border-box}body{margin:0}${systemCss()}</style><body class="theme-dark"><div id="interface" class="themed theme-dark">${denseCard}</div></body>`
-  );
-  await page.evaluate(
-    async ({ guidance, compact }) => {
-      window.game = {
-        user: { id: "p1", isGM: false },
-        scenes: { get: () => null },
-        actors: { get: () => null }
-      };
-      const message = {
-        id: "m-dense",
-        isAuthor: true,
-        blind: false,
-        isContentVisible: true,
-        speaker: { actor: "a1" },
-        flags: {
-          spycraft2: {
-            checkKind: "attack",
-            rawTotal: 21,
-            naturalDie: 14,
-            actorUuid: "Actor.a1",
-            attackResolution: { hit: true, defense: 16 },
-            modifiers: [
-              { id: "pb", label: "Point blank", value: 1, source: "map" },
-              { id: "flank", label: "Flanking", value: 2, source: "map" },
-              { id: "cover", label: "Cover", value: 4, source: "region" },
-              { id: "range", label: "Range", value: -2, source: "map" },
-              { id: "prone", label: "Prone", value: -2, source: "condition" }
-            ]
+  const resetPage = () =>
+    page.setContent(
+      `<style>${foundryBaselineCss}${systemCss()}</style><body class="theme-dark"><div id="interface" class="themed theme-dark">${denseCard}</div></body>`
+    );
+  await resetPage();
+  const renderDenseCard = async ({
+    targetUuid = "Actor.target1",
+    isGM = true,
+    coverStatus = "known",
+    regionCover = 0,
+    withModifiers = true,
+    withFinish = false
+  } = {}) =>
+    page.evaluate(
+      async ({ urls, targetUuid, isGM, coverStatus, regionCover, withModifiers, withFinish }) => {
+        const attacker = {
+          id: "a1",
+          uuid: "Actor.a1",
+          name: "Dr. Konstantin Alexandrovich Volkov — Senior Field Operations Director (Close protection)",
+          type: "agent",
+          isOwner: true,
+          visible: true,
+          flags: {},
+          system: {
+            actionDice: { value: 4, die: 4 },
+            coreClassIds: ["soldier"],
+            conditions: {},
+            conditionContext: {}
           }
-        }
-      };
-      const html = document.querySelector(".chat-message");
-      (await import(guidance)).renderCheckGuidance(message, message.flags.spycraft2, html, window.game.user);
-      (await import(compact)).compactChatCard(message, html);
-    },
-    {
-      guidance: uiModuleUrl("module/rolls/chat-guidance.mjs"),
-      compact: uiModuleUrl("module/rolls/chat-compact.mjs")
-    }
-  );
+        };
+        const donor = {
+          id: "a2",
+          uuid: "Actor.a2",
+          name: "Pointman Ally",
+          type: "agent",
+          isOwner: true,
+          visible: true,
+          system: { coreClassIds: ["pointman"] }
+        };
+        const target = {
+          id: "target1",
+          uuid: "Actor.target1",
+          name: "Patrol",
+          type: "npc",
+          isOwner: isGM,
+          visible: true,
+          hasPlayerOwner: false,
+          system: { defense: { total: 14, dexterity: 2, dodgeBonuses: 0, dodgeLost: 0, vulnerable: false } }
+        };
+        const attackerTokenDoc = {
+          id: "tok0",
+          uuid: "Scene.s1.Token.tok0",
+          name: attacker.name,
+          hidden: false,
+          displayName: 50,
+          x: 0,
+          y: 0,
+          width: 1,
+          height: 1,
+          actor: attacker,
+          object: {
+            id: "tok0",
+            name: attacker.name,
+            visible: true,
+            center: { x: 50, y: 50 },
+            bounds: { x: 0, y: 0, width: 100, height: 100 },
+            document: { id: "tok0", name: attacker.name, displayName: 50, x: 0, y: 0, width: 1, height: 1 },
+            actor: attacker
+          }
+        };
+        const targetTokenDoc = {
+          id: "tok1",
+          uuid: "Scene.s1.Token.tok1",
+          name: "Patrol",
+          hidden: false,
+          displayName: 50,
+          x: 200,
+          y: 0,
+          width: 1,
+          height: 1,
+          actor: target,
+          object: {
+            id: "tok1",
+            name: "Patrol",
+            visible: true,
+            center: { x: 250, y: 50 },
+            bounds: { x: 200, y: 0, width: 100, height: 100 },
+            document: { id: "tok1", name: "Patrol", displayName: 50, x: 200, y: 0, width: 1, height: 1 },
+            actor: target
+          }
+        };
+        const tokenDocs = [attackerTokenDoc, targetTokenDoc];
+        const tokenMap = new Map(tokenDocs.map(t => [t.id, t]));
+        window.canvas = {
+          ready: true,
+          grid: { size: 100, distance: 5 },
+          walls: { placeables: [] },
+          scene: {
+            id: "s1",
+            tokenVision: false,
+            grid: { size: 100, distance: 5 },
+            walls: [],
+            tokens: tokenMap
+          }
+        };
+        const actors = [attacker, donor, target];
+        window.game = {
+          user: { id: isGM ? "gc1" : "p1", isGM },
+          users: [{ id: "gc1", isGM: true, active: true }],
+          i18n: { lang: "en" },
+          settings: { get: () => false },
+          scenes: { get: () => null },
+          messages: [],
+          actors: Object.assign(actors, { get: id => actors.find(a => a.id === id) ?? null })
+        };
+        window.fromUuidSync = uuid => actors.find(a => a.uuid === uuid) ?? null;
+        const message = {
+          id: "m-dense",
+          uuid: "ChatMessage.m-dense",
+          isAuthor: true,
+          blind: false,
+          isContentVisible: true,
+          speaker: { actor: "a1", scene: "s1", token: "tok0" },
+          rolls: [{ total: 21 }],
+          flags: {
+            spycraft2: {
+              checkKind: "attack",
+              rawTotal: 21,
+              effectiveTotal: 21,
+              naturalDie: 14,
+              actorUuid: "Actor.a1",
+              ...(withFinish ? { successConfirmed: true } : {}),
+              attackContext: {
+                ...(targetUuid
+                  ? {
+                      attacker: { tokenUuid: "Scene.s1.Token.tok0" },
+                      targetActorUuid: targetUuid,
+                      target: { tokenUuid: "Scene.s1.Token.tok1" }
+                    }
+                  : {}),
+                ...(targetUuid && coverStatus !== "unknown" && regionCover === 0 ? { coverOverride: "none" } : {}),
+                ranged: true,
+                environment: { regionCover },
+                ...(coverStatus === "unknown" ? { geometry: { cover: { status: "unknown" } } } : {})
+              },
+              ...(withModifiers
+                ? {
+                    modifiers: [
+                      { id: "pb", label: "Point blank", value: 1, source: "map" },
+                      { id: "flank", label: "Flanking", value: 2, source: "map" },
+                      { id: "range", label: "Range", value: -2, source: "map" },
+                      { id: "prone", label: "Prone", value: -2, source: "condition" },
+                      { id: "aim", label: "Aim", value: 2, source: "action" }
+                    ]
+                  }
+                : {})
+            }
+          }
+        };
+        const html = document.querySelector(".chat-message");
+        await import(urls.rolls);
+        const dmg = await import(urls.damage);
+        dmg.clearInlineCoverPicks();
+        (await import(urls.controls)).renderCheckControls(message, html);
+        (await import(urls.compact)).compactChatCard(message, html);
+        return { flags: JSON.parse(JSON.stringify(message.flags.spycraft2)) };
+      },
+      {
+        urls: {
+          rolls: moduleUrl("module/rolls/index.mjs"),
+          damage: moduleUrl("module/apps/damage-application.mjs"),
+          controls: moduleUrl("module/apps/chat-controls.mjs"),
+          compact: moduleUrl("module/rolls/chat-compact.mjs")
+        },
+        targetUuid,
+        isGM,
+        coverStatus,
+        regionCover,
+        withModifiers,
+        withFinish
+      }
+    );
 
-  // Height <= 230px on a 300px sidebar
+  // Helper: assert no visible button on the card has clipped text (scrollWidth <= clientWidth) and every button >= 28px tall
+  const assertButtonsReadable = async () => {
+    const issues = await page.locator(".chat-message button:visible").evaluateAll(buttons =>
+      buttons.flatMap(btn => {
+        const rect = btn.getBoundingClientRect();
+        const out = [];
+        if (btn.clientWidth > 0 && btn.scrollWidth > btn.clientWidth + 1)
+          out.push({
+            kind: "clipped",
+            text: btn.textContent?.trim(),
+            scroll: btn.scrollWidth,
+            client: btn.clientWidth
+          });
+        if (rect.height < 27.5) out.push({ kind: "short", text: btn.textContent?.trim(), height: rect.height });
+        return out;
+      })
+    );
+    expect(issues).toEqual([]);
+  };
+
+  // 1) Declared-target GC card at 292px with "→ Patrol" header chip, inline Cover, one-line Resolve,
+  //    two dice sources + Narrate and finish on one row, and 1-row capped modifier pills
+  await renderDenseCard({
+    targetUuid: "Actor.target1",
+    isGM: true,
+    coverStatus: "known",
+    regionCover: 0,
+    withModifiers: true,
+    withFinish: true
+  });
+
   const cardBox = await page.locator(".chat-message").boundingBox();
-  expect(cardBox.width).toBeLessThanOrEqual(300.5);
+  expect(cardBox.width).toBeLessThanOrEqual(292.5);
   expect(cardBox.height).toBeLessThanOrEqual(230);
+  await assertButtonsReadable();
+
+  // Header target chip rendered from live canvas token
+  const targetChip = page.locator(".sc2-card-target-chip");
+  await expect(targetChip).toBeVisible();
+  await expect(targetChip).toHaveText("→ Patrol");
+
+  // Real inline Cover picker rendered by attackResolutionControl + chat-controls
+  const coverSelect = page.locator("select.sc2-inline-cover");
+  await expect(coverSelect).toBeVisible();
+  await expect(coverSelect).toHaveAttribute("aria-label", "Cover");
+  await expect(coverSelect).toHaveValue("0");
 
   // 1-row capped 13px provenance pills + "+N more" expands Details
   const strip = page.locator(".sc2-modifier-strip");
@@ -407,14 +583,35 @@ test("W3.2(c): compact card stays <= 230px on a 300px sidebar with long name, tw
   await expect(moreBtn).toBeVisible();
   await expect(moreBtn).toContainText(/\+\d+ more/);
 
-  // Spend + Closing sit on one row, and inline Cover stays compact beside the primary Resolve button
-  const coverBox = await page.locator(".sc2-inline-cover").boundingBox();
-  const primaryBox = await page.locator('button[data-roll-control="attackResolutionControl"]').boundingBox();
+  // Inline Cover stays compact beside the primary Resolve button
+  const coverBox = await coverSelect.boundingBox();
+  const primaryBtn = page.locator('button[data-roll-control="attackResolutionControl"]').first();
+  const primaryBox = await primaryBtn.boundingBox();
   expect(Math.abs(coverBox.y - primaryBox.y)).toBeLessThanOrEqual(2);
   expect(primaryBox.width).toBeGreaterThan(coverBox.width);
-  const spendBox = await page.locator('button[data-roll-control="quickBoostControl"]').boundingBox();
-  const closeBox = await page.locator('button[data-roll-control="finishControl"]').boundingBox();
-  expect(Math.abs(spendBox.y - closeBox.y)).toBeLessThanOrEqual(2);
+  await expect(primaryBtn).toContainText("Resolve vs Defense 14: hit");
+
+  // Keyboard selection on Cover updates the Resolve button in place
+  await coverSelect.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(coverSelect).toHaveValue("1");
+  await expect(primaryBtn).toContainText("Resolve vs Defense 14 +2 cover: hit");
+
+  // Spend + split + Teammate die + Narrate all sit on ONE unclipped row with full accessible names
+  const spendBtn = page.locator('button[data-roll-control="quickBoostControl"]');
+  const generousBtn = page.locator('button[data-roll-control="generousControl"]');
+  const finishBtn = page.locator('button[data-roll-control="finishControl"]');
+  await expect(spendBtn).toHaveText("1 die (+2d4)");
+  await expect(spendBtn).toHaveAttribute("aria-label", "Spend 1 action die (+2d4)");
+  await expect(generousBtn).toHaveText("Teammate die");
+  await expect(generousBtn).toHaveAttribute("aria-label", "Generous teammate die");
+  await expect(finishBtn).toHaveText("Narrate");
+  await expect(finishBtn).toHaveAttribute("aria-label", /Narrate and finish/);
+  const spendBox = await spendBtn.boundingBox();
+  const generousBox = await generousBtn.boundingBox();
+  const finishBox = await finishBtn.boundingBox();
+  expect(Math.abs(spendBox.y - generousBox.y)).toBeLessThanOrEqual(2);
+  expect(Math.abs(spendBox.y - finishBox.y)).toBeLessThanOrEqual(2);
 
   // Dark-mode parity inside Foundry v14 <ol class="chat-log themed theme-light">
   const darkSurface = await page
@@ -428,6 +625,58 @@ test("W3.2(c): compact card stays <= 230px on a 300px sidebar with long name, tw
   await moreBtn.click();
   await expect(details).toHaveAttribute("open", "");
   await expect(details.locator(".sc2-card-modifiers-full li")).toHaveCount(5);
+
+  // 2) Unknown cover blocks one-click Resolve until the GC picks a grade
+  await resetPage();
+  await renderDenseCard({
+    targetUuid: "Actor.target1",
+    isGM: true,
+    coverStatus: "unknown",
+    regionCover: 0,
+    withModifiers: false
+  });
+  const unknownBox = await page.locator(".chat-message").boundingBox();
+  expect(unknownBox.height).toBeLessThanOrEqual(230);
+  await assertButtonsReadable();
+  const unknownSelect = page.locator("select.sc2-inline-cover");
+  const unknownResolve = page.locator('button[data-inline-cover-target="true"]');
+  await expect(unknownSelect).toHaveValue("");
+  await expect(unknownResolve).toBeDisabled();
+  await unknownSelect.selectOption("2");
+  await expect(unknownResolve).toBeEnabled();
+  await expect(unknownResolve).toContainText("Resolve vs Defense 14 +4 cover: hit");
+
+  // 3) Untargeted GC card (with no target at all) shows Cover? and stays <= 230px with no clipped buttons
+  await resetPage();
+  await renderDenseCard({
+    targetUuid: "",
+    isGM: true,
+    coverStatus: "known",
+    regionCover: 0,
+    withModifiers: true,
+    withFinish: true
+  });
+  const untargetedBox = await page.locator(".chat-message").boundingBox();
+  expect(untargetedBox.height).toBeLessThanOrEqual(230);
+  await expect(page.locator("select.sc2-inline-cover")).toHaveValue("");
+  await assertButtonsReadable();
+
+  // 4) Player view at 292px stays <= 230px, has no clipped buttons, and never renders .sc2-inline-cover or leaks nonzero measured cover
+  await resetPage();
+  const playerResult = await renderDenseCard({
+    targetUuid: "Actor.target1",
+    isGM: false,
+    coverStatus: "known",
+    regionCover: 2,
+    withModifiers: true
+  });
+  const playerBox = await page.locator(".chat-message").boundingBox();
+  expect(playerBox.height).toBeLessThanOrEqual(230);
+  await assertButtonsReadable();
+  await expect(page.locator(".sc2-inline-cover")).toHaveCount(0);
+  await expect(page.locator(".chat-message")).not.toContainText(/\+4 cover|1\/4 \(\+2\)|1\/2 \(\+4\)|3\/4 \(\+6\)/);
+  expect(playerResult.flags.inlineCover).toBeUndefined();
+  expect(playerResult.flags.measuredCover).toBeUndefined();
 });
 
 test("W3.2(c): hidden NPC modifiers never render modifier pills for non-GM players", async ({ page }) => {
