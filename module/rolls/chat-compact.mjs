@@ -13,7 +13,20 @@ import { isHiddenCombatant } from "../rules/target-visibility.mjs";
 
 const CHECK_KINDS = new Set(["attack", "skill", "ability", "save", "knowledge", "damage"]);
 const MAX_MODIFIER_PILLS = 3;
-const SPEND_CLOSE_IDS = new Set(["quickBoostControl", "boostControl", "generousControl", "finishControl"]);
+const SPEND_CLOSE_IDS = new Set([
+  "quickBoostControl",
+  "boostControl",
+  "generousControl",
+  "confirmControl",
+  "finishControl"
+]);
+const MAX_CHIP_NAME_LENGTH = 16;
+
+function compactNameLabel(name, max = MAX_CHIP_NAME_LENGTH) {
+  const text = typeof name === "string" ? name.trim() : "";
+  if (text.length <= max) return text;
+  return `${text.slice(0, max - 1).trimEnd()}…`;
+}
 
 /** Keep compact row button labels readable without clipping while preserving full text as accessible name & tooltip. */
 function compactSpendButtonLabel(btn) {
@@ -26,17 +39,38 @@ function compactSpendButtonLabel(btn) {
     const priced = full.match(/^Spend (\d+) action (?:die|dice) \((\+[^)]+)\)(?:,\s*(Shaken [IVX]+)\s*\+\d+)?$/i);
     if (priced) {
       const [, count, dice, shaken] = priced;
-      compact = shaken ? `${count} dice (${dice}, ${shaken})` : `${count} ${count === "1" ? "die" : "dice"} (${dice})`;
+      compact = shaken ? `${count} (${dice}, ${shaken})` : `${count} ${count === "1" ? "die" : "dice"} (${dice})`;
     } else {
       const barred = full.match(/^Spend action die \((\+[^)]+)\),\s*(Shaken [IVX]+)$/i);
       if (barred) compact = `${barred[2]} (${barred[1]})`;
     }
+  } else if (id === "boostControl" && full === "Spend action dice…") {
+    compact = loc`Spend dice…`;
   } else if (id === "generousControl" && full === "Generous teammate die") {
     compact = loc`Teammate die`;
+  } else if (id === "confirmControl" && full === "Confirm result") {
+    compact = loc`Confirm`;
+  } else if (id === "confirmControl" && full === "Waits for the GC to confirm") {
+    compact = loc`For GC`;
   } else if (id === "finishControl" && full === "Narrate and finish") {
     compact = loc`Narrate`;
   }
   if (!compact || compact === full) return;
+  btn.dataset.sc2CompactLabel = "true";
+  if (!btn.getAttribute("aria-label")) btn.setAttribute("aria-label", full);
+  if (!btn.dataset.tooltip) btn.dataset.tooltip = full;
+  btn.textContent = compact;
+}
+
+/** Shorten long target names on the primary Resolve button while preserving the full accessible name and tooltip. */
+function compactPrimaryResolveLabel(btn) {
+  if (!btn || btn.dataset?.sc2CompactLabel || btn.dataset?.rollControl !== "attackResolutionControl") return;
+  const full = btn.textContent.trim();
+  const match = full.match(/^Resolve against (.+)$/);
+  if (!match) return;
+  const short = compactNameLabel(shortSpeakerName(match[1]));
+  const compact = loc`Resolve against ${short}`;
+  if (!short || compact === full) return;
   btn.dataset.sc2CompactLabel = "true";
   if (!btn.getAttribute("aria-label")) btn.setAttribute("aria-label", full);
   if (!btn.dataset.tooltip) btn.dataset.tooltip = full;
@@ -248,8 +282,11 @@ function wireSpeakerAndTargetLinks(message, html, check) {
     ? shortSpeakerName(targetToken.document?.name ?? targetToken.name ?? "", targetToken.actor?.system?.codename)
     : loc`Target`;
   if (!targetName) return;
-  chip.textContent = loc`→ ${targetName}`;
-  chip.setAttribute("aria-label", loc`Locate ${targetName} on the map`);
+  const chipName = compactNameLabel(targetName);
+  chip.textContent = loc`→ ${chipName}`;
+  const locateLabel = loc`Locate ${targetName} on the map`;
+  chip.setAttribute("aria-label", locateLabel);
+  if (chipName !== targetName) chip.dataset.tooltip = locateLabel;
   if (wireCardTokenLink(chip, targetRef)) {
     const flavor = header.querySelector?.(".flavor-text");
     if (flavor) header.insertBefore(chip, flavor);
@@ -306,6 +343,7 @@ export function compactChatCard(message, html) {
     const leading = doc.createElement("div");
     leading.className = `spycraft2 roll-controls sc2-leading-controls${inlineCover ? " sc2-has-inline-cover" : ""}`;
     if (inlineCover) leading.append(inlineCover);
+    for (const btn of primary) compactPrimaryResolveLabel(btn);
     leading.append(...primary);
     content.append(leading);
   }
@@ -322,16 +360,27 @@ export function compactChatCard(message, html) {
     body.append(extraRow);
   }
   for (const row of html.querySelectorAll(".roll-controls")) if (!row.children.length) row.remove();
-  // Keep Spend, Teammate die, and Closing controls on a single compact row when present on the card.
+  // Keep Spend, Teammate die, Confirm, and Closing controls on a compact row even when extra controls appear.
   for (const row of html.querySelectorAll(".roll-controls:not(.sc2-leading-controls):not(.sc2-details-controls)")) {
     const buttons = [...row.children].filter(el => el.tagName === "BUTTON");
     if (
       buttons.length >= 2 &&
       buttons.length === row.children.length &&
-      buttons.every(btn => SPEND_CLOSE_IDS.has(btn.dataset?.rollControl))
+      buttons.some(btn => SPEND_CLOSE_IDS.has(btn.dataset?.rollControl))
     ) {
       row.classList.add("sc2-spend-close-row");
       for (const btn of buttons) compactSpendButtonLabel(btn);
+      if (
+        buttons.length >= 4 &&
+        buttons.some(
+          btn =>
+            btn.dataset?.rollControl === "confirmControl" ||
+            !SPEND_CLOSE_IDS.has(btn.dataset?.rollControl) ||
+            /Shaken/i.test(btn.textContent)
+        )
+      ) {
+        row.classList.add("sc2-spend-close-tight");
+      }
     }
   }
   const flavor = html.querySelector(".message-header .flavor-text");

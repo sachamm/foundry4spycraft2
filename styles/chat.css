@@ -134,6 +134,10 @@
   border: 2px solid currentColor;
   border-radius: 2px;
 }
+.chat-message.sc2-card .message-header .sc2-card-mark {
+  padding: 0 var(--sc2-space-1);
+  line-height: 1.2;
+}
 .chat-message.sc2-card .message-header .spycraft2-threat {
   color: var(--sc2-on-bar-good);
 }
@@ -189,6 +193,15 @@
 .spycraft2.roll-controls.sc2-spend-close-row button[data-roll-control="finishControl"] {
   flex: 0 0 auto;
   white-space: nowrap;
+}
+.spycraft2.roll-controls.sc2-spend-close-row.sc2-spend-close-tight {
+  gap: var(--sc2-space-hair);
+}
+.spycraft2.roll-controls.sc2-spend-close-row.sc2-spend-close-tight button {
+  padding-inline: var(--sc2-space-hair);
+}
+.spycraft2.roll-controls.sc2-spend-close-row.sc2-spend-close-tight button.sc2-split-more {
+  margin-left: calc(-1 * var(--sc2-space-hair));
 }
 .spycraft2.roll-controls > :not(button, .sc2-icon-button, .sc2-inline-cover) {
   flex: 1 1 100%;
