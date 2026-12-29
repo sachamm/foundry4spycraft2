@@ -362,7 +362,7 @@ export const ActorAttackRolls = Base =>
           if (useHalf) {
             const left = actorWorkflow("weaponShotsLeft", item),
               fire = { ...options, halfAction: true, ...(left !== null ? { shotsRemaining: left } : {}) };
-            return commit("half", () =>
+            return await commit("half", () =>
               this.useLimitedAbility(
                 halfUse,
                 async () => {
@@ -380,7 +380,7 @@ export const ActorAttackRolls = Base =>
           }
           const left = actorWorkflow("weaponShotsLeft", item),
             fire = { ...options, ...(left !== null ? { shotsRemaining: left } : {}) };
-          return commit("full", () =>
+          return await commit("full", () =>
             options.fireAction === "coverFire"
               ? actorWorkflow("coverFire", this, item, fire)
               : actorWorkflow("suppressiveFire", this, item, fire)
@@ -614,27 +614,31 @@ export const ActorAttackRolls = Base =>
           if (plan.blocked) return refuse(plan.reason);
           if (options.oneInAMillion) return refuse(loc`Choose one attack roll-choice/declaration ability.`);
           if (!options.millionDollarSkillCommitted)
-            return commit(attackActionCost({ flags: { spycraft2: { attackContext: atk, limitedTrickUse } } }), () =>
-              this.useLimitedAbility(
-                "millionDollarSkill",
-                () => {
-                  const current = item.id && this.items?.get ? this.items.get(item.id) : item;
-                  if (!current) throw new Refusal(loc`The chosen weapon was removed.`);
-                  const eligible = millionDollarSkillPlan(this.system, current.system, options),
-                    preview = this.weaponAttack(current, feintContext());
-                  if (
-                    eligible.blocked ||
-                    preview.blocked ||
-                    (options.attackAction === "standard" && preview.firearm && preview.fireMode !== "single")
-                  )
-                    throw new Error(eligible.reason || preview.reason || loc`The current attack no longer qualifies.`);
-                  return this.rollAttack(current, { ...options, millionDollarSkillCommitted: true });
-                },
-                {
-                  workflow: "millionDollarSkill",
-                  additionalUses: attackUseRequests
-                }
-              )
+            return await commit(
+              attackActionCost({ flags: { spycraft2: { attackContext: atk, limitedTrickUse } } }),
+              () =>
+                this.useLimitedAbility(
+                  "millionDollarSkill",
+                  () => {
+                    const current = item.id && this.items?.get ? this.items.get(item.id) : item;
+                    if (!current) throw new Refusal(loc`The chosen weapon was removed.`);
+                    const eligible = millionDollarSkillPlan(this.system, current.system, options),
+                      preview = this.weaponAttack(current, feintContext());
+                    if (
+                      eligible.blocked ||
+                      preview.blocked ||
+                      (options.attackAction === "standard" && preview.firearm && preview.fireMode !== "single")
+                    )
+                      throw new Error(
+                        eligible.reason || preview.reason || loc`The current attack no longer qualifies.`
+                      );
+                    return this.rollAttack(current, { ...options, millionDollarSkillCommitted: true });
+                  },
+                  {
+                    workflow: "millionDollarSkill",
+                    additionalUses: attackUseRequests
+                  }
+                )
             );
         }
         const cunning = millionDollar && options.cunningPlan ? cunningPlanEffect(this.system, atk.error) : null;

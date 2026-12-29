@@ -269,6 +269,10 @@ test("#882: awaiting template guards against double-click rolling twice and dete
     assert.equal(targetRes, null, "dialog opened (and returned null from fake dialog) instead of rolling stale target");
     assert.equal(rolls, 1, "must not roll against stale target");
     assert.ok(world.dialogs.length >= 1, "attack dialog must open when map target changed during load");
+    assert.ok(
+      world.notices.some(n => /map target changed before the quick attack rolled/i.test(n.message)),
+      "post-load target change check must report the target change"
+    );
   } finally {
     world.restore();
     restoreAllRollDialogTemplates();
