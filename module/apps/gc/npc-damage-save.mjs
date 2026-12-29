@@ -1,4 +1,6 @@
 import { characterName } from "../../rules/token-numbers.mjs";
+import { TARGET_NAME_SLOT, isTargetGCHidden } from "../../rules/target-visibility.mjs";
+import { messageModeOption, npcRollMode } from "../../rolls/message-mode.mjs";
 import { currentDamageTrack, resolveDamageSave, damageSaveDC } from "../../rules/gc/npc-damage.mjs";
 import { npcIsSpecial, spendProfile } from "../../rules/gc/npc-state.mjs";
 import { campaignStressPolicy, campaignStressDamage } from "../../rules/campaign-combat.mjs";
@@ -195,13 +197,25 @@ export async function npcDamageSave(actor, input = null) {
       : null;
     input = { ...input, damage: typedResistance?.net ?? resistance.net };
     if (!input.damage) {
+      const targetHidden = isTargetGCHidden(actor);
+      const noteText = who =>
+        loc`${who}: no ${input.kind} damage remains after campaign modifiers and resistance; no Damage save is needed.`;
+      const line = noteText(targetHidden ? loc`the target` : esc(characterName(actor)));
       await ChatMessage.create({
-        speaker: ChatMessage.getSpeaker({ actor }),
-        content: `<div class="spycraft2 chat-note"><p>${loc`${esc(characterName(actor))}: no ${input.kind} damage remains after campaign modifiers and resistance; no Damage save is needed.`}</p></div>`,
+        speaker: targetHidden ? { alias: loc`Damage save` } : ChatMessage.getSpeaker({ actor }),
+        ...(targetHidden ? { whisper: (ChatMessage.getWhisperRecipients?.("GM") ?? []).map(u => u?.id ?? u) } : {}),
+        content: `<div class="spycraft2 chat-note"><p>${line}</p></div>`,
         flags: {
           spycraft2: {
             actorUuid: actor.uuid,
             checkKind: "note",
+            ...(targetHidden
+              ? {
+                  targetNameHidden: true,
+                  damageReport: [line],
+                  reportTemplates: [noteText(TARGET_NAME_SLOT)]
+                }
+              : {}),
             npcDamagePrevented: { resistance, ...(typedResistance ? { typedResistance } : {}) }
           }
         }
@@ -253,23 +267,34 @@ export async function npcDamageSave(actor, input = null) {
       forced > 0 && result.total >= result.dc
         ? ` ${loc`The critical hit made ${forced} ${countNoun(forced, loc`save`, loc`saves`)} fail automatically.`}`
         : "";
-  const saveCard = await roll.toMessage({
-    speaker: ChatMessage.getSpeaker({ actor }),
-    flags: {
-      spycraft2: {
-        actorUuid: actor.uuid,
-        npcDamageSave: {
-          kind: input.kind,
-          damage: Number(input.damage),
-          campaignStress: campaignDamage,
-          campaignStressAdjusted: input.campaignStressAdjusted === true,
-          ...(resistance ? { resistance } : {}),
-          ...(typedResistance ? { typedResistance } : {})
+  const targetHidden = isTargetGCHidden(actor);
+  const rollMode = targetHidden ? "gmroll" : npcRollMode(actor, "save", input.rollMode);
+  const messageOptions = messageModeOption(rollMode);
+  const flavorPrefix = `${loc`Damage save DC ${result.dc} (${input.damage} ${esc(input.kind)}; ${result.track.accumulated || state.track.accumulated + Number(input.damage)} accumulated): ${signed(result.bonus)} →`} <b>${result.total}</b>. `;
+  const flavorSuffix = ` ${outcome}.${critical}`;
+  const saveCard = await roll.toMessage(
+    {
+      speaker: targetHidden ? { alias: loc`Damage save` } : ChatMessage.getSpeaker({ actor }),
+      flags: {
+        spycraft2: {
+          actorUuid: actor.uuid,
+          ...(targetHidden
+            ? { targetNameHidden: true, flavorTemplate: `${flavorPrefix}${TARGET_NAME_SLOT}${flavorSuffix}` }
+            : {}),
+          npcDamageSave: {
+            kind: input.kind,
+            damage: Number(input.damage),
+            campaignStress: campaignDamage,
+            campaignStressAdjusted: input.campaignStressAdjusted === true,
+            ...(resistance ? { resistance } : {}),
+            ...(typedResistance ? { typedResistance } : {})
+          }
         }
-      }
+      },
+      flavor: `${flavorPrefix}${targetHidden ? loc`the target` : esc(numberedName(actor.name, actor))}${flavorSuffix}`
     },
-    flavor: `${loc`Damage save DC ${result.dc} (${input.damage} ${esc(input.kind)}; ${result.track.accumulated || state.track.accumulated + Number(input.damage)} accumulated): ${signed(result.bonus)} →`} <b>${result.total}</b>. ${esc(numberedName(actor.name, actor))} ${outcome}.${critical}`
-  });
+    ...(Object.keys(messageOptions).length ? [messageOptions] : [])
+  );
   if (result.state !== "active") {
     try {
       await actor.toggleStatusEffect(result.state === "dead" ? "dead" : "unconscious", {

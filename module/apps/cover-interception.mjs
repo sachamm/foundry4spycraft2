@@ -94,8 +94,8 @@ export async function prepareCoverAttack(
       .map(({ actor, label }) => ({ uuid: actor.uuid, name: label, animal: actor.system?.npcType === "animal" }));
     const attackerName = onScene.find(row => row.actor.uuid === attacker.uuid)?.label ?? attacker.name;
     const targetName =
-      onScene.find(row => row.actor.uuid === resolution.targetUuid)?.label ??
-      resolution.targetName ??
+      onScene.find(row => row.actor.uuid === resolution.targetUuid)?.label ||
+      resolution.targetName ||
       loc`Protected target`;
     input = await systemDialog.input({
       window: { title: loc`Review cover — protecting ${targetName}` },

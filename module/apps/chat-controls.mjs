@@ -8,6 +8,9 @@ import {
 } from "../documents/actor/roll-spends.mjs";
 import { ownUndoableSpends, undoOwnActionDie, undoOwnSpend } from "./owner-undo.mjs";
 import { renderDamageResults } from "../rolls/damage-results.mjs";
+import { esc } from "../html.mjs";
+import { characterName } from "../rules/token-numbers.mjs";
+import { canRevealHiddenTargetTo, fillTargetNameSlot, isAttackTargetHidden } from "../rules/target-visibility.mjs";
 import { resultHiddenFrom } from "../rolls/card-visibility.mjs";
 export { renderDamageResults } from "../rolls/damage-results.mjs";
 /**
@@ -1587,6 +1590,55 @@ function row(controls, context = {}) {
   return element;
 }
 
+function viewerTargetFlavor(message, check, user) {
+  if (check?.checkKind !== "attack" || !check.baseFlavor || !isAttackTargetHidden(check)) return null;
+  const rendered = checkFlavor(check, { forViewer: true, user });
+  return rendered !== message.flavor ? rendered : null;
+}
+
+function renderDamageReportVisibility(check, html, user) {
+  if (check?.checkKind !== "note" || !check.damageReport || !check.targetNameHidden || !check.actorUuid) return;
+  let target;
+  try {
+    target = globalThis.fromUuidSync?.(check.actorUuid) ?? null;
+  } catch {
+    target = null;
+  }
+  if (!target || !canRevealHiddenTargetTo(target, { user })) return;
+  const name = characterName(target);
+  if (!name) return;
+  const sender = html.querySelector?.(".message-header .message-sender");
+  if (sender) sender.textContent = name;
+  const templates = Array.isArray(check.reportTemplates) ? check.reportTemplates : [];
+  const lines = [...(html.querySelectorAll?.(".chat-note p") ?? [])];
+  for (let i = 0; i < lines.length; i++) {
+    if (templates[i]) lines[i].textContent = fillTargetNameSlot(templates[i], name, lines[i].textContent);
+  }
+}
+
+function renderHiddenSpeakerAndFlavor(message, check, html, user) {
+  if (!check?.targetNameHidden || !check.actorUuid) return;
+  if (!check.npcDamageSave && check.checkKind !== "save" && check.checkKind !== "criticalInjury") return;
+  let actor;
+  try {
+    actor = globalThis.fromUuidSync?.(check.actorUuid) ?? null;
+  } catch {
+    actor = null;
+  }
+  if (!actor || !canRevealHiddenTargetTo(actor, { user })) return;
+  const name = characterName(actor);
+  if (!name) return;
+  const sender = html.querySelector?.(".message-header .message-sender");
+  if (sender) sender.textContent = name;
+  if (check.flavorTemplate) {
+    const flavor = html.querySelector?.(".flavor-text");
+    if (flavor) {
+      const filled = fillTargetNameSlot(check.flavorTemplate, esc(name), message.flavor);
+      flavor.replaceChildren(safeFlavor(filled, flavor.ownerDocument));
+    }
+  }
+}
+
 /** Add this system's buttons to a rendered chat message (the `renderChatMessageHTML` hook). */
 export function renderCheckControls(message, html) {
   let check = message.flags?.spycraft2;
@@ -1633,7 +1685,11 @@ export function renderCheckControls(message, html) {
     check,
     ledger.map(r => r.entry)
   );
-  const translated = projected !== check ? checkFlavor(projected) : viewerFlavor(check, game.i18n?.lang);
+  const viewerOptions = { forViewer: true, user: game.user };
+  const translated =
+    projected !== check
+      ? checkFlavor(projected, viewerOptions)
+      : viewerFlavor(check, game.i18n?.lang, viewerOptions) || viewerTargetFlavor(message, check, game.user);
   check = projected;
   if (game.user.isGM) {
     for (const { actor: payer, entry } of ledger) {
@@ -1690,7 +1746,9 @@ export function renderCheckControls(message, html) {
   }
   const flavor = translated ? html.querySelector(".flavor-text") : null;
   if (flavor) flavor.replaceChildren(safeFlavor(translated, flavor.ownerDocument));
-  renderDamageResults(check, html);
+  renderDamageResults(check, html, game.user);
+  renderDamageReportVisibility(check, html, game.user);
+  renderHiddenSpeakerAndFlavor(message, check, html, game.user);
   tidyFormula(html);
   const actor = fromUuidSync(check.actorUuid);
   // The player whose agent is the target answers from the same card.

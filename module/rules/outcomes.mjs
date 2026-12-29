@@ -1,4 +1,5 @@
 import { numberedName } from "./token-numbers.mjs";
+import { canRevealHiddenTargetTo, isAttackTargetHidden } from "./target-visibility.mjs";
 import { attackResolutionNote, opposedNote } from "./damage-application.mjs";
 import { dropFollowUpNote } from "./drop-follow-up.mjs";
 import { opportunistNote } from "./opportunist.mjs";
@@ -52,14 +53,30 @@ export function adjudicateCheck(check, succeeded) {
  * from the record are written again in the viewer's language. The line the roller's client composed (the check's
  * name and its own notes) stays as posted. Returns null when the posted text already serves.
  */
-export function viewerFlavor(check, viewerLanguage) {
+export function viewerFlavor(check, viewerLanguage, options = {}) {
   if (!check?.lang || !viewerLanguage || check.lang === viewerLanguage) return null;
-  return checkFlavor(check);
+  return checkFlavor(check, options);
 }
 
 /** The name of the character an attack card was declared or settled against, or "" when none is known. */
-export function attackTargetName(check) {
+export function attackTargetName(check, { forViewer = false, user = globalThis.game?.user } = {}) {
   if (check?.checkKind !== "attack") return "";
+  if (isAttackTargetHidden(check)) {
+    if (!forViewer) return loc`the target`;
+    const uuid = check.attackResolution?.targetUuid || check.attackContext?.targetActorUuid || "";
+    const tokenUuid = check.attackResolution?.targetTokenUuid || check.attackContext?.target?.tokenUuid || "";
+    if (!uuid) return loc`the target`;
+    try {
+      const actor = globalThis.fromUuidSync?.(uuid) ?? null;
+      if (!actor?.name || !canRevealHiddenTargetTo(actor, { user, tokenUuid })) return loc`the target`;
+      const token = actor.token ?? actor.getActiveTokens?.()?.[0]?.document ?? null;
+      return (
+        (token ? numberedName(token.name || actor.name, token) : numberedName(actor.name, actor)) || loc`the target`
+      );
+    } catch {
+      return loc`the target`;
+    }
+  }
   if (check.attackResolution?.targetName) return check.attackResolution.targetName;
   const uuid = check.attackContext?.targetActorUuid;
   try {
@@ -73,7 +90,7 @@ export function attackTargetName(check) {
   }
 }
 
-export function checkFlavor(check) {
+export function checkFlavor(check, options = {}) {
   const esc = v => String(v).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
   const candidates = checkCandidates(check),
     known = typeof check.successConfirmed === "boolean",
@@ -104,7 +121,7 @@ export function checkFlavor(check) {
   if (blackCatNote(check)) notes.push(esc(blackCatNote(check)));
   if (check.featReminders?.length) notes.push(esc(reminderNote(check.featReminders)) + ".");
   notes.push(...cooperativeNotes(check).map(esc));
-  if (attackResolutionNote(check)) notes.push(esc(attackResolutionNote(check)));
+  if (attackResolutionNote(check, options)) notes.push(esc(attackResolutionNote(check, options)));
   if (check.coverAwaiting)
     notes.push(
       esc(
@@ -296,7 +313,7 @@ export function checkFlavor(check) {
   if (contributed.length) notes.push(`${esc(describeModifiers(contributed))}.`);
   // An attack's first line names its target, so the log reads as who attacked whom without opening the card.
   // A ranged attack's flavor carries its range on a second line: the target goes on the first, before that break.
-  const target = attackTargetName(check),
+  const target = attackTargetName(check, options),
     base = check.baseFlavor ?? loc`Check`,
     at = target ? ` · ${esc(loc`at ${target}`)}` : "",
     cut = base.indexOf("<br"),

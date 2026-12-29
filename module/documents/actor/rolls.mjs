@@ -514,13 +514,15 @@ export const ActorRolls = Base =>
         threatConfirmed: false,
         triumphed: false
       };
+      if (options.hideSpeakerName) check.targetNameHidden = true;
       await options.recordRolledResult?.({ check, roll, alternativeRolls });
       // What the card held when posted: anything a rule writes later counts as settled from it (narration.mjs).
       check.postedKeys = postedKeys(check);
+      const speaker = options.hideSpeakerName ? { alias: loc`Save` } : ChatMessage.getSpeaker({ actor: this });
       try {
         if (check.drivingStance)
           return await ChatMessage.create({
-            speaker: ChatMessage.getSpeaker({ actor: this }),
+            speaker,
             content: String(roll.total),
             rolls: [roll, ...alternativeRolls],
             blind: check.drivingStance.visibility.blind,
@@ -531,7 +533,7 @@ export const ActorRolls = Base =>
         if (alternativeRolls.length) {
           const prepared = await roll.toMessage(
             {
-              speaker: ChatMessage.getSpeaker({ actor: this }),
+              speaker,
               flavor: checkFlavor(check),
               flags: { spycraft2: check }
             },
@@ -540,7 +542,7 @@ export const ActorRolls = Base =>
           return await ChatMessage.create({ ...prepared, rolls: [roll, ...alternativeRolls] });
         }
         return await roll.toMessage(
-          { speaker: ChatMessage.getSpeaker({ actor: this }), flavor: checkFlavor(check), flags: { spycraft2: check } },
+          { speaker, flavor: checkFlavor(check), flags: { spycraft2: check } },
           messageModeOption(rollMode)
         );
       } catch (error) {

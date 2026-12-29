@@ -9,6 +9,7 @@ import { resolutionGuide } from "./resolution-text.mjs";
 import { spendProfile } from "../rules/gc/npc-state.mjs";
 import { resultHiddenFrom } from "./card-visibility.mjs";
 import { visibleModifierPills } from "./chat-breakdown.mjs";
+import { isHiddenCombatant } from "../rules/target-visibility.mjs";
 
 const CHECK_KINDS = new Set(["attack", "skill", "ability", "save", "knowledge", "damage"]);
 const MAX_MODIFIER_PILLS = 3;
@@ -144,7 +145,7 @@ export function resolveVisibleCardToken({ sceneId = "", tokenId = "", tokenUuid 
   if (!obj) return null;
   const isGM = globalThis.game?.user?.isGM === true;
   if (!isGM) {
-    if (doc.hidden === true) return null;
+    if (doc.hidden === true || isHiddenCombatant(doc.actor)) return null;
     const visionLimited = (canvasRef.visibility?.tokenVision ?? scene.tokenVision) === true;
     if (visionLimited ? obj.visible !== true : obj.visible === false) return null;
   }

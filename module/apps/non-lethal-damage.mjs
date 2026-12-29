@@ -1,4 +1,5 @@
-import { drForAttack, nonLethalHitPlan } from "../rules/damage-application.mjs";
+import { drForAttack, nonLethalHitPlan, reportText } from "../rules/damage-application.mjs";
+import { isTargetGCHidden, maskTargetNameWithSlot } from "../rules/target-visibility.mjs";
 import { applyAccumulatedDamage } from "./damage-ledger.mjs";
 import { esc } from "../html.mjs";
 import { loc } from "../i18n.mjs";
@@ -7,11 +8,28 @@ import { loc } from "../i18n.mjs";
 export async function postNonLethalDamage(actor, kind, amount, source, options = {}) {
   const result = await nonLethalDamage(actor, kind, amount, { source, attackKind: "other", ...options });
   if (result.failed) throw Error(loc`The hazard damage was not logged; review the total before continuing.`);
+  const targetHidden = isTargetGCHidden(actor);
+  let lines = result.lines;
+  let reportTemplates = null;
+  if (targetHidden) {
+    const masked = result.lines.map(line => maskTargetNameWithSlot(line, actor, { html: true }));
+    lines = masked.map(m => m.text);
+    reportTemplates = reportText(masked.map(m => m.template));
+  }
   await ChatMessage.create({
-    speaker: ChatMessage.getSpeaker({ actor }),
-    content: `<div class="spycraft2 chat-note">${result.lines.map(line => `<p>${line}</p>`).join("")}</div>`,
-    ...(result.pendingSave
-      ? { flags: { spycraft2: { checkKind: "note", actorUuid: actor.uuid, pendingSave: result.pendingSave } } }
+    speaker: targetHidden ? { alias: loc`Damage result` } : ChatMessage.getSpeaker({ actor }),
+    content: `<div class="spycraft2 chat-note">${lines.map(line => `<p>${line}</p>`).join("")}</div>`,
+    ...(result.pendingSave || targetHidden
+      ? {
+          flags: {
+            spycraft2: {
+              checkKind: "note",
+              actorUuid: actor.uuid,
+              ...(result.pendingSave ? { pendingSave: result.pendingSave } : {}),
+              ...(targetHidden ? { targetNameHidden: true, damageReport: reportText(lines), reportTemplates } : {})
+            }
+          }
+        }
       : {})
   });
   return result;

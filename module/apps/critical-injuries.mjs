@@ -1,5 +1,7 @@
 import { Refusal } from "../error-notices.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
+import { isTargetGCHidden } from "../rules/target-visibility.mjs";
+import { messageModeOption } from "../rolls/message-mode.mjs";
 import {
   criticalInjuryRollPlan,
   criticalInjuryResult,
@@ -60,15 +62,22 @@ async function deliver(a, r) {
   if (existing) return existing;
   const esc = foundry.utils.escapeHTML,
     roll = Roll.fromData(JSON.parse(r.rollJSON));
+  const targetHidden = isTargetGCHidden(a);
   const data = {
-    speaker: ChatMessage.getSpeaker({ actor: a }),
+    speaker: targetHidden ? { alias: loc`Critical injury` } : ChatMessage.getSpeaker({ actor: a }),
     flavor: `${loc`Table of Ouch — ${esc(result.name)}`}<br><small>${loc`${esc(r.source)}; damage suffered ${r.damage}; ${r.die === 10 ? loc`Guts: d10` : loc`standard d20`}. ${result.listed ? loc`Surgery DC ${surgeryDCNow(result)}; healing ${esc(result.healingTime)}. ` : ""}${esc(result.notes)} ${esc(CRITICAL_INJURY_HEALING_NOTE)} Apply injury effects and any stress/healing rolls at the table.`}</small>`,
     flags: {
-      spycraft2: { actorUuid: a.uuid, checkKind: "criticalInjury", actionDiceAllowed: false, criticalInjuryRoll: r }
+      spycraft2: {
+        actorUuid: a.uuid,
+        checkKind: "criticalInjury",
+        actionDiceAllowed: false,
+        criticalInjuryRoll: r,
+        ...(targetHidden ? { targetNameHidden: true } : {})
+      }
     }
   };
   try {
-    return await roll.toMessage(data);
+    return await roll.toMessage(data, targetHidden ? messageModeOption("gmroll") : undefined);
   } catch (error) {
     const posted = existingMessage(a, r);
     if (posted) return posted;
