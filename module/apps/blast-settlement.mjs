@@ -157,13 +157,13 @@ async function move(token, position) {
 }
 const partialRollbackError = error => {
   console.warn("Field Agent's Handbook | Blast rollback left partial changes:", error);
-  return new Error(
+  return new Refusal(
     loc`The target was only partly restored after the blast failed. Review the target before continuing.`
   );
 };
 const partialUndoError = error => {
   console.warn("Field Agent's Handbook | Blast Undo left partial changes:", error);
-  return new Error(
+  return new Refusal(
     loc`The target was only partly restored while undoing the blast. Review the target before continuing.`
   );
 };
@@ -468,8 +468,7 @@ export async function settleTarget(session, index, destination, confirmTrapped =
                     : loc`The blast changes could not be saved and were rolled back. Reopen the card to retry with the original rolls.`
                 );
               }
-              if (error instanceof Refusal) throw error;
-              throw partialRollbackError(error);
+              throw error;
             }
           }
           await recordReceipt({ stepId: "settle", data: { ...plan, destination: plan.move ? destination : null } });
@@ -478,14 +477,7 @@ export async function settleTarget(session, index, destination, confirmTrapped =
       });
       if (commit.status !== "complete") {
         if (commit.error instanceof Refusal) throw commit.error;
-        if (commit.error instanceof Error) {
-          if (
-            commit.error.message ===
-            loc`The target was only partly restored after the blast failed. Review the target before continuing.`
-          )
-            throw commit.error;
-          throw partialRollbackError(commit.error);
-        }
+        if (commit.error instanceof Error) throw partialRollbackError(commit.error);
         if (commit.reason) throw new Refusal(String(commit.reason));
         throw new Refusal(loc`The blast did not complete. Reopen the card to review it before continuing.`);
       }

@@ -1890,7 +1890,7 @@ test("partial rollback and failed Undo log the original error and surface a safe
     }
     assert.ok(caught instanceof Error);
     assert.match(caught.message, /only partly restored.*Review the target/);
-    assert.doesNotMatch(caught.message, /Actor\.secret123|db timeout/);
+    assert.doesNotMatch(caught.message, /rolled back|Actor\.secret123|db timeout/);
     assert.equal((await session.journal.get("target-0")).state, "interrupted");
     assert.ok(warnings.some(args => args.some(arg => arg instanceof Error && /Actor\.secret123/.test(arg.message))));
   }
