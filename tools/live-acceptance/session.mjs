@@ -324,6 +324,17 @@ export async function resetFixtureHealth(page, fixtures) {
       if (tokenUpdates.length) {
         await scene.updateEmbeddedDocuments("Token", tokenUpdates, { animate: false, teleport: true });
       }
+      // Clear Foundry v14 token movement history so `_movementHistory` returns to the seeded empty array.
+      for (const tokId of Object.keys(base.tokens ?? {})) {
+        const tok = scene?.tokens.get(tokId);
+        if (tok && tok.toObject()._movementHistory?.length > 0) {
+          if (typeof tok.clearMovementHistory === "function") {
+            await tok.clearMovementHistory();
+          } else {
+            await tok.update({ _movementHistory: [] });
+          }
+        }
+      }
 
       const combat = g.combats.get(fx.combatId);
       if (combat) {
@@ -371,6 +382,19 @@ export async function resetFixtureHealth(page, fixtures) {
           if (!flagUpdates.length) break;
           await combat.updateEmbeddedDocuments("Combatant", flagUpdates);
           await new Promise(r => setTimeout(r, 250));
+        }
+      }
+
+      if (scene && Array.isArray(base.regions)) {
+        await restoreEmbeddedCollection(scene, "Region", "regions", base.regions);
+      }
+      if (scene && Array.isArray(base.walls)) {
+        await restoreEmbeddedCollection(scene, "Wall", "walls", base.walls);
+      }
+      if ("mission" in base) {
+        const curMission = g.settings.get("spycraft2", "mission") ?? null;
+        if (canonStr(curMission) !== canonStr(base.mission ?? null)) {
+          await g.settings.set("spycraft2", "mission", structuredClone(base.mission));
         }
       }
 
@@ -422,6 +446,27 @@ export async function resetFixtureHealth(page, fixtures) {
             const detail = findFirstDiff(c.toObject(), targetObj);
             diffs.push(`combatant[${cId}] (${c.name}) differs at ${detail}`);
           }
+        }
+      }
+      if (scene && Array.isArray(base.regions)) {
+        const curRegions = sortById([...scene.regions].map(r => canonicalize(r.toObject())));
+        const seedRegions = sortById(base.regions.map(r => canonicalize(r)));
+        if (JSON.stringify(curRegions) !== JSON.stringify(seedRegions)) {
+          diffs.push(`tacticalScene.regions differs (${curRegions.length} vs seeded ${seedRegions.length})`);
+        }
+      }
+      if (scene && Array.isArray(base.walls)) {
+        const curWalls = sortById([...scene.walls].map(w => canonicalize(w.toObject())));
+        const seedWalls = sortById(base.walls.map(w => canonicalize(w)));
+        if (JSON.stringify(curWalls) !== JSON.stringify(seedWalls)) {
+          diffs.push(`tacticalScene.walls differs (${curWalls.length} vs seeded ${seedWalls.length})`);
+        }
+      }
+      if ("mission" in base) {
+        const curMission = g.settings.get("spycraft2", "mission") ?? null;
+        if (canonStr(curMission) !== canonStr(base.mission ?? null)) {
+          const detail = findFirstDiff(canonicalize(curMission), canonicalize(base.mission ?? null));
+          diffs.push(`settings.spycraft2.mission differs at ${detail}`);
         }
       }
       return { ok: diffs.length === 0, diffs };

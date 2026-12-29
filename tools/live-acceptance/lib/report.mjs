@@ -129,9 +129,21 @@ export function summarizeReport(report) {
   }
   const spycraftPageErrors = (report.pageErrors ?? []).filter(e => e.spycraftOriginated).length;
   const spycraftConsoleErrors = (report.consoleErrors ?? []).filter(e => e.spycraftOriginated).length;
+  const isHarnessSmoke = report.meta?.mode === "harness-smoke";
+  const isPartial = !isHarnessSmoke && (report.meta?.partial === true || (report.meta?.only ?? []).length > 0);
+  const expectedIds =
+    !isHarnessSmoke && !isPartial && Array.isArray(report.meta?.expectedCheckIds) ? report.meta.expectedCheckIds : [];
+  const recordedIds = new Set((report.checks ?? []).map(c => c.id));
+  const missingCheckIds = expectedIds.filter(id => !recordedIds.has(id));
+  const incomplete = !isHarnessSmoke && !isPartial && (counts["not-tested"] > 0 || missingCheckIds.length > 0);
   const ok =
-    counts.total > 0 && counts.pass > 0 && counts.fail === 0 && spycraftPageErrors === 0 && spycraftConsoleErrors === 0;
-  return { ok, counts, byGate, spycraftPageErrors, spycraftConsoleErrors };
+    counts.total > 0 &&
+    counts.pass > 0 &&
+    counts.fail === 0 &&
+    !incomplete &&
+    spycraftPageErrors === 0 &&
+    spycraftConsoleErrors === 0;
+  return { ok, incomplete, missingCheckIds, counts, byGate, spycraftPageErrors, spycraftConsoleErrors };
 }
 
 function escapeMdCell(text) {
@@ -165,7 +177,14 @@ export function formatMarkdownReport(report) {
     lines.push("# Live Foundry v14 Acceptance Report");
   }
   lines.push("");
-  const baseVerdict = summary.ok ? "PASS" : "FAIL";
+  const baseVerdict = summary.ok
+    ? "PASS"
+    : summary.incomplete &&
+        summary.counts.fail === 0 &&
+        summary.spycraftPageErrors === 0 &&
+        summary.spycraftConsoleErrors === 0
+      ? "INCOMPLETE"
+      : "FAIL";
   const overallLabel = isHarnessSmoke
     ? `${baseVerdict} (harness smoke only — no gates 1–4 executed)`
     : isPartial
@@ -196,6 +215,9 @@ export function formatMarkdownReport(report) {
   lines.push(
     `- **Checks:** ${summary.counts.pass} pass, ${summary.counts.fail} fail, ${summary.counts["not-tested"]} not-tested (${summary.counts.total} total)`
   );
+  if (summary.missingCheckIds.length > 0) {
+    lines.push(`- **Missing expected checks:** ${summary.missingCheckIds.join(", ")}`);
+  }
   lines.push(
     `- **Page errors:** ${(report.pageErrors ?? []).length} total (${summary.spycraftPageErrors} Spycraft-originated)`
   );
