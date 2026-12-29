@@ -961,7 +961,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--sc2-space-hair);
-  padding: var(--sc2-space-1) var(--sc2-space-2);
+  padding: var(--sc2-space-1) var(--sc2-space-1);
   background: var(--sc2-surface-raised);
   border: 1px solid var(--sc2-rule);
   border-left: 4px solid var(--sc2-action);
@@ -971,13 +971,18 @@
 }
 .spycraft2.sheet.agent .conflict-strip .conflict-head {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
+  justify-content: space-between;
   gap: 0 var(--sc2-space-1);
   font-size: var(--sc2-text-s);
   line-height: 1.25;
 }
+.spycraft2.sheet.agent .conflict-strip .conflict-head > b {
+  min-width: 0;
+}
 .spycraft2.sheet.agent .conflict-strip .conflict-help {
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -995,7 +1000,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sc2-space-1) var(--sc2-space-2);
+  gap: var(--sc2-space-1);
   font-size: var(--sc2-text-s);
   line-height: 1.25;
 }
@@ -1006,7 +1011,7 @@
   height: auto;
   min-height: var(--sc2-control-compact);
   margin: 0;
-  padding: var(--sc2-space-hair) var(--sc2-space-2);
+  padding: var(--sc2-space-hair) var(--sc2-space-1);
   font-size: var(--sc2-text-s);
   line-height: 1.2;
 }

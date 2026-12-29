@@ -471,6 +471,7 @@ test("Agent Play active Dramatic Conflict strip keeps base + context within 594p
   page
 }) => {
   const foundryBaseline = `*{box-sizing:border-box}body{margin:0;font:14px/1.4 "Signika",system-ui,sans-serif}button{height:36px}`;
+  const wideFontBaseline = `*{box-sizing:border-box}body{margin:0;font:14px/1.4 Verdana,sans-serif}button{height:36px}`;
   const env = createEnvironment();
   const buildStrip = (overrides = {}, { actorUuid = "Actor.p2", promptOpen = false } = {}) => {
     const [strip] = conflictStrips(
@@ -621,6 +622,16 @@ test("Agent Play active Dramatic Conflict strip keeps base + context within 594p
       await expect(help).toBeFocused();
     }
   }
+
+  // Wide-font parity (e.g. Linux DejaVu Sans / Verdana): strip still stays <= 70px at 376px without wrapping.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.setContent(
+    `<style>${wideFontBaseline}${css}</style><body class="theme-light"><div class="spycraft2 sheet agent application play-mode theme-light" style="width:376px"><div class="window-content" style="padding:8px">${pendingHtml}</div></div></body>`
+  );
+  const wideStripH = await page
+    .locator(".conflict-strip")
+    .evaluate(el => Math.round(el.getBoundingClientRect().height * 10) / 10);
+  expect(wideStripH, "wide-font strip height").toBeLessThanOrEqual(70);
 
   // Other conflict states (waiting on opponent, prompt open, revealed, predator side, long name) stay readable without overflow.
   for (const state of [

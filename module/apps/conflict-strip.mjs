@@ -55,7 +55,7 @@ export function conflictStrips(
       id,
       side,
       heading: loc`${conflict.name} · ${typeName(conflict.type)} · round ${conflict.round} · Lead ${conflict.lead ?? "?"} · you are the ${role}`,
-      compactHeading: loc`${conflict.name} · ${typeName(conflict.type)} · Round ${conflict.round} · Lead ${conflict.lead ?? "?"} · ${role}`,
+      compactHeading: loc`${conflict.name} · Round ${conflict.round} · Lead ${conflict.lead ?? "?"} · ${role}`,
       status: !choosing
         ? loc`Strategies revealed: the GC resolves this round.`
         : sent
@@ -65,7 +65,7 @@ export function conflictStrips(
           : open
             ? loc`Your Strategy prompt is open.`
             : loc`Pending: choose your Strategy.`,
-      shortStatus: canAsk ? loc`Strategy pending` : "",
+      shortStatus: canAsk ? loc`Pending` : "",
       sent,
       promptOpen: open,
       // A player who closed the prompt asks the GC's client for it again; the GC chooses on their own screen.
