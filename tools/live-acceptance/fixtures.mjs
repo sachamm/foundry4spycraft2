@@ -60,7 +60,12 @@ export async function seedAcceptanceFixtures(gcPage, { initializeGcDice = true }
       const samplePack = g.packs.get("spycraft2.sample-agents");
       if (!samplePack) throw new Error("Missing required compendium pack: spycraft2.sample-agents");
       const sampleIndex = await samplePack.getIndex({ fields: ["type", "flags.spycraft2.sampleAgent"] });
-      const agentEntries = [...sampleIndex].filter(entry => entry.type === "agent");
+      const agentEntries = [...sampleIndex]
+        .filter(entry => entry.type === "agent")
+        .sort(
+          (a, b) =>
+            String(a.name ?? "").localeCompare(String(b.name ?? "")) || String(a._id).localeCompare(String(b._id))
+        );
       if (agentEntries.length !== 16) {
         throw new Error(`Expected 16 sample agents in spycraft2.sample-agents, found ${agentEntries.length}.`);
       }
@@ -102,9 +107,12 @@ export async function seedAcceptanceFixtures(gcPage, { initializeGcDice = true }
       const weaponsPack = g.packs.get("spycraft2.weapons");
       if (!weaponsPack) throw new Error("Missing required compendium pack: spycraft2.weapons");
       const weaponsIndex = await weaponsPack.getIndex({ fields: ["type", "name"] });
-      const extraWeaponEntry = [...weaponsIndex].find(
-        w => w.type === "weapon" && !p1Sample.items.some(i => i.name === w.name)
-      );
+      const extraWeaponEntry = [...weaponsIndex]
+        .sort(
+          (a, b) =>
+            String(a.name ?? "").localeCompare(String(b.name ?? "")) || String(a._id).localeCompare(String(b._id))
+        )
+        .find(w => w.type === "weapon" && !p1Sample.items.some(i => i.name === w.name));
       if (!extraWeaponEntry) throw new Error("Could not find a 3rd weapon in spycraft2.weapons.");
       const extraWeaponDoc = await weaponsPack.getDocument(extraWeaponEntry._id);
       const extraWeaponObj = extraWeaponDoc.toObject();
@@ -550,6 +558,10 @@ export async function verifyAcceptanceFixtures(gcPage, manifest) {
       const vitMax = Number(actor.system?.vitality?.max ?? 0);
       const wndVal = Number(actor.system?.wounds?.value ?? 0);
       const wndMax = Number(actor.system?.wounds?.max ?? 0);
+      if (actor.type === "agent" || actor === special || actor === promoted) {
+        if (vitMax <= 0) errors.push(`Actor "${actor.name}" has non-positive derived vitality max (${vitMax})`);
+        if (wndMax <= 0) errors.push(`Actor "${actor.name}" has non-positive derived wounds max (${wndMax})`);
+      }
       if (vitMax > 0 && vitVal > vitMax) {
         errors.push(`Actor "${actor.name}" vitality ${vitVal} exceeds derived max ${vitMax}`);
       }

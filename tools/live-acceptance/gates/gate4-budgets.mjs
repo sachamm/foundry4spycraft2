@@ -124,7 +124,7 @@ function mergeDomIntoCounter(counter, dom) {
 async function clickTracked(page, locator, counter, label, { modifiers } = {}) {
   const needsScroll = await locator.evaluate(el => {
     const r = el.getBoundingClientRect();
-    const scroller = el.closest(".window-content, .rail-scroll, .gc-console, dialog");
+    const scroller = el.closest(".gc-console-body, .window-content, .rail-scroll, .gc-console, dialog");
     if (!scroller) return false;
     const sr = scroller.getBoundingClientRect();
     return r.top < sr.top - 1 || r.bottom > sr.bottom + 1;
@@ -1520,11 +1520,15 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
     async () => {
       try {
         await closeOpenWindows(gcPage);
-        await gcPage.evaluate(async () => {
+        const condSetup = await gcPage.evaluate(async fx => {
+          const combat = globalThis.game.combats.get(fx.combatId);
+          const actingActor = combat?.combatant?.actor ?? globalThis.game.actors.get(fx.npcs.special);
+          const beforeEffectIds = [...(actingActor?.effects ?? [])].map(e => e.id);
           const { openGCConsole } = await import("/systems/spycraft2/module/apps/gc/console.mjs");
           const app = await openGCConsole({ window: true });
           await app?.showView?.("play");
-        });
+          return { actorUuid: actingActor?.uuid ?? null, beforeEffectIds };
+        }, fixtures);
         await gcPage.waitForTimeout(550);
 
         const condBtn = gcPage
@@ -1535,6 +1539,7 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         const counter = createInteractionCounter("GC1");
         await startDomAccounting(gcPage);
         let stepped = false;
+        let pickedCondition = false;
         if ((await condBtn.count()) > 0) {
           await clickTracked(gcPage, condBtn, counter, "open-acting-conditions");
           await gcPage.waitForTimeout(450);
@@ -1545,25 +1550,51 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
             .first();
           if ((await pickBtn.count()) > 0) {
             await clickTracked(gcPage, pickBtn, counter, "pick-condition");
+            pickedCondition = true;
             await gcPage.waitForTimeout(450);
           }
           stepped = true;
         }
         const dom = await readDomAccounting(gcPage);
         const snap = mergeDomIntoCounter(counter, dom);
-        if (!stepped) {
+        const afterEffects = await gcPage.evaluate(
+          async ({ uuid, beforeIds }) => {
+            const actor = uuid ? await globalThis.fromUuid(uuid) : null;
+            const prev = new Set(beforeIds);
+            const added = [...(actor?.effects ?? [])].filter(e => !prev.has(e.id));
+            return { addedIds: added.map(e => e.id), addedNames: added.map(e => e.name) };
+          },
+          { uuid: condSetup.actorUuid, beforeIds: condSetup.beforeEffectIds }
+        );
+        if (afterEffects.addedIds.length > 0 && condSetup.actorUuid) {
+          await gcPage
+            .evaluate(
+              async ({ uuid, ids }) => {
+                const actor = await globalThis.fromUuid(uuid);
+                if (actor && ids.length) await actor.deleteEmbeddedDocuments("ActiveEffect", ids);
+              },
+              { uuid: condSetup.actorUuid, ids: afterEffects.addedIds }
+            )
+            .catch(() => {});
+        }
+        if (!stepped || !pickedCondition) {
           return {
             status: "fail",
-            reason:
-              "No [data-action='openConditions'] or [data-action='actingConditions'] button rendered in GC Console.",
-            evidence: { snap }
+            reason: !stepped
+              ? "No [data-action='openConditions'] or [data-action='actingConditions'] button rendered in GC Console."
+              : "No condition picker button rendered in condition dialog.",
+            evidence: { snap, afterEffects }
           };
         }
         const evalRes = evaluateInteractionBudget(snap, { maxActivations: 2, requireNoMandatoryScroll: true });
+        const ok = afterEffects.addedIds.length > 0 && evalRes.pass;
         return {
-          status: evalRes.pass ? "pass" : "fail",
-          reason: evalRes.violations.join("; "),
-          evidence: { stepped, ...evalRes }
+          status: ok ? "pass" : "fail",
+          reason:
+            afterEffects.addedIds.length === 0
+              ? "Condition picker click did not apply any ActiveEffect to the acting actor."
+              : evalRes.violations.join("; "),
+          evidence: { stepped, pickedCondition, afterEffects, ...evalRes }
         };
       } finally {
         if (reactivateCombat) {
@@ -1818,12 +1849,16 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
     async () => {
       let atkMsgId = null;
       try {
-        // Ensure GC action dice are initialized for this session before rolling the Special NPC attack
-        await gcPage.evaluate(async () => {
+        // Ensure GC action dice are initialized and force a mid-range d20 so GC boost is deterministically eligible
+        await setForcedD20(gcPage, 10);
+        const beforePool = await gcPage.evaluate(async () => {
           const g = globalThis.game;
           if (g.spycraft2?.gcDice?.initialize) {
             await g.spycraft2.gcDice.initialize({ playersPresent: 2, caliber: 2, replaceExisting: true });
           }
+          return Number(
+            g.spycraft2?.gcDice?.getState?.()?.remaining ?? g.settings.get("spycraft2", "gcActionDice")?.remaining ?? 0
+          );
         });
         await gcPage.waitForTimeout(250);
 
@@ -1853,7 +1888,7 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           .first();
         if ((await gcDieBtn.count()) === 0) {
           return {
-            status: "not-tested",
+            status: "fail",
             reason: "No 1-activation GC action-die spend button rendered on Special NPC attack card."
           };
         }
@@ -1863,11 +1898,21 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         await gcPage.waitForTimeout(550);
         const dom = await readDomAccounting(gcPage);
         const snap = mergeDomIntoCounter(counter, dom);
+        const afterPool = await gcPage.evaluate(() => {
+          const g = globalThis.game;
+          return Number(
+            g.spycraft2?.gcDice?.getState?.()?.remaining ?? g.settings.get("spycraft2", "gcActionDice")?.remaining ?? 0
+          );
+        });
         const evalRes = evaluateInteractionBudget(snap, { maxActivations: 1, requireNoMandatoryScroll: true });
+        const spentDie = afterPool < beforePool;
+        const ok = spentDie && evalRes.pass;
         return {
-          status: evalRes.pass ? "pass" : "fail",
-          reason: evalRes.violations.join("; "),
-          evidence: { atkMsgId, ...evalRes }
+          status: ok ? "pass" : "fail",
+          reason: !spentDie
+            ? `GC action die pool did not decrement (${beforePool} -> ${afterPool}).`
+            : evalRes.violations.join("; "),
+          evidence: { atkMsgId, beforePool, afterPool, ...evalRes }
         };
       } finally {
         if (reactivateCombat) {
@@ -1971,27 +2016,40 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           .locator(`.chat-message[data-message-id="${reqMsgId}"] button`)
           .filter({ hasText: /Roll/i })
           .first();
-        if ((await rollBtn.count()) > 0) {
-          await clickTracked(player1Page, rollBtn, p1Counter, "p1-selected-reply");
-          await player1Page.waitForTimeout(450);
-          const p1Dlg = player1Page
-            .locator('dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action')
-            .last();
-          if ((await p1Dlg.count()) > 0) {
-            await clickTracked(player1Page, p1Dlg, p1Counter, "p1-selected-reply-submit");
-            await player1Page.waitForTimeout(550);
-          }
+        if ((await rollBtn.count()) === 0) {
+          await readDomAccounting(player1Page).catch(() => {});
+          return {
+            status: "fail",
+            reason: "Selected check request card rendered no Roll button for Player1.",
+            evidence: { reqMsgId, gcEval }
+          };
+        }
+        await clickTracked(player1Page, rollBtn, p1Counter, "p1-selected-reply");
+        await player1Page.waitForTimeout(450);
+        const p1Dlg = player1Page
+          .locator('dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action')
+          .last();
+        if ((await p1Dlg.count()) > 0) {
+          await clickTracked(player1Page, p1Dlg, p1Counter, "p1-selected-reply-submit");
+          await player1Page.waitForTimeout(550);
         }
         const p1Dom = await readDomAccounting(player1Page);
         const p1Snap = mergeDomIntoCounter(p1Counter, p1Dom);
         const p1Eval = evaluateInteractionBudget(p1Snap, { maxActivations: 2, requireNoMandatoryScroll: true });
+        const replyCount = await gcPage.evaluate(
+          rid => [...globalThis.game.messages.values()].filter(m => m.flags?.spycraft2?.checkRequestId === rid).length,
+          reqMsgId
+        );
 
         const fullSequenceActivations = gcSnap.activations + p1Snap.activations;
-        const ok = gcEval.pass && p1Eval.pass;
+        const ok = gcEval.pass && p1Eval.pass && replyCount >= 1;
         return {
           status: ok ? "pass" : "fail",
-          reason: [...gcEval.violations, ...p1Eval.violations].join("; "),
-          evidence: { reqMsgId, gcEval, p1Eval, fullSequenceActivations }
+          reason:
+            replyCount < 1
+              ? "Player1 reply to Selected check request did not post a receipt."
+              : [...gcEval.violations, ...p1Eval.violations].join("; "),
+          evidence: { reqMsgId, replyCount, gcEval, p1Eval, fullSequenceActivations }
         };
       } finally {
         if (reactivateCombat) {
@@ -2617,15 +2675,16 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           fx => Number(globalThis.game.actors.get(fx.npcs.special)?.system?.vitality?.value ?? 0),
           fixtures
         );
-        const ok = Boolean(dmgMsgId) && vitAfter < origVit && evalRes.pass;
+        const ok = dmgMsgIds.length >= 3 && vitAfter < origVit && evalRes.pass;
         return {
           status: ok ? "pass" : "fail",
-          reason: !dmgMsgId
-            ? "Burst damage card did not post."
-            : vitAfter >= origVit
-              ? `Target vitality did not drop (${vitAfter} >= ${origVit}).`
-              : evalRes.violations.join("; "),
-          evidence: { setup, dmgMsgId, origVit, vitAfter, ...evalRes }
+          reason:
+            dmgMsgIds.length < 3
+              ? `Expected 3 Burst damage cards, got ${dmgMsgIds.length}.`
+              : vitAfter >= origVit
+                ? `Target vitality did not drop (${vitAfter} >= ${origVit}).`
+                : evalRes.violations.join("; "),
+          evidence: { setup, dmgMsgCount: dmgMsgIds.length, dmgMsgId, origVit, vitAfter, ...evalRes }
         };
       } finally {
         if (reactivateCombat) {
@@ -2693,6 +2752,7 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         }, fixtures);
         await gcPage.waitForTimeout(300);
 
+        const beforeMobIds = await gcPage.evaluate(() => [...globalThis.game.messages.keys()]);
         const counter = createInteractionCounter("GC1-mob");
         await startDomAccounting(gcPage);
         await gcPage.evaluate(async cid => {
@@ -2716,14 +2776,27 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         const dom = await readDomAccounting(gcPage);
         const snap = mergeDomIntoCounter(counter, dom);
         const evalRes = evaluateInteractionBudget(snap, { maxActivations: 2, requireNoMandatoryScroll: true });
+        const mobPosted = await gcPage.evaluate(
+          ({ cid, prevIds }) => {
+            const prev = new Set(prevIds);
+            const newAttacks = [...globalThis.game.messages.values()].filter(
+              m => !prev.has(m.id) && m.flags?.spycraft2?.checkKind === "attack"
+            );
+            const hasFlag = Boolean(globalThis.game.combats.get(cid)?.flags?.spycraft2?.mobAttack);
+            return { attackCount: newAttacks.length, hasFlag };
+          },
+          { cid: fixtures.combatId, prevIds: beforeMobIds }
+        );
 
-        const ok = submitted && evalRes.pass;
+        const ok = submitted && (mobPosted.attackCount > 0 || mobPosted.hasFlag) && evalRes.pass;
         return {
           status: ok ? "pass" : "fail",
           reason: !submitted
             ? "Prepared mob attack submit button was disabled or missing."
-            : evalRes.violations.join("; "),
-          evidence: { submitted, ...evalRes }
+            : mobPosted.attackCount === 0 && !mobPosted.hasFlag
+              ? "Prepared mob submit produced neither attack cards nor mobAttack state."
+              : evalRes.violations.join("; "),
+          evidence: { submitted, mobPosted, ...evalRes }
         };
       } finally {
         if (reactivateCombat) {

@@ -53,15 +53,20 @@ export function createInteractionCounter(participant = "unknown") {
  */
 export function evaluateInteractionBudget(
   measured,
-  { maxActivations, maxDrags = null, requireNoMandatoryScroll = true }
+  { maxActivations, minActivations = 1, maxDrags = null, requireNoMandatoryScroll = true }
 ) {
   const violations = [];
   const activations = Number(measured?.activations ?? 0);
   const drags = Number(measured?.drags ?? 0);
   const scrollEvents = Number(measured?.scrollEvents ?? 0);
 
-  if (Number.isFinite(maxActivations) && activations > maxActivations) {
+  if (!Number.isFinite(maxActivations)) {
+    violations.push(`invalid maxActivations budget: ${String(maxActivations)}`);
+  } else if (activations > maxActivations) {
     violations.push(`activations ${activations} exceeded budget ${maxActivations}`);
+  }
+  if (Number.isFinite(minActivations) && activations < minActivations) {
+    violations.push(`activations ${activations} below required minimum ${minActivations}`);
   }
   if (maxDrags !== null && Number.isFinite(maxDrags) && drags > maxDrags) {
     violations.push(`drags ${drags} exceeded budget ${maxDrags}`);
@@ -82,6 +87,6 @@ export function evaluateInteractionBudget(
       focusChanges: Number(measured?.focusChanges ?? 0),
       scrollEvents
     },
-    budget: { maxActivations, maxDrags, requireNoMandatoryScroll }
+    budget: { maxActivations, minActivations, maxDrags, requireNoMandatoryScroll }
   };
 }

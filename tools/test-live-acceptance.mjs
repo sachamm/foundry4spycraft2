@@ -293,6 +293,7 @@ test("Hidden Blast frame validator allows clean lock+state-update pairs and catc
     forbiddenBlastTerms: ["Fragmentation Grenade"]
   });
   assert.equal(orphan.pass, false);
+  assert.equal(orphan.lockPairCount, 0);
   assert.ok(orphan.violations.some(v => v.kind === "lock-without-state-update"));
 
   // Stopped by cover: requireZeroFrames fails if ANY frame mentions hidden token
@@ -301,4 +302,20 @@ test("Hidden Blast frame validator allows clean lock+state-update pairs and catc
     requireZeroFrames: true
   });
   assert.equal(stoppedFail.pass, false);
+});
+
+test("Hardened guards: zero-check report fails, zero-activation budget fails, and object-key secrets are caught", () => {
+  const emptyReport = createReport({ meta: {}, gatesRequested: [1] });
+  assert.equal(summarizeReport(emptyReport).ok, false);
+
+  const zeroCounter = createInteractionCounter("NoOp");
+  const zeroEval = evaluateInteractionBudget(zeroCounter.snapshot(), { maxActivations: 2 });
+  assert.equal(zeroEval.pass, false);
+  assert.ok(zeroEval.violations.some(v => /below required minimum/i.test(v)));
+
+  const keyLeak = scanForForbiddenSecrets({ flags: { spycraft2: { targets: { HiddenTok999: true } } } }, [
+    { label: "HiddenTok", value: "HiddenTok999" }
+  ]);
+  assert.equal(keyLeak.length, 1);
+  assert.equal(keyLeak[0].kind, "key-path");
 });

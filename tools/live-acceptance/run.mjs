@@ -81,6 +81,7 @@ async function main() {
   });
 
   let foundry = null;
+  let activeCleanup = null;
   let browser = null;
   let shuttingDown = false;
 
@@ -94,6 +95,10 @@ async function main() {
     if (foundry) {
       await foundry.cleanup();
       foundry = null;
+      activeCleanup = null;
+    } else if (activeCleanup) {
+      await activeCleanup().catch(() => {});
+      activeCleanup = null;
     }
   };
 
@@ -128,7 +133,10 @@ async function main() {
           browser,
           dataDir: opts.dataDir,
           foundryAppPath: opts.foundryApp,
-          report
+          report,
+          onRegisterCleanup: fn => {
+            activeCleanup = fn;
+          }
         });
         if (runLiveGate1) {
           await recordCoreOnlyControlCheck({ coreControlBaseline, report, only: opts.only });
@@ -140,7 +148,10 @@ async function main() {
       foundry = await startDisposableFoundry({
         repoRoot: REPO_ROOT,
         dataDir: opts.dataDir,
-        foundryAppPath: opts.foundryApp
+        foundryAppPath: opts.foundryApp,
+        onRegisterCleanup: fn => {
+          activeCleanup = fn;
+        }
       });
       report.meta.foundryVersion = foundry.foundryVersion;
       report.meta.builtCommit = foundry.builtCommit;
@@ -251,7 +262,7 @@ async function main() {
           viewport: { width: 1366, height: 768 }
         });
         console.log("Running Gate 3 concurrency, invalidation & recovery checks...");
-        await runGate3ConcurrencyChecks({
+        const gate3Clients = await runGate3ConcurrencyChecks({
           browser,
           baseUrl: foundry.server.url,
           gcClient,
@@ -262,6 +273,7 @@ async function main() {
           report,
           only: opts.only
         });
+        if (gate3Clients?.gc2Client) gc2Client = gate3Clients.gc2Client;
       }
 
       player1Wire.detach();

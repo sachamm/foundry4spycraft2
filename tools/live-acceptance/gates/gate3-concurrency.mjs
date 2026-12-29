@@ -437,7 +437,7 @@ export async function runGate3ConcurrencyChecks({
         }, fixtures);
         await lead.page.waitForTimeout(700);
 
-        // Reload lead GC so reconcileAimBraceOnReload runs against the moved target
+        // Reload lead GC so the system's live ready-hook reconciliation clears Aim against the moved target.
         await lead.page.reload({ waitUntil: "domcontentloaded", timeout: 45000 });
         await lead.page.waitForFunction(() => Boolean(globalThis.game?.ready && globalThis.canvas?.ready), null, {
           timeout: 45000
@@ -445,16 +445,20 @@ export async function runGate3ConcurrencyChecks({
         await dismissWelcomeTourAndModals(lead.page);
         await expandSidebar(lead.page, "chat");
 
-        const afterMoveReload = await lead.page.evaluate(async fx => {
-          const { reconcileAimBraceOnReload } = await import("/systems/spycraft2/module/apps/called-shot.mjs");
+        await lead.page
+          .waitForFunction(
+            fx => {
+              const actor = globalThis.game?.actors?.get(fx.p1SampleId);
+              return actor ? actor.getFlag("spycraft2", "aim") == null : false;
+            },
+            fixtures,
+            { timeout: 6000 }
+          )
+          .catch(() => {});
+
+        const afterMoveReload = await lead.page.evaluate(fx => {
           const actor = globalThis.game.actors.get(fx.p1SampleId);
-          const scene = globalThis.game.scenes.get(fx.scenes.tactical);
-          const combat = globalThis.game.combats.get(fx.combatId);
-          const reconciled = await reconcileAimBraceOnReload(actor, {
-            combat,
-            tokens: [...(scene?.tokens ?? [])]
-          });
-          return { aimFlag: actor.getFlag("spycraft2", "aim") ?? null, reconciled };
+          return { aimFlag: actor?.getFlag("spycraft2", "aim") ?? null };
         }, fixtures);
 
         // Restore target token position
@@ -1081,9 +1085,9 @@ export async function runGate3ConcurrencyChecks({
           Boolean(r1.msgId && r2.msgId) &&
           pass1.shotsRecorded > 0 &&
           pass2.shotsRecorded > 0 &&
-          pass2.shotsRecorded < pass1.shotsRecorded &&
-          spent1 > 0 &&
-          spent2 < spent1;
+          spent1 === pass1.shotsRecorded &&
+          spent2 === pass2.shotsRecorded &&
+          pass2.shotsRecorded < pass1.shotsRecorded;
         return {
           status: ok ? "pass" : "fail",
           reason: ok
@@ -1215,9 +1219,12 @@ export async function runGate3ConcurrencyChecks({
           (sum, v) => sum + Number(v || 0),
           0
         );
-        const undoOk = moveUndoMsgId
-          ? posAfterUndo != null && posAfterUndo.x === origPos.x && posAfterUndo.y === origPos.y
-          : true;
+        const undoOk =
+          Boolean(moveUndoMsgId) &&
+          posAfterUndo != null &&
+          posAfterUndo.x === origPos.x &&
+          posAfterUndo.y === origPos.y &&
+          Number(stateAfterUndo?.feet ?? -1) === Number(moved.beforeState?.feet ?? 0);
         const ok = movedToDest && feetCharged === 20 && physicalFeet === 15 && undoOk;
         return {
           status: ok ? "pass" : "fail",
@@ -1820,12 +1827,12 @@ export async function runGate3ConcurrencyChecks({
           { id: msgId, prevCount: beforeMsgCount }
         );
 
-        const ok = after.resolved && after.journalEntryCount === 1;
+        const ok = after.resolved && after.journalEntryCount === 1 && after.newMessages === 0;
         return {
           status: ok ? "pass" : "fail",
           reason: ok
             ? ""
-            : `Rapid double-click resolved=${after.resolved}, journalEntryCount=${after.journalEntryCount} (expected 1).`,
+            : `Rapid double-click resolved=${after.resolved}, journalEntryCount=${after.journalEntryCount} (expected 1), newMessages=${after.newMessages} (expected 0).`,
           evidence: { msgId, after }
         };
       } finally {
@@ -2122,7 +2129,7 @@ export async function runGate3ConcurrencyChecks({
           { cid: fixtures.combatId, prevIds: beforeMsgIds }
         );
 
-        const ok = afterReload.attackCount >= 1 && afterReload.attackCount === afterReload.uniqueAttackers;
+        const ok = afterReload.attackCount >= 2 && afterReload.attackCount === afterReload.uniqueAttackers;
         return {
           status: ok ? "pass" : "fail",
           reason: ok
@@ -2300,15 +2307,19 @@ export async function runGate3ConcurrencyChecks({
 
         const afterDocs = await snapshotDocs();
         const zeroTokenWrites = JSON.stringify(beforeDocs.tokens) === JSON.stringify(afterDocs.tokens);
+        const msgDelta = afterDocs.msgCount - beforeDocs.msgCount;
+        const ok = zeroTokenWrites && msgDelta === 0;
         return {
-          status: zeroTokenWrites ? "pass" : "fail",
-          reason: zeroTokenWrites ? "" : "Stale Shift-click mutated scene tokens or actor health.",
+          status: ok ? "pass" : "fail",
+          reason: ok
+            ? ""
+            : `Stale Shift-click mutated state (zeroTokenWrites=${zeroTokenWrites}, msgDelta=${msgDelta}).`,
           evidence: {
             dmgMsgId,
             buttonPresent,
             buttonDisabled,
             zeroTokenWrites,
-            msgDelta: afterDocs.msgCount - beforeDocs.msgCount
+            msgDelta
           }
         };
       } finally {
@@ -2550,8 +2561,24 @@ export async function runGate3ConcurrencyChecks({
           }
 
           const entryA = msgA.flags.spycraft2.undo?.entries?.[0] ?? null;
-          const conflictDetected = entryA ? movedSince(entryA, actor) : false;
+          const conflictPaths = entryA ? movedSince(entryA, actor) : [];
+          const conflictDetected = Array.isArray(conflictPaths) && conflictPaths.includes("system.vitality.value");
+
+          // Attempt out-of-order Undo of A while B is still applied; cancel the confirmation dialog if opened.
+          const undoAPromise = applyUndo(msgA);
+          for (let i = 0; i < 15; i++) {
+            await new Promise(r => setTimeout(r, 80));
+            const cancelBtn = document.querySelector(
+              'dialog[open] footer button[data-action="cancel"], dialog[open] footer button[data-action="no"]'
+            );
+            if (cancelBtn) {
+              cancelBtn.click();
+              break;
+            }
+          }
+          await undoAPromise.catch(() => {});
           const vitAfterConflictAttempt = Number(actor.system?.vitality?.value ?? 0);
+          const msgADoneAfterCancel = Boolean(msgA.flags?.spycraft2?.undo?.done);
 
           await applyUndo(msgB);
           const vitAfterUndoB = Number(actor.system?.vitality?.value ?? 0);
@@ -2559,7 +2586,8 @@ export async function runGate3ConcurrencyChecks({
           const vitAfterUndoA = Number(actor.system?.vitality?.value ?? 0);
 
           const ok =
-            Boolean(conflictDetected) &&
+            conflictDetected &&
+            !msgADoneAfterCancel &&
             vitAfterConflictAttempt === afterB &&
             vitAfterUndoB === afterA &&
             vitAfterUndoA === origVit;
@@ -2569,7 +2597,9 @@ export async function runGate3ConcurrencyChecks({
             origVit,
             afterA,
             afterB,
+            conflictPaths,
             conflictDetected,
+            msgADoneAfterCancel,
             vitAfterConflictAttempt,
             vitAfterUndoB,
             vitAfterUndoA
@@ -2879,8 +2909,15 @@ export async function runGate3ConcurrencyChecks({
                   "system.saves.ref.base": 0,
                   "system.saves.ref.misc": 0,
                   "system.saves.fort.base": 0,
-                  "system.saves.fort.misc": 0
+                  "system.saves.fort.misc": 0,
+                  "system.damageTrack.accumulated": 0,
+                  "system.damageTrack.failures": 0,
+                  "system.damageTrack.state": "active"
                 });
+                const clearFx = [...(tok?.actor?.effects ?? [])]
+                  .filter(e => [...(e.statuses ?? [])].some(s => ["stunned", "dead", "unconscious"].includes(s)))
+                  .map(e => e.id);
+                if (clearFx.length) await tok.actor.deleteEmbeddedDocuments("ActiveEffect", clearFx);
               }
             },
             { fx: fixtures, mId: dmgMsgId, tid: targetTokId, pos: origPos }
@@ -2889,4 +2926,6 @@ export async function runGate3ConcurrencyChecks({
       }
     });
   }
+
+  return { gcClient: gc1, gc2Client: gc2 };
 }

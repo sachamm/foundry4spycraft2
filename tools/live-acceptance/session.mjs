@@ -174,6 +174,7 @@ export async function resetFixtureHealth(page, fixtures) {
       "stunned",
       "sprawled",
       "prone",
+      "blind",
       "blinded",
       "deafened",
       "shaken",
@@ -382,7 +383,13 @@ export async function captureScreenshot(page, outDir, name) {
  * captures baseline core document replication on a non-GM Player client, and stops the server
  * before returning so only one Foundry server ever runs at a time.
  */
-export async function runCoreOnlyControlWorld({ browser, dataDir, foundryAppPath = null, report }) {
+export async function runCoreOnlyControlWorld({
+  browser,
+  dataDir,
+  foundryAppPath = null,
+  report,
+  onRegisterCleanup = null
+}) {
   const resolvedApp = discoverFoundryAppPath(foundryAppPath);
   if (!resolvedApp) {
     throw new Error("Foundry VTT v14 installation not found for core-only control.");
@@ -398,6 +405,33 @@ export async function runCoreOnlyControlWorld({ browser, dataDir, foundryAppPath
   assertSafeBenchDataDir(dataDir);
 
   let server = null;
+  let gcCtx = null;
+  let plCtx = null;
+  let cleaned = false;
+  const cleanupControl = async () => {
+    if (cleaned) return;
+    cleaned = true;
+    if (plCtx) {
+      await plCtx.context.close().catch(() => {});
+      plCtx = null;
+    }
+    if (gcCtx) {
+      await gcCtx.context.close().catch(() => {});
+      gcCtx = null;
+    }
+    if (server) {
+      await server.stop().catch(() => {});
+      server = null;
+    }
+    if (existsSync(dataDir)) {
+      try {
+        await removeDirWithRetry(dataDir, { attempts: 12, delayMs: 300 });
+      } catch (err) {
+        console.error(`Warning: failed to delete core-control data directory ${dataDir}: ${err.message}`);
+      }
+    }
+  };
+  onRegisterCleanup?.(cleanupControl);
   try {
     ensureFoundryLicense({ dataDir });
     const sysDir = join(dataDir, "Data", "systems", controlSysId);
@@ -467,7 +501,7 @@ export async function runCoreOnlyControlWorld({ browser, dataDir, foundryAppPath
       await page.waitForFunction(() => Boolean(globalThis.game?.ready), null, { timeout: 45000 });
     };
 
-    const gcCtx = await createFoundryClientContext(browser, {
+    gcCtx = await createFoundryClientContext(browser, {
       baseUrl: server.url,
       noCanvas: false,
       viewport: { width: 1280, height: 720 }
@@ -489,7 +523,7 @@ export async function runCoreOnlyControlWorld({ browser, dataDir, foundryAppPath
       return { playerId: player.id, hiddenActorId: hiddenActor.id, gmWhisperId: gmWhisper.id };
     });
 
-    const plCtx = await createFoundryClientContext(browser, {
+    plCtx = await createFoundryClientContext(browser, {
       baseUrl: server.url,
       noCanvas: true,
       viewport: { width: 1280, height: 720 }
@@ -512,16 +546,10 @@ export async function runCoreOnlyControlWorld({ browser, dataDir, foundryAppPath
       };
     }, seededIds);
 
-    await plCtx.context.close().catch(() => {});
-    await gcCtx.context.close().catch(() => {});
     return baseline;
   } finally {
-    if (server) {
-      await server.stop().catch(() => {});
-    }
-    if (existsSync(dataDir)) {
-      await removeDirWithRetry(dataDir, { attempts: 12, delayMs: 300 }).catch(() => {});
-    }
+    await cleanupControl();
+    onRegisterCleanup?.(null);
   }
 }
 
@@ -529,7 +557,13 @@ export async function runCoreOnlyControlWorld({ browser, dataDir, foundryAppPath
  * Manage the full lifecycle of a disposable Foundry v14 server + isolated data directory.
  * Always stops the server and deletes `dataDir` in `cleanup()`.
  */
-export async function startDisposableFoundry({ repoRoot, dataDir, foundryAppPath = null, worldId = ACCEPT_WORLD_ID }) {
+export async function startDisposableFoundry({
+  repoRoot,
+  dataDir,
+  foundryAppPath = null,
+  worldId = ACCEPT_WORLD_ID,
+  onRegisterCleanup = null
+}) {
   const resolvedApp = discoverFoundryAppPath(foundryAppPath);
   if (!resolvedApp) {
     throw new Error("Foundry VTT v14 installation not found. Set FOUNDRY_APP_PATH or pass --foundry-app=<path>.");
@@ -562,10 +596,10 @@ export async function startDisposableFoundry({ repoRoot, dataDir, foundryAppPath
     );
   }
 
-  let headCommit = "unknown";
-  try {
-    headCommit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repoRoot, encoding: "utf8" }).trim();
-  } catch {}
+  const headCommit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repoRoot, encoding: "utf8" }).trim();
+  if (!headCommit || headCommit === "unknown") {
+    throw new Error("Could not resolve git HEAD commit SHA for served-build verification.");
+  }
   const hashFile = filePath => createHash("sha256").update(readFileSync(filePath)).digest("hex");
   const expectedCssHash = hashFile(join(repoRoot, "styles", "spycraft2.css"));
   const expectedEntryHash = hashFile(join(repoRoot, "spycraft2.mjs"));
@@ -596,6 +630,7 @@ export async function startDisposableFoundry({ repoRoot, dataDir, foundryAppPath
     }
   }
 
+  onRegisterCleanup?.(cleanup);
   try {
     ensureFoundryLicense({ dataDir });
     await stageSystem({ repoRoot, dataDir, mode: "dev" });
@@ -637,12 +672,26 @@ export async function startDisposableFoundry({ repoRoot, dataDir, foundryAppPath
     }
     const servedMeta = await metaResp.json();
     const cssResp = await fetch(`${server.url}/systems/spycraft2/styles/spycraft2.css`);
+    if (!cssResp.ok) {
+      throw new Error(`Served CSS missing from Foundry (HTTP ${cssResp.status}).`);
+    }
     const servedCssHash = createHash("sha256")
       .update(Buffer.from(await cssResp.arrayBuffer()))
       .digest("hex");
-    if (servedMeta.builtCommit !== headCommit || servedCssHash !== expectedCssHash) {
+    const entryResp = await fetch(`${server.url}/systems/spycraft2/spycraft2.mjs`);
+    if (!entryResp.ok) {
+      throw new Error(`Served entrypoint missing from Foundry (HTTP ${entryResp.status}).`);
+    }
+    const servedEntryHash = createHash("sha256")
+      .update(Buffer.from(await entryResp.arrayBuffer()))
+      .digest("hex");
+    if (
+      servedMeta.builtCommit !== headCommit ||
+      servedCssHash !== expectedCssHash ||
+      servedEntryHash !== expectedEntryHash
+    ) {
       throw new Error(
-        `Served system mismatch: Foundry serves commit ${servedMeta.builtCommit} (css=${servedCssHash.slice(0, 12)}) vs checkout HEAD ${headCommit} (css=${expectedCssHash.slice(0, 12)}). Rebuild and restart.`
+        `Served system mismatch: Foundry serves commit ${servedMeta.builtCommit} (css=${servedCssHash.slice(0, 12)}, entry=${servedEntryHash.slice(0, 12)}) vs checkout HEAD ${headCommit} (css=${expectedCssHash.slice(0, 12)}, entry=${expectedEntryHash.slice(0, 12)}). Rebuild and restart.`
       );
     }
 

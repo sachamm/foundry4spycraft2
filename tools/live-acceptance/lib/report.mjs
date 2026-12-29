@@ -8,19 +8,31 @@
  * an explicit reason for any failure or `not-tested` status.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
 export const REPORT_SCHEMA_VERSION = 1;
 export const CHECK_STATUSES = Object.freeze(["pass", "fail", "not-tested"]);
 
 const SENSITIVE_KEY_RE =
-  /(license|licence|signature|secret|password|apikey|api_key|privatekey|authtoken|accesstoken|tokensecret)/i;
+  /(license|licence|signature|secret|password|apikey|api_key|privatekey|private_key|authtoken|auth_token|accesstoken|access_token|tokensecret|token_secret|authorization|cookie)/i;
 
-/** Recursively redact sensitive keys so license/credential contents are never written to reports. */
+const HOME_FWD = homedir().replace(/\\/g, "/");
+const HOME_BACK = homedir().replace(/\//g, "\\");
+
+function redactHomePaths(str) {
+  let out = String(str);
+  if (HOME_FWD && out.includes(HOME_FWD)) out = out.split(HOME_FWD).join("~");
+  if (HOME_BACK && out.includes(HOME_BACK)) out = out.split(HOME_BACK).join("~");
+  return out;
+}
+
+/** Recursively redact sensitive keys and local home directory paths so credentials/usernames are never written to reports. */
 export function sanitizeEvidence(value, depth = 0) {
   if (depth > 10) return "[max-depth]";
   if (value === null || value === undefined) return value;
-  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return value;
+  if (typeof value === "string") return redactHomePaths(value);
+  if (typeof value === "number" || typeof value === "boolean") return value;
   if (Array.isArray(value)) return value.map(item => sanitizeEvidence(item, depth + 1));
   if (typeof value === "object") {
     const out = {};
@@ -100,7 +112,8 @@ export function summarizeReport(report) {
   }
   const spycraftPageErrors = (report.pageErrors ?? []).filter(e => e.spycraftOriginated).length;
   const spycraftConsoleErrors = (report.consoleErrors ?? []).filter(e => e.spycraftOriginated).length;
-  const ok = counts.fail === 0 && spycraftPageErrors === 0 && spycraftConsoleErrors === 0;
+  const ok =
+    counts.total > 0 && counts.pass > 0 && counts.fail === 0 && spycraftPageErrors === 0 && spycraftConsoleErrors === 0;
   return { ok, counts, byGate, spycraftPageErrors, spycraftConsoleErrors };
 }
 
@@ -247,10 +260,10 @@ export function formatMarkdownReport(report) {
 export function writeReportFiles(outDir, report) {
   mkdirSync(outDir, { recursive: true });
   report.finishedAt = report.finishedAt ?? new Date().toISOString();
-  const payload = {
+  const payload = sanitizeEvidence({
     ...report,
     summary: summarizeReport(report)
-  };
+  });
   const jsonPath = join(outDir, "report.json");
   const mdPath = join(outDir, "report.md");
   writeFileSync(jsonPath, `${JSON.stringify(payload, null, 2)}\n`, "utf8");

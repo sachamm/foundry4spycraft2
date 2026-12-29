@@ -100,10 +100,10 @@ export function scanForForbiddenSecrets(payload, secrets = []) {
       }
       if (secret.value !== undefined && secret.value !== null && secret.value !== "") {
         const needle = String(secret.value);
-        if (strVal.includes(needle)) {
+        if (strVal.includes(needle) || path.includes(needle)) {
           findings.push({
             label: secret.label,
-            kind: "value",
+            kind: strVal.includes(needle) ? "value" : "key-path",
             path,
             value: strVal.slice(0, 120)
           });
@@ -282,10 +282,11 @@ export function validateHiddenTokenBlastFrames(
           seq: frame.seq ?? null,
           detail: "lock create/delete occurred with NO intervening state update for hidden token"
         });
+      } else {
+        lockPairCount += 1;
       }
       lockOpen = false;
       sawStateUpdateInsideLock = false;
-      lockPairCount += 1;
       continue;
     }
 

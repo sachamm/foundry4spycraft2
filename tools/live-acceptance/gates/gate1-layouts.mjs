@@ -324,24 +324,31 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
         };
       } finally {
         await closeOpenWindows(gcPage).catch(() => {});
-        if (msgId) {
-          await gcPage.evaluate(id => globalThis.game.messages.get(id)?.delete?.(), msgId).catch(() => {});
-        }
-        // Now initialize GC Action Dice for the remaining populated checks.
         await gcPage
-          .evaluate(async () => {
-            if (globalThis.game.spycraft2?.gcDice?.initialize) {
-              await globalThis.game.spycraft2.gcDice.initialize({
-                playersPresent: 2,
-                caliber: 2,
-                replaceExisting: true
-              });
+          .evaluate(async id => {
+            const g = globalThis.game;
+            if (id) await g.messages.get(id)?.delete?.();
+            for (const t of globalThis.canvas?.tokens?.placeables ?? []) {
+              t.setTarget(false, { user: g.user });
             }
-          })
+          }, msgId)
           .catch(() => {});
       }
     }
   );
+
+  // Ensure GC Action Dice are initialized for all remaining populated checks even when --only skips g1-uninitialized-gc-dice-attack.
+  await gcPage
+    .evaluate(async () => {
+      if (globalThis.game.spycraft2?.gcDice?.initialize) {
+        await globalThis.game.spycraft2.gcDice.initialize({
+          playersPresent: 2,
+          caliber: 2,
+          replaceExisting: true
+        });
+      }
+    })
+    .catch(() => {});
 
   // 1. Welcome Tour: start a real Foundry Tour, prove it is active, check overlap with Spycraft
   //    controls/dialogs, and verify it can be dismissed. Never passes if tour did not activate.
@@ -390,12 +397,12 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
         };
       });
 
-      if (!startInfo.started || (!activeState.tourVisible && !activeState.hasActiveTourInstance)) {
+      if (!startInfo.started || !activeState.tourVisible) {
         await dismissWelcomeTourAndModals(gcPage);
         await dismissWelcomeTourAndModals(player1Page);
         return {
           status: "fail",
-          reason: `Precondition not observed: Welcome Tour never became active (${startInfo.reason ?? "tour element not visible"}).`,
+          reason: `Precondition not observed: Welcome Tour never became visibly active (${startInfo.reason ?? "tour element not visible"}).`,
           evidence: { startInfo, activeState }
         };
       }
@@ -437,6 +444,11 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
 
       const afterDismiss = await detectTourOrModalOverlap(gcPage);
       const failures = [];
+      if (!overlapCheck.measured) {
+        failures.push(
+          "Precondition not observed: Welcome Tour tooltip or GC dice controls were not measurable during overlap check"
+        );
+      }
       if (overlapCheck.overlaps) failures.push("Active Welcome Tour overlaps GC Console dice/top controls");
       if (afterDismiss.tourVisible || afterDismiss.setupModalVisible) {
         failures.push("Welcome Tour or setup modal remained visible after dismissal");
@@ -618,7 +630,9 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
                 const boostBtn = el.querySelector('[data-action="boostDefense"]');
                 const weapons = [...el.querySelectorAll(".dashboard-weapons .sc2-weapon")];
                 const skills = el.querySelector(".dashboard-skills");
-                const contextEl = el.querySelector(".play-context-line, .play-context, .sc2-play-context");
+                const contextEl = el.querySelector(
+                  ".play-dashboard > .sc2-mission-strip, .play-dashboard > .conflict-strip, .play-dashboard > .readied-line, .play-dashboard > .waiting-defense-line"
+                );
                 const extraContext = el.querySelector(".sc2-extra-context");
                 const primaryActions = el.querySelectorAll(".play-dashboard .sc2-primary-action").length;
 
@@ -1092,11 +1106,11 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
                   : Boolean(damageSave && damageSave.getBoundingClientRect().height > 0);
 
                 const dexMod = Number(actor.system?.abilities?.dex?.mod ?? 0);
-                const flatFooted = Boolean(
-                  actor.system?.defenseConditions?.flatFooted ||
-                  actor.system?.flatFooted ||
-                  /flat-footed/i.test(el.textContent ?? "")
+                const flatFootedModel = Boolean(
+                  actor.system?.defenseConditions?.flatFooted || actor.system?.flatFooted
                 );
+                const flatFootedDom = /flat-footed|vulnerable:/i.test(el.textContent ?? "");
+                const flatFooted = flatFootedModel && flatFootedDom;
                 const vulnerableNote =
                   el
                     .querySelector(".npc-vulnerable-note, .vulnerable-note, .defense-vulnerable")
@@ -1121,6 +1135,8 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
                   editCreate,
                   dexMod,
                   flatFooted,
+                  flatFootedModel,
+                  flatFootedDom,
                   hasRealDexLoss,
                   vulnerableNote
                 };
@@ -1131,10 +1147,20 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
             const shot = await captureScreenshot(gcPage, outDir, `g1-npc-${npc.id}-${state.key}.png`);
             const failures = [];
             if (!m.rendered) failures.push("NPC sheet did not render");
-            if (state.expectFlatFooted && !m.flatFooted) {
-              failures.push("Precondition not observed: NPC was not flat-footed in Round 1 before acting");
+            if (m.sheetWidth < 460 || m.sheetWidth > 500) {
+              failures.push(`NPC sheet width ${m.sheetWidth}px outside expected 460-500px`);
             }
-            if (!state.expectFlatFooted && m.flatFooted) {
+            if (state.expectFlatFooted && !m.flatFooted) {
+              failures.push(
+                `Precondition not observed: NPC was not flat-footed in Round 1 before acting (model=${m.flatFootedModel}, dom=${m.flatFootedDom})`
+              );
+            }
+            if (state.expectFlatFooted && m.dexMod > 0 && !m.hasRealDexLoss) {
+              failures.push(
+                "Precondition not observed: flat-footed NPC with positive Dex mod did not show real Dex loss"
+              );
+            }
+            if (!state.expectFlatFooted && m.flatFootedModel) {
               failures.push("Precondition not observed: NPC remained flat-footed in plain (Round 2) state");
             }
             if (m.throughActionsHeight === null || m.throughActionsHeight > 536) {
@@ -1398,7 +1424,8 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
           failures.push(`expected >= 2 action-dice source buttons on card, found ${gcCard.diceSourceCount ?? 0}`);
         }
         if (gcCard.height > 230) failures.push(`GC1 card height ${gcCard.height}px > 230px`);
-        if (p1Card.found && p1Card.height > 230) failures.push(`Player1 card height ${p1Card.height}px > 230px`);
+        if (!p1Card.found) failures.push("Attack card not found on Player1 client");
+        else if (p1Card.height > 230) failures.push(`Player1 card height ${p1Card.height}px > 230px`);
         if (gcCard.width > 296)
           failures.push(`card width ${gcCard.width}px > 296px (expected real 292px sidebar width)`);
 
@@ -1435,11 +1462,10 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
 
   // 6b & 6c. Deterministic Threat and Error chat card height checks (<= 230px at 292px sidebar width)
   //          using forced d20 faces (20 for Threat, 1 for Error — zero retries, unmodified weapon ranges).
-  //          Both are expected to fail until #860 (confirmControl compact row) merges.
   for (const variant of [
     {
       id: "g1-chat-card-300px-threat",
-      title: "Real Threat attack card <= 230px on real 300px sidebar (tracks #860)",
+      title: "Real Threat attack card <= 230px on real 300px sidebar",
       mode: "threat",
       forcedFace: 20,
       expectedBadge: ".spycraft2-threat",
@@ -1447,7 +1473,7 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
     },
     {
       id: "g1-chat-card-300px-error",
-      title: "Real Error attack card <= 230px on real 300px sidebar (tracks #860)",
+      title: "Real Error attack card <= 230px on real 300px sidebar",
       mode: "error",
       forcedFace: 1,
       expectedBadge: ".spycraft2-error",
@@ -1489,6 +1515,19 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
               await new Promise(r => setTimeout(r, 120));
               if (!submitted) {
                 const dlg = [...document.querySelectorAll("dialog[open], .application.dialog")].at(-1);
+                if (dlg) {
+                  const targetSel = dlg.querySelector('select[name="targetTokenUuid"], select[name="target"]');
+                  if (targetSel && targetDoc) {
+                    const opt = [...targetSel.options].find(
+                      o =>
+                        o.value === targetDoc.uuid || o.value === targetDoc.id || o.textContent.includes(targetDoc.name)
+                    );
+                    if (opt) {
+                      targetSel.value = opt.value;
+                      targetSel.dispatchEvent(new Event("change", { bubbles: true }));
+                    }
+                  }
+                }
                 const dlgSubmit = dlg?.querySelector('footer button[type="submit"], footer button.sc2-primary-action');
                 if (dlgSubmit) {
                   dlgSubmit.click();
@@ -1519,12 +1558,23 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
             card.scrollIntoView({ block: "end" });
             const r = card.getBoundingClientRect();
             const buttons = [...card.querySelectorAll(".roll-controls button")].map(b => b.textContent.trim());
+            const diceSourceCount = card.querySelectorAll(
+              'button[data-roll-control="spendActionDie"], button[data-roll-control="spendTeammateDie"], button[data-roll-control="spendGcDie"], button[data-roll-control*="Die"]'
+            ).length;
             return {
               found: true,
               width: Math.round(r.width * 10) / 10,
               height: Math.round(r.height * 10) / 10,
               hasExpectedBadge: Boolean(card.querySelector(badgeSel)),
               hasConfirmControl: Boolean(card.querySelector('button[data-roll-control="confirmControl"]')),
+              hasTargetDeclared: Boolean(card.querySelector('[data-roll-control="selectTarget"], .sc2-target-chip')),
+              hasInlineCover: Boolean(
+                card.querySelector('select[data-roll-control="cover"], [data-roll-control*="cover"]')
+              ),
+              hasPrimaryAction: Boolean(
+                card.querySelector(".sc2-primary-action, button[data-roll-control='resolveAttack']")
+              ),
+              diceSourceCount,
               hasCompactRow: Boolean(card.querySelector(".sc2-spend-close-row")),
               buttons
             };
@@ -1537,7 +1587,18 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
         if (!cleanup.matchedMsgId || !measured.found) {
           failures.push(`Could not obtain a real ${variant.mode} attack card (forced d20=${variant.forcedFace})`);
         } else {
+          if (cleanup.die !== variant.forcedFace) {
+            failures.push(`Expected forced d20=${variant.forcedFace}, got ${cleanup.die}`);
+          }
           if (!measured.hasExpectedBadge) failures.push(`Expected ${variant.mode} badge missing on card`);
+          if (!measured.hasConfirmControl) {
+            failures.push(`Expected confirmControl button missing on ${variant.mode} card`);
+          }
+          if (!measured.hasTargetDeclared) failures.push(`Declared target missing on ${variant.mode} card`);
+          if (!measured.hasInlineCover) failures.push(`Inline Cover control missing on ${variant.mode} card`);
+          if (measured.width < 270 || measured.width > 296) {
+            failures.push(`card width ${measured.width}px outside expected 270-296px sidebar width`);
+          }
           if (measured.height > 230) failures.push(`GC1 ${variant.mode} card height ${measured.height}px > 230px`);
         }
         return {
