@@ -166,20 +166,17 @@
   border-radius: var(--sc2-radius);
 }
 .spycraft2.roll-controls.sc2-spend-close-row {
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
 }
 .spycraft2.roll-controls.sc2-spend-close-row button {
-  padding-inline: 6px;
+  flex: 0 1 auto;
+  padding-inline: 4px;
   font-size: var(--sc2-text-s);
-}
-.spycraft2.roll-controls.sc2-spend-close-row
-  :is(button[data-roll-control="quickBoostControl"], button[data-roll-control="generousControl"]) {
-  flex: 1 1 0;
-  min-width: 0;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+.spycraft2.roll-controls.sc2-spend-close-row button.sc2-split-more {
+  min-width: 28px;
 }
 .spycraft2.roll-controls.sc2-spend-close-row button[data-roll-control="finishControl"] {
   flex: 0 0 auto;

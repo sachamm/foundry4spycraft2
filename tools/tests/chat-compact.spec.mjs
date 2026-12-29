@@ -446,12 +446,25 @@ test("W3.2(c): compact card stays <= 230px on a 300px sidebar with long name, tw
       }
     );
 
+  // Helper: assert no visible button on the card has clipped text (scrollWidth <= clientWidth)
+  const assertNoClippedButtons = async () => {
+    const clipped = await page
+      .locator(".chat-message button:visible")
+      .evaluateAll(buttons =>
+        buttons
+          .filter(btn => btn.clientWidth > 0 && btn.scrollWidth > btn.clientWidth + 1)
+          .map(btn => ({ text: btn.textContent?.trim(), scroll: btn.scrollWidth, client: btn.clientWidth }))
+      );
+    expect(clipped).toEqual([]);
+  };
+
   // 1) Declared-target GC card with measured Half (+4) cover, long name, two dice sources, 5 modifiers
   await renderDenseCard({ targetUuid: "Actor.target1", isGM: true, coverStatus: "known", regionCover: 2 });
 
   const cardBox = await page.locator(".chat-message").boundingBox();
   expect(cardBox.width).toBeLessThanOrEqual(300.5);
   expect(cardBox.height).toBeLessThanOrEqual(230);
+  await assertNoClippedButtons();
 
   // Real inline Cover picker rendered by attackResolutionControl + chat-controls
   const coverSelect = page.locator("select.sc2-inline-cover");
@@ -473,7 +486,7 @@ test("W3.2(c): compact card stays <= 230px on a 300px sidebar with long name, tw
   await expect(moreBtn).toBeVisible();
   await expect(moreBtn).toContainText(/\+\d+ more/);
 
-  // Inline Cover stays compact beside the primary Resolve button, and both dice sources sit on one row
+  // Inline Cover stays compact beside the primary Resolve button, and both dice sources sit on one row unclipped
   const coverBox = await coverSelect.boundingBox();
   const primaryBtn = page.locator('button[data-roll-control="attackResolutionControl"]').first();
   const primaryBox = await primaryBtn.boundingBox();
@@ -487,8 +500,14 @@ test("W3.2(c): compact card stays <= 230px on a 300px sidebar with long name, tw
   await expect(coverSelect).toHaveValue("3");
   await expect(primaryBtn).toContainText("Resolve vs Defense 14 +6 cover: hit");
 
-  const spendBox = await page.locator('button[data-roll-control="quickBoostControl"]').boundingBox();
-  const generousBox = await page.locator('button[data-roll-control="generousControl"]').boundingBox();
+  const spendBtn = page.locator('button[data-roll-control="quickBoostControl"]');
+  const generousBtn = page.locator('button[data-roll-control="generousControl"]');
+  await expect(spendBtn).toHaveText("1 die (+2d4)");
+  await expect(spendBtn).toHaveAttribute("aria-label", "Spend 1 action die (+2d4)");
+  await expect(generousBtn).toHaveText("Teammate die");
+  await expect(generousBtn).toHaveAttribute("aria-label", "Generous teammate die");
+  const spendBox = await spendBtn.boundingBox();
+  const generousBox = await generousBtn.boundingBox();
   expect(Math.abs(spendBox.y - generousBox.y)).toBeLessThanOrEqual(2);
 
   // Dark-mode parity inside Foundry v14 <ol class="chat-log themed theme-light">
@@ -511,6 +530,7 @@ test("W3.2(c): compact card stays <= 230px on a 300px sidebar with long name, tw
   await renderDenseCard({ targetUuid: "Actor.target1", isGM: true, coverStatus: "unknown", regionCover: 0 });
   const unknownBox = await page.locator(".chat-message").boundingBox();
   expect(unknownBox.height).toBeLessThanOrEqual(230);
+  await assertNoClippedButtons();
   const unknownSelect = page.locator("select.sc2-inline-cover");
   const unknownResolve = page.locator('button[data-inline-cover-target="true"]');
   await expect(unknownSelect).toHaveValue("");
@@ -519,15 +539,17 @@ test("W3.2(c): compact card stays <= 230px on a 300px sidebar with long name, tw
   await expect(unknownResolve).toBeEnabled();
   await expect(unknownResolve).toContainText("Resolve vs Defense 14 +4 cover: hit");
 
-  // 3) Untargeted GC card (like the live acceptance sidebar card) also stays <= 230px
+  // 3) Untargeted GC card (with no target at all) shows Cover? and stays <= 230px with no clipped buttons
   await page.setContent(
     `<style>*{box-sizing:border-box}body{margin:0}${systemCss()}</style><body class="theme-dark"><div id="interface" class="themed theme-dark">${denseCard}</div></body>`
   );
   await renderDenseCard({ targetUuid: "", isGM: true, coverStatus: "known", regionCover: 0 });
   const untargetedBox = await page.locator(".chat-message").boundingBox();
   expect(untargetedBox.height).toBeLessThanOrEqual(230);
+  await expect(page.locator("select.sc2-inline-cover")).toHaveValue("");
+  await assertNoClippedButtons();
 
-  // 4) Player view never renders .sc2-inline-cover or leaks nonzero measured cover in DOM or message flags
+  // 4) Player view stays <= 230px, has no clipped buttons, and never renders .sc2-inline-cover or leaks nonzero measured cover
   await page.setContent(
     `<style>*{box-sizing:border-box}body{margin:0}${systemCss()}</style><body class="theme-dark"><div id="interface" class="themed theme-dark">${denseCard}</div></body>`
   );
@@ -537,6 +559,9 @@ test("W3.2(c): compact card stays <= 230px on a 300px sidebar with long name, tw
     coverStatus: "known",
     regionCover: 2
   });
+  const playerBox = await page.locator(".chat-message").boundingBox();
+  expect(playerBox.height).toBeLessThanOrEqual(230);
+  await assertNoClippedButtons();
   await expect(page.locator(".sc2-inline-cover")).toHaveCount(0);
   await expect(page.locator(".chat-message")).not.toContainText(/\+4 cover|1\/4 \(\+2\)|1\/2 \(\+4\)|3\/4 \(\+6\)/);
   expect(playerResult.flags.inlineCover).toBeUndefined();

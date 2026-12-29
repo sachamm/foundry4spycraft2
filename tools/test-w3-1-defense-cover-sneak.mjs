@@ -18,6 +18,7 @@ import {
   pickCombinedCoverStruck,
   reconcileResolveDefense,
   resolveCoverPlan,
+  scheduleUntargetedAttackRedraw,
   setInlineCoverPick
 } from "../module/apps/damage-application.mjs";
 import { rollPipeline } from "../module/rules/roll-pipeline.mjs";
@@ -1226,4 +1227,103 @@ test("#841: Human Shield (with Safe Attack), Home Turf and partial submersion su
   assert.equal(msg2.flags.spycraft2.attackResolution.cover.bonus, 3);
   assert.equal(msg2.flags.spycraft2.attackResolution.cover.personalCover, 1);
   assert.equal(msg2.flags.spycraft2.attackResolution.cover.sceneryCover, 2);
+});
+
+test("#841: undeclared target shows Cover? with no target, redraws on GC targeting for one-press resolve, drops stale pick on target switch, and detects drift", async t => {
+  const gcUser = { id: "gc-1", isGM: true, active: true, targets: new Set() };
+  const playerUser = { id: "p-1", isGM: false, active: true, targets: new Set() };
+  const attacker = makeAgent({
+    uuid: "Actor.att-unt",
+    id: "att-unt",
+    isOwner: true,
+    async confirmCheckOutcome(msg, { succeeded }) {
+      msg.flags.spycraft2.successConfirmed = succeeded;
+      return true;
+    }
+  });
+  const targetA = makeNpc({
+    uuid: "Actor.tgt-unt-a",
+    id: "tgt-unt-a",
+    name: "Guard A",
+    isOwner: true,
+    system: { defense: { total: 14, dexterity: 1, dodgeBonuses: 0, dodgeLost: 0, vulnerable: false } }
+  });
+  const targetB = makeNpc({
+    uuid: "Actor.tgt-unt-b",
+    id: "tgt-unt-b",
+    name: "Guard B",
+    isOwner: true,
+    system: { defense: { total: 16, dexterity: 1, dodgeBonuses: 0, dodgeLost: 0, vulnerable: false } }
+  });
+  const { warnings, messages } = setupInlineCoverEnv(t, {
+    attacker,
+    target: targetA,
+    extraActors: [targetB],
+    user: gcUser
+  });
+  const redrawn = [];
+  globalThis.ui.chat = {
+    element: { querySelector: () => ({}) },
+    updateMessage(m) {
+      redrawn.push(m.id);
+    }
+  };
+
+  // Undeclared-target unresolved attack + a declared-target attack (must NOT be redrawn by targetToken).
+  const msg = makeAttackMessage(attacker, null, {
+    id: "atk-unt",
+    uuid: "ChatMessage.atk-unt",
+    rawTotal: 20,
+    effectiveTotal: 20,
+    attackContext: { targetActorUuid: "", environment: { regionCover: 0 } }
+  });
+  msg.logged = true;
+  const declaredMsg = makeAttackMessage(attacker, targetA, {
+    id: "atk-decl",
+    uuid: "ChatMessage.atk-decl"
+  });
+  declaredMsg.logged = true;
+  messages.set(msg.id, msg);
+  messages.set(declaredMsg.id, declaredMsg);
+
+  // 1) No target at all -> picker shows unmeasured option ("", Cover?) instead of "No cover".
+  const ctrlNoTarget = getResolveControl(msg, attacker, gcUser);
+  assert.equal(ctrlNoTarget.inlineCover.value, "");
+  assert.equal(ctrlNoTarget.inlineCover.options[0].value, "");
+
+  // 2) GC targets targetA -> scheduleUntargetedAttackRedraw redraws only undeclared unresolved cards for GC.
+  gcUser.targets = new Set([{ actor: targetA }]);
+  assert.equal(scheduleUntargetedAttackRedraw(playerUser, { delayMs: 0 }), false);
+  assert.equal(scheduleUntargetedAttackRedraw(gcUser, { delayMs: 0 }), true);
+  assert.deepEqual(redrawn, ["atk-unt"]);
+
+  // After redraw, picker presets to targetA's measured cover ("0"), and Resolve settles in one press!
+  const ctrlA = getResolveControl(msg, attacker, gcUser);
+  assert.equal(ctrlA.inlineCover.value, "0");
+
+  // 3) Stale pick: GC picks 3 for targetA, then targets targetB before pressing Resolve -> pick dropped & refused!
+  ctrlA.inlineCover.onChange("3");
+  assert.equal(getInlineCoverPick(msg, msg.flags.spycraft2, targetA.uuid), 3);
+  gcUser.targets = new Set([{ actor: targetB }]);
+  await ctrlA.run();
+  assert.equal(msg.flags.spycraft2.attackResolution, undefined);
+  assert.equal(getInlineCoverPick(msg, msg.flags.spycraft2, targetA.uuid), null);
+  assert.ok(warnings.some(w => /Target selection changed/i.test(w)));
+
+  // 4) Cover drift on same targeted token (no pick): measured cover changes between render and click -> refused!
+  warnings.length = 0;
+  const ctrlB = getResolveControl(msg, attacker, gcUser);
+  assert.equal(ctrlB.inlineCover.value, "0");
+  msg.flags.spycraft2.attackContext.environment.regionCover = 2;
+  await ctrlB.run();
+  assert.equal(msg.flags.spycraft2.attackResolution, undefined);
+  assert.ok(warnings.some(w => /Cover changed since this card was drawn/i.test(w)));
+
+  // 5) Re-rendered after drift with measured cover 2 -> one-press Resolve succeeds at Defense 16 + 4 = 20!
+  const ctrlB2 = getResolveControl(msg, attacker, gcUser);
+  assert.equal(ctrlB2.inlineCover.value, "2");
+  await ctrlB2.run();
+  assert.equal(msg.flags.spycraft2.attackResolution.targetUuid, targetB.uuid);
+  assert.equal(msg.flags.spycraft2.attackResolution.defense, 20);
+  assert.equal(msg.flags.spycraft2.attackResolution.cover.grade, 2);
 });

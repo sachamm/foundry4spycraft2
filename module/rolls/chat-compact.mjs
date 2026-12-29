@@ -14,6 +14,32 @@ const CHECK_KINDS = new Set(["attack", "skill", "ability", "save", "knowledge", 
 const MAX_MODIFIER_PILLS = 3;
 const SPEND_CLOSE_IDS = new Set(["quickBoostControl", "boostControl", "generousControl", "finishControl"]);
 
+/** Keep compact row button labels readable without clipping while preserving full text as accessible name & tooltip. */
+function compactSpendButtonLabel(btn) {
+  if (!btn || btn.dataset?.sc2CompactLabel) return;
+  const full = btn.textContent.trim();
+  if (!full) return;
+  let compact = "";
+  const id = btn.dataset?.rollControl;
+  if (id === "quickBoostControl") {
+    const priced = full.match(/^Spend (\d+) action (?:die|dice) \((\+[^)]+)\)(?:,\s*(Shaken [IVX]+)\s*\+\d+)?$/i);
+    if (priced) {
+      const [, count, dice, shaken] = priced;
+      compact = shaken ? `${count} dice (${dice}, ${shaken})` : `${count} ${count === "1" ? "die" : "dice"} (${dice})`;
+    } else {
+      const barred = full.match(/^Spend action die \((\+[^)]+)\),\s*(Shaken [IVX]+)$/i);
+      if (barred) compact = `${barred[2]} (${barred[1]})`;
+    }
+  } else if (id === "generousControl" && full === "Generous teammate die") {
+    compact = loc`Teammate die`;
+  }
+  if (!compact || compact === full) return;
+  btn.dataset.sc2CompactLabel = "true";
+  if (!btn.getAttribute("aria-label")) btn.setAttribute("aria-label", full);
+  if (!btn.dataset.tooltip) btn.dataset.tooltip = full;
+  btn.textContent = compact;
+}
+
 /**
  * The name to show on a card: the actor's code name when it has one, otherwise the name without the role or
  * grade a token name adds ("Luka Petrov — Soldier 1 (Close protection)" shows "Luka Petrov").
@@ -269,7 +295,10 @@ export function compactChatCard(message, html) {
   const doc = content.ownerDocument;
   const primary = [...html.querySelectorAll('button.sc2-primary-action, button[data-inline-cover-target="true"]')];
   const inlineCover = html.querySelector(".sc2-inline-cover");
-  const secondaryResolveDialog = inlineCover ? html.querySelector('button[data-roll-key="resolveDialog"]') : null;
+  const hasPrimaryResolve = Boolean(
+    inlineCover || html.querySelector('button.sc2-primary-action[data-roll-control="attackResolutionControl"]')
+  );
+  const secondaryResolveDialog = hasPrimaryResolve ? html.querySelector('button[data-roll-key="resolveDialog"]') : null;
   if (primary.length || inlineCover) {
     const leading = doc.createElement("div");
     leading.className = `spycraft2 roll-controls sc2-leading-controls${inlineCover ? " sc2-has-inline-cover" : ""}`;
@@ -299,6 +328,7 @@ export function compactChatCard(message, html) {
       buttons.every(btn => SPEND_CLOSE_IDS.has(btn.dataset?.rollControl))
     ) {
       row.classList.add("sc2-spend-close-row");
+      for (const btn of buttons) compactSpendButtonLabel(btn);
     }
   }
   const flavor = html.querySelector(".message-header .flavor-text");

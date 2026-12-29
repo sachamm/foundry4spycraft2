@@ -1649,6 +1649,50 @@ export function clearInlineCoverPicks() {
   inlineCoverPicks.clear();
 }
 
+let untargetedRedrawTimer = null;
+/**
+ * Redraw unresolved attack cards with no declared target on the GC's client when their own targeting changes,
+ * so the inline Cover picker reflects the newly targeted token before the GC presses Resolve.
+ */
+export function scheduleUntargetedAttackRedraw(user = globalThis.game?.user, { delayMs = 50 } = {}) {
+  if (!globalThis.game?.user?.isGM) return false;
+  if (user?.id && globalThis.game.user.id && user.id !== globalThis.game.user.id) return false;
+  const run = () => {
+    untargetedRedrawTimer = null;
+    const messages = globalThis.game?.messages;
+    const list =
+      typeof messages?.values === "function" ? [...messages.values()] : Array.isArray(messages) ? messages : [];
+    for (const msg of list) {
+      const check = msg?.flags?.spycraft2;
+      if (
+        check?.checkKind === "attack" &&
+        !check.resolved &&
+        !check.superseded &&
+        !check.attackResolution &&
+        !check.attackContext?.targetActorUuid &&
+        check.attackContext?.fireAction?.action !== "strafe"
+      ) {
+        redrawDrawnCard(msg);
+      }
+    }
+  };
+  if (delayMs <= 0) {
+    if (untargetedRedrawTimer) {
+      clearTimeout(untargetedRedrawTimer);
+      untargetedRedrawTimer = null;
+    }
+    run();
+    return true;
+  }
+  if (untargetedRedrawTimer) clearTimeout(untargetedRedrawTimer);
+  untargetedRedrawTimer = setTimeout(run, delayMs);
+  return true;
+}
+
+globalThis.Hooks?.on?.("targetToken", user => {
+  scheduleUntargetedAttackRedraw(user);
+});
+
 function reportedCoverContext(reported) {
   if (!reported || typeof reported !== "object") return null;
   const hasTerrain = reported.homeTurfCover === true || reported.partialSubmersionCover === true;
@@ -1686,7 +1730,7 @@ function measureAttackCover(message, check, attacker, target) {
     const grade = COVER_OVERRIDE_GRADES[overrideKey];
     return { grade, coverUnknown: false, regionCover };
   }
-  if (!target) return { grade: regionCover, coverUnknown: false, regionCover };
+  if (!target) return { grade: regionCover, coverUnknown: regionCover < 4, regionCover };
   try {
     const checked = coverCheck(attacker, target, {
       tokenId: message?.speaker?.token,
@@ -2913,15 +2957,35 @@ rollPipeline.register({
               if (liveCheck?.attackResolution || liveCheck?.resolved) {
                 return refuse(loc`This attack has already been resolved. Review the current card.`);
               }
+              const drawnTargetUuid = untargetedTarget?.uuid ?? "";
               const liveTargetUuid = targetChoices({ exclude: actor.uuid, offScene: "fallback" }).selected || "";
-              const livePick = getInlineCoverPick(message, liveCheck, untargetedTarget?.uuid ?? "");
-              if (livePick === null && liveTargetUuid !== (untargetedTarget?.uuid ?? "")) {
+              const liveTarget = liveTargetUuid ? fromUuidSync(liveTargetUuid) : null;
+              const hadPickForOldTarget =
+                drawnTargetUuid !== liveTargetUuid && getInlineCoverPick(message, liveCheck, drawnTargetUuid) !== null;
+              const livePick = getInlineCoverPick(message, liveCheck, liveTargetUuid);
+              if (hadPickForOldTarget) {
                 redrawDrawnCard(message);
                 return refuse(
                   loc`Target selection changed since this card was drawn. Review the updated card and press Resolve again.`
                 );
               }
-              return resolveAttack(message, livePick !== null ? { cover: livePick } : {});
+              if (livePick !== null) {
+                return resolveAttack(message, { cover: livePick });
+              }
+              if (liveTarget) {
+                const fresh = measureAttackCover(message, liveCheck, actor, liveTarget);
+                if (fresh.coverUnknown) {
+                  if (!untargetedMeasured?.coverUnknown || liveTargetUuid !== drawnTargetUuid) redrawDrawnCard(message);
+                  return refuse(loc`Cover could not be measured from the map. Choose a cover grade to resolve.`);
+                }
+                if (untargetedMeasured?.coverUnknown || fresh.grade !== untargetedMeasured?.grade) {
+                  redrawDrawnCard(message);
+                  return refuse(
+                    loc`Cover changed since this card was drawn. Review the updated card and press Resolve again.`
+                  );
+                }
+              }
+              return resolveAttack(message, {});
             }
             return resolveAttack(message, check.attackResolution || known || hidden ? { ask: true } : {});
           }
