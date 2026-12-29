@@ -385,6 +385,19 @@ export async function resetFixtureHealth(page, fixtures) {
         }
       }
 
+      if (scene && Array.isArray(base.regions)) {
+        await restoreEmbeddedCollection(scene, "Region", "regions", base.regions);
+      }
+      if (scene && Array.isArray(base.walls)) {
+        await restoreEmbeddedCollection(scene, "Wall", "walls", base.walls);
+      }
+      if ("mission" in base) {
+        const curMission = g.settings.get("spycraft2", "mission") ?? null;
+        if (canonStr(curMission) !== canonStr(base.mission ?? null)) {
+          await g.settings.set("spycraft2", "mission", structuredClone(base.mission));
+        }
+      }
+
       // Full post-reset verification against the seeded `toObject()` snapshots.
       const diffs = [];
       for (const [id, targetObj] of Object.entries(base.actors ?? {})) {
@@ -449,8 +462,12 @@ export async function resetFixtureHealth(page, fixtures) {
           diffs.push(`tacticalScene.walls differs (${curWalls.length} vs seeded ${seedWalls.length})`);
         }
       }
-      if (base.mission && canonStr(g.settings.get("spycraft2", "mission")) !== canonStr(base.mission)) {
-        await g.settings.set("spycraft2", "mission", structuredClone(base.mission));
+      if ("mission" in base) {
+        const curMission = g.settings.get("spycraft2", "mission") ?? null;
+        if (canonStr(curMission) !== canonStr(base.mission ?? null)) {
+          const detail = findFirstDiff(canonicalize(curMission), canonicalize(base.mission ?? null));
+          diffs.push(`settings.spycraft2.mission differs at ${detail}`);
+        }
       }
       return { ok: diffs.length === 0, diffs };
     },
