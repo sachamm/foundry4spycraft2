@@ -386,6 +386,7 @@
    "Defense": "Defense",
    "Health": "Health",
    "TurnLeft": "This turn",
+   "TurnLeftShort": "Turn",
    "Conditions": "Conditions",
    "AttackWith": "Attack: {weapon}",
    "AttackHint": "Opens the attack dialog. Shift-click with one token targeted rolls at once; against a player's agent the card then waits for their Defense check",
