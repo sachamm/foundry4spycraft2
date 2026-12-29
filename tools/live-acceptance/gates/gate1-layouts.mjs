@@ -904,7 +904,9 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
                     primaryConflictRendered: Boolean(primaryConflict),
                     hasExtraContext: Boolean(extraContext),
                     extraContextItemCount: extraContext
-                      ? extraContext.querySelectorAll(":scope > :not(summary)").length
+                      ? extraContext.querySelectorAll(
+                          ":scope > .sc2-mission-strip, :scope > .conflict-strip, :scope > .readied-line, :scope > .waiting-defense-line"
+                        ).length
                       : 0,
                     extraContextText: extraContext?.querySelector("summary")?.textContent?.trim() ?? null,
                     withTwoWeaponsAndContext,

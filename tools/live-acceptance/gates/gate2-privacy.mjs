@@ -210,38 +210,38 @@ function scanClientForLeaks({ frames, excludedCoreKeys = [], surface, consoleEnt
   };
 }
 
+let pendingGate2ResetErr = null;
+async function leadResetPreserveError(resetFn) {
+  try {
+    await resetFn();
+  } catch (err) {
+    pendingGate2ResetErr = err;
+  }
+}
+
 async function runCheckWithSweep(report, only, { id, title }, fn, getSweepPage) {
   if (!matchesOnlyFilter(id, only)) return;
   const t0 = Date.now();
+  pendingGate2ResetErr = null;
   const sweepPageBefore = getSweepPage?.();
   const beforeMsgIds =
     sweepPageBefore && !sweepPageBefore.isClosed?.()
       ? await sweepPageBefore.evaluate(() => [...(globalThis.game?.messages?.keys?.() ?? [])]).catch(() => null)
       : null;
+  let status = "fail";
+  let reason = "";
+  let evidence = null;
+  let screenshot = null;
   try {
     const res = await fn();
-    addCheck(report, {
-      gate: 2,
-      id,
-      title,
-      status: res.status,
-      reason: res.reason ?? "",
-      evidence: res.evidence ?? null,
-      screenshot: res.screenshot ?? null,
-      durationMs: Date.now() - t0
-    });
-    console.log(`  [Gate 2] ${id}: ${res.status}`);
+    status = res.status;
+    reason = res.reason ?? "";
+    evidence = res.evidence ?? null;
+    screenshot = res.screenshot ?? null;
   } catch (err) {
-    addCheck(report, {
-      gate: 2,
-      id,
-      title,
-      status: "fail",
-      reason: err?.message ?? String(err),
-      evidence: { stack: String(err?.stack ?? "") },
-      durationMs: Date.now() - t0
-    });
-    console.log(`  [Gate 2] ${id}: fail (${err?.message ?? err})`);
+    status = "fail";
+    reason = err?.message ?? String(err);
+    evidence = { stack: String(err?.stack ?? "") };
   } finally {
     const sweepPageAfter = getSweepPage?.();
     if (Array.isArray(beforeMsgIds) && sweepPageAfter && !sweepPageAfter.isClosed?.()) {
@@ -253,6 +253,23 @@ async function runCheckWithSweep(report, only, { id, title }, fn, getSweepPage) 
         }, beforeMsgIds)
         .catch(() => {});
     }
+    if (pendingGate2ResetErr) {
+      const resetMsg = `resetFixtureHealth failed: ${pendingGate2ResetErr?.message ?? String(pendingGate2ResetErr)}`;
+      status = "fail";
+      reason = reason ? `${reason}; ${resetMsg}` : resetMsg;
+      pendingGate2ResetErr = null;
+    }
+    addCheck(report, {
+      gate: 2,
+      id,
+      title,
+      status,
+      reason,
+      evidence,
+      screenshot,
+      durationMs: Date.now() - t0
+    });
+    console.log(`  [Gate 2] ${id}: ${status}${status === "fail" && reason ? ` (${reason.slice(0, 120)})` : ""}`);
   }
 }
 
@@ -1573,7 +1590,7 @@ export async function runGate2PrivacyChecks({
             { fx: fixtures, tId: hiddenTokId, wId: blastWeaponId, fId: flashWeaponId, mIds: createdMsgIds }
           )
           .catch(() => {});
-        await resetFixtureHealth(gcPage, fixtures);
+        await leadResetPreserveError(async () => resetFixtureHealth(gcPage, fixtures));
       }
     }
   );
@@ -1982,7 +1999,7 @@ export async function runGate2PrivacyChecks({
             { fx: fixtures, orig: origState, mId: attackMsgId, wId: createdMeleeId }
           )
           .catch(() => {});
-        await resetFixtureHealth(gcPage, fixtures);
+        await leadResetPreserveError(async () => resetFixtureHealth(gcPage, fixtures));
       }
     }
   );

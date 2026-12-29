@@ -46,7 +46,7 @@ export const GATE3_EXPECTED_CHECK_IDS = Object.freeze([
   "g3-blast-reload-and-moved-undo-stun-fail"
 ]);
 
-async function runCheckWithSweep(report, only, meta, fn, getSweepPage) {
+async function runCheckWithSweep(report, only, meta, fn, getSweepPage, onAfterCheck = null) {
   if (!matchesOnlyFilter(meta.id, only)) return null;
   const started = Date.now();
   const sweepPageBefore = getSweepPage?.();
@@ -54,32 +54,20 @@ async function runCheckWithSweep(report, only, meta, fn, getSweepPage) {
     sweepPageBefore && !sweepPageBefore.isClosed?.()
       ? await sweepPageBefore.evaluate(() => [...(globalThis.game?.messages?.keys?.() ?? [])]).catch(() => null)
       : null;
+  let status = "fail";
+  let reason = "";
+  let evidence;
+  let screenshot = null;
   try {
     const result = await fn();
-    const entry = addCheck(report, {
-      gate: 3,
-      id: meta.id,
-      title: meta.title,
-      status: result.status,
-      reason: result.reason ?? "",
-      evidence: result.evidence ?? null,
-      screenshot: result.screenshot ?? null,
-      durationMs: Date.now() - started
-    });
-    console.log(`  [Gate 3] ${meta.id}: ${entry.status}`);
-    return entry;
+    status = result.status;
+    reason = result.reason ?? "";
+    evidence = result.evidence ?? null;
+    screenshot = result.screenshot ?? null;
   } catch (err) {
-    const entry = addCheck(report, {
-      gate: 3,
-      id: meta.id,
-      title: meta.title,
-      status: "fail",
-      reason: `Unhandled error: ${err?.message ?? String(err)}`,
-      evidence: { stack: String(err?.stack ?? "") },
-      durationMs: Date.now() - started
-    });
-    console.log(`  [Gate 3] ${meta.id}: fail (${err?.message ?? err})`);
-    return entry;
+    status = "fail";
+    reason = `Unhandled error: ${err?.message ?? String(err)}`;
+    evidence = { stack: String(err?.stack ?? "") };
   } finally {
     const sweepPageAfter = getSweepPage?.();
     if (Array.isArray(beforeMsgIds) && sweepPageAfter && !sweepPageAfter.isClosed?.()) {
@@ -91,7 +79,28 @@ async function runCheckWithSweep(report, only, meta, fn, getSweepPage) {
         }, beforeMsgIds)
         .catch(() => {});
     }
+    if (status !== "not-tested" && typeof onAfterCheck === "function") {
+      try {
+        await onAfterCheck();
+      } catch (resetErr) {
+        const resetMsg = `resetFixtureHealth failed: ${resetErr?.message ?? String(resetErr)}`;
+        status = "fail";
+        reason = reason ? `${reason}; ${resetMsg}` : resetMsg;
+      }
+    }
   }
+  const entry = addCheck(report, {
+    gate: 3,
+    id: meta.id,
+    title: meta.title,
+    status,
+    reason,
+    evidence,
+    screenshot,
+    durationMs: Date.now() - started
+  });
+  console.log(`  [Gate 3] ${meta.id}: ${entry.status}`);
+  return entry;
 }
 
 async function detectLeadPair(gc1, gc2) {
@@ -244,7 +253,13 @@ export async function runGate3ConcurrencyChecks({
 
   const { lead } = await detectLeadPair(gc1, gc2);
   const getLiveGcPage = () => (!lead?.page?.isClosed?.() ? lead.page : !gc1?.page?.isClosed?.() ? gc1.page : gc2?.page);
-  const runCheck = (rep, onlyFilter, meta, fn) => runCheckWithSweep(rep, onlyFilter, meta, fn, getLiveGcPage);
+  const runCheck = (rep, onlyFilter, meta, fn) =>
+    runCheckWithSweep(rep, onlyFilter, meta, fn, getLiveGcPage, async () => {
+      const p = getLiveGcPage();
+      if (p && !p.isClosed?.()) {
+        await resetFixtureHealth(p, fixtures, { extraPages: [p1Page, p2Page, gc2.page].filter(Boolean) });
+      }
+    });
 
   // 1. Stationary-pointer visibility & Region invalidation
   await runCheck(
@@ -335,7 +350,7 @@ export async function runGate3ConcurrencyChecks({
         const concealSig = JSON.stringify(afterConceal.env);
         const ok =
           before.hasRegion &&
-          before.visibleBehaviors >= 1 &&
+          before.visibleBehaviors === 1 &&
           afterMutate.rev > before.rev &&
           beforeSig !== mutateSig &&
           afterConceal.visibleBehaviors === 0 &&
@@ -474,7 +489,7 @@ export async function runGate3ConcurrencyChecks({
           },
           { fx: fixtures, cId: prep.combatantId }
         );
-        if (!afterAim1.hasAimFlag || afterAim1.actionsUsed <= prep.actionsBefore) {
+        if (!afterAim1.hasAimFlag || afterAim1.actionsUsed !== prep.actionsBefore + 1) {
           return {
             status: "fail",
             reason: `Precondition not observed: Aim did not set flag and spend half-action (${JSON.stringify(afterAim1)}).`,
@@ -545,7 +560,7 @@ export async function runGate3ConcurrencyChecks({
           },
           { fx: fixtures, cId: prep.combatantId }
         );
-        if (!afterAim2.hasAimFlag || afterAim2.actionsUsed <= prep.actionsBefore) {
+        if (!afterAim2.hasAimFlag || afterAim2.actionsUsed !== prep.actionsBefore + 1) {
           return {
             status: "fail",
             reason: `Precondition not observed: second Aim did not set flag and spend half-action before target move (${JSON.stringify(afterAim2)}).`,
@@ -614,7 +629,7 @@ export async function runGate3ConcurrencyChecks({
           );
 
         const afterBrace1 = await invokeBrace();
-        if (!afterBrace1.hasBraceFlag || afterBrace1.actionsUsed <= afterBrace1.actionsBefore) {
+        if (!afterBrace1.hasBraceFlag || afterBrace1.actionsUsed !== afterBrace1.actionsBefore + 1) {
           return {
             status: "fail",
             reason: `Precondition not observed: Brace did not set flag and spend half-action (${JSON.stringify(afterBrace1)}).`,
@@ -668,7 +683,7 @@ export async function runGate3ConcurrencyChecks({
 
         // Re-Brace -> verify Brace flag & half-action set -> move attacker > 5 ft. -> reload -> verify Brace cleared
         const afterBrace2 = await invokeBrace();
-        if (!afterBrace2.hasBraceFlag || afterBrace2.actionsUsed <= afterBrace2.actionsBefore) {
+        if (!afterBrace2.hasBraceFlag || afterBrace2.actionsUsed !== afterBrace2.actionsBefore + 1) {
           return {
             status: "fail",
             reason: `Precondition not observed: second Brace did not set flag and spend half-action before attacker move (${JSON.stringify(afterBrace2)}).`,
@@ -754,13 +769,14 @@ export async function runGate3ConcurrencyChecks({
     async () => ({ status: "not-tested", reason: "Deferred to Gate 3 Part 2 PR (stacked after #895)." })
   );
 
-  // 4. Large-target Strafe: real 2x2 Large token + real canvas pointer drag across its squares via worldPointToScreen
+  // 4. Large-target Strafe: real 2x2 Large token + keyboard square picker across two squares + Resolve verification
   await runCheck(
     report,
     only,
     {
       id: "g3-large-target-strafe",
-      title: "Large-target (2x2) Strafe drives real canvas square-chain picker and posts Strafe card"
+      title:
+        "Large-target (2x2) Strafe drives keyboard square picker, records Large target on both squares, and resolves"
     },
     async () => {
       let largeTokId = null;
@@ -871,37 +887,8 @@ export async function runGate3ConcurrencyChecks({
           .catch(() => {});
         await lead.page.waitForTimeout(300);
 
-        // Drive pickSquares with real canvas pointer drag across the 2x2 Large token's two squares!
-        const strafePreDrag = await lead.page.evaluate(() => {
-          const view = globalThis.canvas?.app?.canvas ?? globalThis.canvas?.app?.view;
-          globalThis.__dragEvents = [];
-          if (view) {
-            for (const ev of ["pointerdown", "pointermove", "pointerup", "lostpointercapture", "pointercancel"]) {
-              view.addEventListener(
-                ev,
-                e => globalThis.__dragEvents.push({ type: e.type, buttons: e.buttons, x: e.clientX, y: e.clientY }),
-                { capture: true }
-              );
-            }
-          }
-          return {
-            strafeOutcomeBeforeDrag: globalThis.__strafeOutcome ?? null,
-            openDialogs: [...document.querySelectorAll("dialog[open]")].map(d =>
-              d.querySelector(".window-title")?.textContent?.trim()
-            ),
-            notifs: [...document.querySelectorAll("#notifications .notification")]
-              .map(n => n.textContent?.trim())
-              .slice(-5)
-          };
-        });
-        const elemAtP1 = p1
-          ? await lead.page.evaluate(({ x, y }) => {
-              const el = document.elementFromPoint(x, y);
-              return el ? `${el.tagName}#${el.id}.${el.className}` : null;
-            }, p1)
-          : null;
         // Drive pickSquares with real Playwright keyboard input (ArrowRight x2 -> Space -> ArrowDown -> Space -> Enter)
-        // across the 2x2 Large token's two perpendicular squares (avoids Chromium WebGL setPointerCapture buttons:0 quirk).
+        // across the 2x2 Large token's two perpendicular squares.
         await lead.page.bringToFront();
         await lead.page.keyboard.press("ArrowRight");
         await lead.page.keyboard.press("ArrowRight");
@@ -924,42 +911,88 @@ export async function runGate3ConcurrencyChecks({
         await lead.page.waitForTimeout(300);
 
         const result = await lead.page.evaluate(
-          async ({ prev, fx, wId }) => {
+          async ({ prev, fx, wId, lId }) => {
             const { weaponShotsLeft } = await import("/systems/spycraft2/module/apps/ammunition-use.mjs");
+            const g = globalThis.game;
             const s = new Set(prev);
-            const msg = [...globalThis.game.messages.values()]
+            const msg = [...g.messages.values()]
               .reverse()
               .find(m => !s.has(m.id) && m.flags?.spycraft2?.checkKind === "attack");
-            const w = globalThis.game.actors.get(fx.layoutStressAgentId)?.items.get(wId);
+            const w = g.actors.get(fx.layoutStressAgentId)?.items.get(wId);
+            const largeTok = g.scenes.get(fx.scenes.tactical)?.tokens.get(lId);
             const ammoAfter = Number(weaponShotsLeft(w) ?? 0);
+            const chain = msg?.flags?.spycraft2?.attackContext?.strafeChain ?? [];
             return {
               msgId: msg?.id ?? null,
+              largeTokUuid: largeTok?.uuid ?? null,
               fireAction: msg?.flags?.spycraft2?.attackContext?.fireAction ?? null,
+              strafeChain: chain.map(c => ({ offset: c.offset, targets: [...(c.targets ?? [])] })),
+              bothSquaresHitLarge:
+                chain.length === 2 &&
+                Boolean(largeTok?.uuid) &&
+                chain.every(c => Array.isArray(c.targets) && c.targets.includes(largeTok.uuid)),
               ammoAfter,
               shotsSpent: 30 - ammoAfter,
-              strafeOutcome: globalThis.__strafeOutcome ?? null,
-              dragEvents: (globalThis.__dragEvents ?? []).slice(0, 12),
-              notifsAfter: [...document.querySelectorAll("#notifications .notification")]
-                .map(n => n.textContent?.trim())
-                .slice(-5)
+              strafeOutcome: globalThis.__strafeOutcome ?? null
             };
           },
-          { prev: setup.beforeIds, fx: fixtures, wId: tempWeaponId }
+          { prev: setup.beforeIds, fx: fixtures, wId: tempWeaponId, lId: largeTokId }
         );
         strafeMsgId = result.msgId;
 
-        // 2-square Strafe without Rock and Roll spends exactly 6 shots (3 shots per square).
+        // Resolve the Strafe card through its real Resolve button -> "Strafe cover" -> "Strafe damage" dialogs
+        let resolution = { resolved: false, hits: [], hitTargetMatchesLarge: false };
+        if (strafeMsgId && result.bothSquaresHitLarge) {
+          const resolveBtn = lead.page
+            .locator(`.chat-message[data-message-id="${strafeMsgId}"] button`)
+            .filter({ hasText: /Resolve|Strafe/i })
+            .first();
+          if ((await resolveBtn.count()) > 0) {
+            await resolveBtn.click({ timeout: 5000 });
+            for (let step = 0; step < 3; step++) {
+              await lead.page.waitForTimeout(450);
+              const dlgBtn = lead.page
+                .locator('dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action')
+                .first();
+              if ((await dlgBtn.count()) > 0) {
+                await dlgBtn.click({ timeout: 5000 });
+              } else {
+                break;
+              }
+            }
+            await lead.page.waitForTimeout(500);
+            resolution = await lead.page.evaluate(
+              ({ mId, lUuid }) => {
+                const msg = globalThis.game.messages.get(mId);
+                const sr = msg?.flags?.spycraft2?.strafeResult ?? null;
+                const hits = Array.isArray(sr?.hits) ? sr.hits : [];
+                return {
+                  resolved: Boolean(sr),
+                  hits,
+                  hitTargetMatchesLarge:
+                    hits.length === 2 && Boolean(lUuid) && hits.every(h => h.targetTokenUuid === lUuid)
+                };
+              },
+              { mId: strafeMsgId, lUuid: result.largeTokUuid }
+            );
+          }
+        }
+
+        // 2-square Strafe without Rock and Roll spends exactly 6 shots, records the 2x2 Large token on BOTH squares, and resolves both hits against it.
         const ok =
           Boolean(strafeMsgId) &&
           result.fireAction?.action === "strafe" &&
           result.fireAction?.shots === 6 &&
-          result.shotsSpent === 6;
+          result.shotsSpent === 6 &&
+          result.bothSquaresHitLarge &&
+          resolution.resolved &&
+          resolution.hitTargetMatchesLarge;
         return {
           status: ok ? "pass" : "fail",
           reason: ok
             ? ""
-            : `Real canvas-drag Strafe across 2x2 token failed (msgId=${strafeMsgId}, action=${result.fireAction?.action}, recordedShots=${result.fireAction?.shots}, shotsSpent=${result.shotsSpent}, expected 6).`,
-          evidence: { setup, strafePreDrag, elemAtP1, p1, p2, result }
+            : `Keyboard square picker Strafe across 2x2 token failed (msgId=${strafeMsgId}, action=${result.fireAction?.action}, recordedShots=${result.fireAction?.shots}, shotsSpent=${result.shotsSpent}, bothSquaresHitLarge=${result.bothSquaresHitLarge}, resolved=${resolution.resolved}, hitTargetMatchesLarge=${resolution.hitTargetMatchesLarge}).`,
+          evidence: { setup, p1, p2, result, resolution }
         };
       } finally {
         await clearForcedD20(lead.page).catch(() => {});
@@ -993,6 +1026,7 @@ export async function runGate3ConcurrencyChecks({
     async () => {
       let tempWeaponId = null;
       let tempFeatId = null;
+      let origRifleProf = null;
       const createdMsgIds = [];
       try {
         const setup = await lead.page.evaluate(async fx => {
@@ -1088,6 +1122,7 @@ export async function runGate3ConcurrencyChecks({
           { fx: fixtures, wId: tempWeaponId, resetTo: setup.ammoBefore }
         );
         tempFeatId = addedFeat.featId ?? null;
+        origRifleProf = typeof addedFeat.origRifleProf === "boolean" ? addedFeat.origRifleProf : null;
         if (!addedFeat.ok) return { status: "fail", reason: addedFeat.reason, evidence: addedFeat };
         if (!addedFeat.hasRockInActive) {
           return {
@@ -1144,13 +1179,14 @@ export async function runGate3ConcurrencyChecks({
         await closeOpenWindows(lead.page).catch(() => {});
         await lead.page
           .evaluate(
-            async ({ fx, wId, fId, mIds }) => {
+            async ({ fx, wId, fId, mIds, rifleProf }) => {
               const actor = globalThis.game.actors.get(fx.layoutStressAgentId);
               if (wId) await actor?.deleteEmbeddedDocuments("Item", [wId]);
               if (fId) await actor?.deleteEmbeddedDocuments("Item", [fId]);
+              if (typeof rifleProf === "boolean") await actor?.update({ "system.proficiencies.rifle": rifleProf });
               for (const id of mIds) await globalThis.game.messages.get(id)?.delete?.();
             },
-            { fx: fixtures, wId: tempWeaponId, fId: tempFeatId, mIds: createdMsgIds }
+            { fx: fixtures, wId: tempWeaponId, fId: tempFeatId, mIds: createdMsgIds, rifleProf: origRifleProf }
           )
           .catch(() => {});
       }
@@ -1169,6 +1205,8 @@ export async function runGate3ConcurrencyChecks({
     async () => {
       let tempTerrainId = null;
       let origPos = null;
+      let origRound = null;
+      let origTurn = null;
       const moveUndoMsgIds = [];
       try {
         // Case 1: 1 normal diagonal + 1 difficult-terrain diagonal, every centre strictly outside/inside:
@@ -1178,16 +1216,20 @@ export async function runGate3ConcurrencyChecks({
         //     1st diagonal (5/10/5 rule) = 5 ft physical, 1x = 5 ft charged.
         //   - Step 2 -> (300, 700), centre (350, 750): 50px strictly inside temp x2 Region.
         //     2nd diagonal (5/10/5 rule) = 10 ft physical, 2x difficult terrain = 20 ft charged.
-        //   - Expected Case 1 total: 15 ft physical, 25 ft charged (5 + 20), 1 half action.
+        //   - Expected Case 1 total: 15 ft physical, 25 ft charged (5 + 20), exact +1 half action.
         const prep = await lead.page.evaluate(async fx => {
           const g = globalThis.game;
           const scene = g.scenes.get(fx.scenes.tactical);
           const combat = g.combats.get(fx.combatId);
           const p1Tok = [...scene.tokens].find(t => t.actorId === fx.p1SampleId);
           if (!p1Tok || !combat) return { ok: false, reason: "Missing Player1 token or combat." };
+          const prevRound = combat.round ?? 1;
+          const prevTurn = combat.turn ?? 0;
           const idx = combat.turns.findIndex(c => c.actorId === fx.p1SampleId);
           if (idx >= 0) await combat.update({ turn: idx });
-          const startPos = { x: p1Tok.x, y: p1Tok.y };
+          const comb = combat.combatants.find(c => c.tokenId === p1Tok.id);
+          if (comb?.getFlag?.("spycraft2", "actions")) await comb.unsetFlag("spycraft2", "actions");
+          const startPos = { x: p1Tok.x, y: p1Tok.y, elevation: p1Tok.elevation ?? 0 };
           await p1Tok.update({ x: 100, y: 500, elevation: 0 }, { animate: false, teleport: true });
           const [reg] = await scene.createEmbeddedDocuments("Region", [
             {
@@ -1204,10 +1246,20 @@ export async function runGate3ConcurrencyChecks({
               system: { terrainMultiplier: 2 }
             }
           ]);
-          return { ok: true, tokId: p1Tok.id, startPos, terrainId: reg.id, beforeIds: [...g.messages.keys()] };
+          return {
+            ok: true,
+            tokId: p1Tok.id,
+            startPos,
+            prevRound,
+            prevTurn,
+            terrainId: reg.id,
+            beforeIds: [...g.messages.keys()]
+          };
         }, fixtures);
         tempTerrainId = prep.terrainId ?? null;
-        origPos = prep.startPos ?? { x: 400, y: 600 };
+        origPos = prep.startPos ?? { x: 400, y: 600, elevation: 0 };
+        origRound = prep.prevRound ?? null;
+        origTurn = prep.prevTurn ?? null;
         if (!prep.ok) return { status: "fail", reason: prep.reason, evidence: prep };
         await lead.page.waitForTimeout(350);
 
@@ -1217,6 +1269,9 @@ export async function runGate3ConcurrencyChecks({
               const { tokenMovementState } = await import("/systems/spycraft2/module/apps/token-movement.mjs");
               const scene = globalThis.game.scenes.get(fx.scenes.tactical);
               const tok = scene.tokens.get(tid);
+              const combat = globalThis.game.combats.get(fx.combatId);
+              const comb = combat?.combatants?.find(c => c.tokenId === tid) ?? null;
+              const actionsBefore = Number(comb?.flags?.spycraft2?.actions?.used ?? 0);
               const beforeState = structuredClone(tokenMovementState(tok));
               await tok.move(pts, { method: "dragging", animate: false });
               await new Promise(r => setTimeout(r, 450));
@@ -1225,14 +1280,15 @@ export async function runGate3ConcurrencyChecks({
               const undoMsg = [...globalThis.game.messages.values()]
                 .reverse()
                 .find(m => !prev.has(m.id) && m.flags?.spycraft2?.undo);
-              const combat = globalThis.game.combats.get(fx.combatId);
-              const comb = combat?.combatants?.find(c => c.tokenId === tid) ?? null;
+              const actionsAfter = Number(comb?.flags?.spycraft2?.actions?.used ?? 0);
               return {
                 beforeState,
                 afterState,
                 posAfterMove: { x: tok.x, y: tok.y },
                 undoMsgId: undoMsg?.id ?? null,
-                actionsUsed: Number(comb?.flags?.spycraft2?.actions?.used ?? 0)
+                actionsBefore,
+                actionsAfter,
+                actionsDelta: actionsAfter - actionsBefore
               };
             },
             { fx: fixtures, tid: prep.tokId, pts: waypoints, prevIds: beforeIds }
@@ -1249,24 +1305,24 @@ export async function runGate3ConcurrencyChecks({
         const c1DestOk = case1.posAfterMove.x === 300 && case1.posAfterMove.y === 700;
         const c1Feet = Number(case1.afterState?.feet ?? 0) - Number(case1.beforeState?.feet ?? 0);
         const c1Phys = Object.values(case1.afterState?.physicalReceipts ?? {}).reduce((s, v) => s + Number(v || 0), 0);
-        const c1Ok = c1DestOk && c1Feet === 25 && c1Phys === 15 && case1.actionsUsed >= 1;
+        const c1Ok = c1DestOk && c1Feet === 25 && c1Phys === 15 && case1.actionsDelta === 1;
 
         // Case 2: 2 diagonal steps strictly inside the fixture's `Conflicting Hazard Zone` (x=650..1050, y=500..900, x2):
-        //   - Reset actor/combatant via full reset so movement receipts & action counters start clean.
         //   - Start (600, 400) -> centre (650, 450): 50px above y=500 (outside Conflicting Hazard Zone).
         //   - Step 1 -> (700, 500), centre (750, 550): 100px strictly inside Conflicting Hazard Zone (x2).
         //     1st diagonal = 5 ft physical, 2x = 10 ft charged.
         //   - Step 2 -> (800, 600), centre (850, 650): 200px strictly inside Conflicting Hazard Zone (x2).
         //     2nd diagonal = 10 ft physical, 2x = 20 ft charged.
-        //   - Expected Case 2 total: 15 ft physical, 30 ft charged (10 + 20), 1 half action.
+        //   - Expected Case 2 total: 15 ft physical, 30 ft charged (10 + 20), exact +1 half action.
         const beforeIds2 = await lead.page.evaluate(async fx => {
           const g = globalThis.game;
           const scene = g.scenes.get(fx.scenes.tactical);
           const combat = g.combats.get(fx.combatId);
           const p1Tok = [...scene.tokens].find(t => t.actorId === fx.p1SampleId);
-          // Advance a full round cycle back to Player1's turn to clear per-turn movement receipts cleanly.
           const idx = combat.turns.findIndex(c => c.actorId === fx.p1SampleId);
           await combat.update({ round: (combat.round ?? 1) + 1, turn: idx >= 0 ? idx : 0 });
+          const comb = combat.combatants.find(c => c.tokenId === p1Tok.id);
+          if (comb?.getFlag?.("spycraft2", "actions")) await comb.unsetFlag("spycraft2", "actions");
           await p1Tok.update({ x: 600, y: 400, elevation: 0 }, { animate: false, teleport: true });
           return [...g.messages.keys()];
         }, fixtures);
@@ -1291,21 +1347,30 @@ export async function runGate3ConcurrencyChecks({
           0
         );
         const c2Phys = c2PhysAfter - c2PhysBefore;
-        const c2Ok = c2DestOk && c2Feet === 30 && c2Phys === 15 && case2.actionsUsed >= 1;
+        const c2Ok = c2DestOk && c2Feet === 30 && c2Phys === 15 && case2.actionsDelta === 1;
 
         const ok = c1Ok && c2Ok;
         return {
           status: ok ? "pass" : "fail",
           reason: ok
             ? ""
-            : `Movement conversion mismatch: case1(dest=${c1DestOk}, feet=${c1Feet}/25, phys=${c1Phys}/15, act=${case1.actionsUsed}) case2(dest=${c2DestOk}, feet=${c2Feet}/30, phys=${c2Phys}/15, act=${case2.actionsUsed}).`,
+            : `Movement conversion mismatch: case1(dest=${c1DestOk}, feet=${c1Feet}/25, phys=${c1Phys}/15, actDelta=${case1.actionsDelta}/1) case2(dest=${c2DestOk}, feet=${c2Feet}/30, phys=${c2Phys}/15, actDelta=${case2.actionsDelta}/1).`,
           evidence: {
-            case1: { c1DestOk, c1Feet, c1Phys, actionsUsed: case1.actionsUsed },
+            case1: {
+              c1DestOk,
+              c1Feet,
+              c1Phys,
+              actionsBefore: case1.actionsBefore,
+              actionsAfter: case1.actionsAfter,
+              actionsDelta: case1.actionsDelta
+            },
             case2: {
               c2DestOk,
               c2Feet,
               c2Phys,
-              actionsUsed: case2.actionsUsed,
+              actionsBefore: case2.actionsBefore,
+              actionsAfter: case2.actionsAfter,
+              actionsDelta: case2.actionsDelta,
               beforeState: case2.beforeState,
               afterState: case2.afterState
             }
@@ -1314,14 +1379,26 @@ export async function runGate3ConcurrencyChecks({
       } finally {
         await lead.page
           .evaluate(
-            async ({ fx, rId, mIds, pos }) => {
-              const scene = globalThis.game.scenes.get(fx.scenes.tactical);
+            async ({ fx, rId, mIds, pos, r, t }) => {
+              const g = globalThis.game;
+              const scene = g.scenes.get(fx.scenes.tactical);
               if (rId) await scene?.deleteEmbeddedDocuments("Region", [rId]);
-              for (const mId of mIds) await globalThis.game.messages.get(mId)?.delete?.();
-              const p1Tok = [...(scene?.tokens ?? [])].find(t => t.actorId === fx.p1SampleId);
-              if (p1Tok && pos) await p1Tok.update({ x: pos.x, y: pos.y }, { animate: false, teleport: true });
+              for (const mId of mIds) await g.messages.get(mId)?.delete?.();
+              const p1Tok = [...(scene?.tokens ?? [])].find(tok => tok.actorId === fx.p1SampleId);
+              if (p1Tok && pos) {
+                await p1Tok.update(
+                  { x: pos.x, y: pos.y, elevation: pos.elevation },
+                  { animate: false, teleport: true }
+                );
+              }
+              const combat = g.combats.get(fx.combatId);
+              const comb = combat?.combatants?.find(c => c.actorId === fx.p1SampleId);
+              if (comb?.getFlag?.("spycraft2", "actions")) await comb.unsetFlag("spycraft2", "actions");
+              if (combat && Number.isInteger(r) && Number.isInteger(t)) {
+                await combat.update({ round: r, turn: t });
+              }
             },
-            { fx: fixtures, rId: tempTerrainId, mIds: moveUndoMsgIds, pos: origPos }
+            { fx: fixtures, rId: tempTerrainId, mIds: moveUndoMsgIds, pos: origPos, r: origRound, t: origTurn }
           )
           .catch(() => {});
       }
@@ -1977,15 +2054,19 @@ export async function runGate3ConcurrencyChecks({
         const sourceCardFlagsUnchanged =
           JSON.stringify(beforeDocs.sourceCardFlags) === JSON.stringify(afterDocs.sourceCardFlags);
         const msgDelta = afterDocs.msgCount - beforeDocs.msgCount;
-        // Shift-click on a superseded card must NOT open Ground Zero placement or mutate source card / staged blast flags;
-        // the read-only reference button posts a plain reference card (flags=[]) or shows a refusal/tooltip reason.
+        // Shift-click on a superseded card must NOT render "Place Ground Zero", open Blast placement, or mutate source card / staged blast flags;
+        // only the read-only "Blast damage by distance" reference button renders and posts the reference card (flags=[]).
+        const placeGroundZeroAbsent = !/Place Ground Zero/i.test(buttonLabel);
         const noStagedMutation =
-          newMsgs.every(m => m.flags.length === 0) && !afterUi.groundZeroPrompt && !afterUi.openBlastDialog;
-        const userReasonShown = Boolean(
-          (buttonDisabled && buttonTooltip) ||
-          newMsgs.some(m => m.content.length > 0) ||
-          afterUi.notifs.some(n => /superseded|replaced|blast/i.test(n))
-        );
+          placeGroundZeroAbsent &&
+          newMsgs.every(m => m.flags.length === 0) &&
+          !afterUi.groundZeroPrompt &&
+          !afterUi.openBlastDialog;
+        const userReasonShown =
+          outcomeCase === "shift-clicked" &&
+          buttonLabel === "Blast damage by distance" &&
+          newMsgs.length === 1 &&
+          /Blast,.*damage at Ground Zero/i.test(newMsgs[0].content);
         const ok = zeroTokenWrites && sourceCardFlagsUnchanged && noStagedMutation && userReasonShown;
         return {
           status: ok ? "pass" : "fail",
@@ -2154,6 +2235,8 @@ export async function runGate3ConcurrencyChecks({
       let dmgMsgId = null;
       let targetTokId = null;
       let origPos = null;
+      let preTeleportPos = null;
+      let preTeleportSaves = null;
       try {
         const setup = await lead.page.evaluate(
           async ({ fx, fortBase }) => {
@@ -2161,6 +2244,14 @@ export async function runGate3ConcurrencyChecks({
             const scene = g.scenes.get(fx.scenes.tactical);
             const tok = [...scene.tokens].find(t => t.actorId === fx.npcs.ungradedStandard);
             if (!tok) return { ok: false, reason: "Missing ungradedStandard token." };
+            const capturedPos = { x: tok.x, y: tok.y, elevation: tok.elevation ?? 0 };
+            const capturedSaves = {
+              refBase: Number(tok.actor.system?.saves?.ref?.base ?? 0),
+              refMisc: Number(tok.actor.system?.saves?.ref?.misc ?? 0),
+              fortBase: Number(tok.actor.system?.saves?.fort?.base ?? 0),
+              fortMisc: Number(tok.actor.system?.saves?.fort?.misc ?? 0),
+              damageTrack: structuredClone(tok.actor.system?.damageTrack ?? {})
+            };
             await tok.update({ x: 1400, y: 700, elevation: 0 }, { animate: false, teleport: true });
             await tok.actor.update({
               "system.saves.ref.base": 100,
@@ -2171,12 +2262,14 @@ export async function runGate3ConcurrencyChecks({
               "system.damageTrack.failures": 0,
               "system.damageTrack.state": "active"
             });
-            return { ok: true, tokId: tok.id };
+            return { ok: true, tokId: tok.id, capturedPos, capturedSaves };
           },
           { fx: fixtures, fortBase: blastVariant.fortBase }
         );
         if (!setup.ok) return { status: "fail", reason: setup.reason, evidence: setup };
         targetTokId = setup.tokId;
+        preTeleportPos = setup.capturedPos;
+        preTeleportSaves = setup.capturedSaves;
         await lead.page.waitForTimeout(450);
 
         origPos = await lead.page.evaluate(
@@ -2411,27 +2504,38 @@ export async function runGate3ConcurrencyChecks({
       } finally {
         await lead.page
           .evaluate(
-            async ({ fx, mId, tid, pos }) => {
+            async ({ fx, mId, tid, restorePos, restoreSaves }) => {
               if (mId) await globalThis.game.messages.get(mId)?.delete?.();
-              if (tid && pos) {
+              if (tid && restorePos) {
                 const tok = globalThis.game.scenes.get(fx.scenes.tactical)?.tokens.get(tid);
-                await tok?.update({ x: pos.x, y: pos.y, elevation: pos.elevation }, { animate: false, teleport: true });
-                await tok?.actor?.update({
-                  "system.saves.ref.base": 0,
-                  "system.saves.ref.misc": 0,
-                  "system.saves.fort.base": 0,
-                  "system.saves.fort.misc": 0,
-                  "system.damageTrack.accumulated": 0,
-                  "system.damageTrack.failures": 0,
-                  "system.damageTrack.state": "active"
-                });
+                await tok?.update(
+                  { x: restorePos.x, y: restorePos.y, elevation: restorePos.elevation },
+                  { animate: false, teleport: true }
+                );
+                if (restoreSaves && tok?.actor) {
+                  await tok.actor.update({
+                    "system.saves.ref.base": restoreSaves.refBase,
+                    "system.saves.ref.misc": restoreSaves.refMisc,
+                    "system.saves.fort.base": restoreSaves.fortBase,
+                    "system.saves.fort.misc": restoreSaves.fortMisc,
+                    "system.damageTrack.accumulated": restoreSaves.damageTrack?.accumulated ?? 0,
+                    "system.damageTrack.failures": restoreSaves.damageTrack?.failures ?? 0,
+                    "system.damageTrack.state": restoreSaves.damageTrack?.state ?? "active"
+                  });
+                }
                 const clearFx = [...(tok?.actor?.effects ?? [])]
                   .filter(e => [...(e.statuses ?? [])].some(s => ["stunned", "dead", "unconscious"].includes(s)))
                   .map(e => e.id);
                 if (clearFx.length) await tok.actor.deleteEmbeddedDocuments("ActiveEffect", clearFx);
               }
             },
-            { fx: fixtures, mId: dmgMsgId, tid: targetTokId, pos: origPos }
+            {
+              fx: fixtures,
+              mId: dmgMsgId,
+              tid: targetTokId,
+              restorePos: preTeleportPos ?? origPos,
+              restoreSaves: preTeleportSaves
+            }
           )
           .catch(() => {});
       }
