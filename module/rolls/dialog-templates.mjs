@@ -37,6 +37,7 @@ function loadTemplatePath(path) {
   const task = Promise.resolve()
     .then(() => getTemplate(path))
     .then(template => {
+      if (typeof template !== "function") throw new TypeError(loc`Could not load the ${path} roll dialog template.`);
       compiledByPath.set(path, template);
       for (const [id, templatePath] of Object.entries(ROLL_DIALOG_TEMPLATES)) {
         if (templatePath === path) compiled.set(id, template);
@@ -49,6 +50,9 @@ function loadTemplatePath(path) {
   pendingByPath.set(path, task);
   return task;
 }
+
+/** Whether a roll dialog template is already compiled and ready for synchronous rendering. */
+export const hasRollDialogTemplate = id => compiled.has(id);
 
 /** Compile one roll dialog template through Foundry, caching by file so unrelated failures cannot block it. */
 export function loadRollDialogTemplate(id) {

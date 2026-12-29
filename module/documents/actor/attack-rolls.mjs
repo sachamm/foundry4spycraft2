@@ -30,6 +30,7 @@ import { millionDollarSkillPlan } from "../../rules/sniper.mjs";
 import { queueResources } from "../../services/transactions.mjs";
 import { specialistApplies } from "../../rules/weapon-specialist.mjs";
 import { weaponDamage, cleanAndPolishedApplies } from "../../rules/gear.mjs";
+import { hasRollDialogTemplate, loadRollDialogTemplate } from "../../rolls/dialog-templates.mjs";
 import { measuredShotFields } from "../../rolls/dialogs/attack.mjs";
 import { aimMarked, attackActionCost } from "../../rules/combat-actions.mjs";
 import { limitedAttackUse } from "../../rules/limited-tricks.mjs";
@@ -156,9 +157,63 @@ export async function reviewAttackTurn(actor, options = {}) {
   return { ...options, offTurnReview: context };
 }
 
+const inFlightQuickTemplateLoads = new Set();
+
+async function prepareQuickAttackTemplates(actor, item, options, targetsAtQuickStart) {
+  const templateIds = Number(item?.system?.range) > 0 ? ["attack", "rangedAttack"] : ["attack"];
+  const missing = templateIds.filter(id => !hasRollDialogTemplate(id));
+  if (!missing.length) return { status: "ok", options };
+  const lockKey = String(actor.uuid ?? actor.id ?? "");
+  if (lockKey) {
+    if (inFlightQuickTemplateLoads.has(lockKey)) return { status: "stop", value: null };
+    inFlightQuickTemplateLoads.add(lockKey);
+  }
+  try {
+    try {
+      await Promise.all(missing.map(id => loadRollDialogTemplate(id)));
+    } catch (error) {
+      return {
+        status: "stop",
+        value: refuse(
+          loc`${item.name}: could not load the attack roll dialog (${error?.message || loc`template unavailable`}). Try again.`
+        )
+      };
+    }
+    if (actorUnableToAct(actor)) {
+      return {
+        status: "stop",
+        value: refuse(loc`${characterName(actor)} cannot attack while unable to act. Recover from the condition first.`)
+      };
+    }
+    const postLoadError = weaponErrorState(item?.system);
+    if (postLoadError) return { status: "stop", value: refuse(loc`${item.name}: ${postLoadError.reason}`) };
+    const reviewed = await reviewAttackTurn(actor, options);
+    if (!reviewed) return { status: "stop", value: null };
+    if (!reviewed.quickTargetSettled && targetKey() !== targetsAtQuickStart) {
+      const { quickEntered: _entered, quickReused: _reused, ...rest } = reviewed;
+      globalThis.ui?.notifications?.info?.(
+        loc`${item.name}: your map target changed before the quick attack rolled. Review the attack before it rolls.`
+      );
+      return { status: "ok", options: { ...rest, askContext: true } };
+    }
+    if (
+      !reviewed.quickTargetSettled &&
+      actorWorkflow("quickTargetChanged", actor, item, reviewed.quickEntered?.targetActorUuid)
+    ) {
+      const { quickEntered: _entered, quickReused: _reused, ...rest } = reviewed;
+      globalThis.ui?.notifications?.info?.(loc`${item.name}: a new target. Review the attack before it rolls.`);
+      return { status: "ok", options: { ...rest, askContext: true } };
+    }
+    return { status: "ok", options: reviewed };
+  } finally {
+    if (lockKey) inFlightQuickTemplateLoads.delete(lockKey);
+  }
+}
+
 export const ActorAttackRolls = Base =>
   class ActorAttackRolls extends Base {
     async rollAttack(item, options = {}, commit = (_cost, post) => post()) {
+      const targetsAtQuickStart = targetKey();
       if (actorUnableToAct(this))
         return refuse(loc`${characterName(this)} cannot attack while unable to act. Recover from the condition first.`);
       if (/\bTRO\b/.test(item?.system?.qualities ?? "")) {
@@ -212,6 +267,11 @@ export const ActorAttackRolls = Base =>
         const { quickEntered: _entered, quickReused: _reused, ...rest } = options;
         globalThis.ui?.notifications?.info?.(loc`${item.name}: a new target. Review the attack before it rolls.`);
         options = { ...rest, askContext: true };
+      }
+      if (options.quickEntered && !options.askContext) {
+        const prepared = await prepareQuickAttackTemplates(this, item, options, targetsAtQuickStart);
+        if (prepared.status === "stop") return prepared.value;
+        options = prepared.options;
       }
       if (options.quickEntered && !options.askContext) {
         // Shift-click: the remembered and measured choices are read as if entered in the dialog.
