@@ -895,7 +895,19 @@ export async function runGate3Part2Checks({
               return { ok: false, label, reason: "'Apply Bull Rush' confirmation dialog did not open." };
             }
             await applyOk.evaluate(btn => btn.click());
-            await lead.page.waitForTimeout(800);
+            await lead.page
+              .waitForFunction(
+                ({ mId, blocked }) => {
+                  const msg = globalThis.game.messages.get(mId);
+                  const fb = document.querySelector(`.chat-message[data-message-id="${mId}"] .sc2-action-feedback`);
+                  if (blocked) return Boolean(fb?.textContent?.trim());
+                  return msg?.flags?.spycraft2?.rushGroup?.state === "applied";
+                },
+                { mId: atkMsgId, blocked: expectBlocked },
+                { timeout: 6000 }
+              )
+              .catch(() => {});
+            await lead.page.waitForTimeout(300);
 
             const afterPos = await lead.page.evaluate(
               ({ fx, aId, dId, mId }) => {
@@ -911,8 +923,8 @@ export async function runGate3Part2Checks({
                 const notifs = [...(globalThis.__sc2BullRushNotifs ?? []), ...cardFeedback];
                 delete globalThis.__sc2BullRushNotifs;
                 return {
-                  atk: { x: a.x, y: a.y },
-                  def: { x: d.x, y: d.y },
+                  atk: { x: a._source?.x ?? a.x, y: a._source?.y ?? a.y },
+                  def: { x: d._source?.x ?? d.x, y: d._source?.y ?? d.y },
                   defSprawled: Boolean(d.actor?.statuses?.has?.("sprawled")),
                   rushGroup: msg?.flags?.spycraft2?.rushGroup ?? null,
                   obstructedNotif: notifs.some(n => /obstructed|collision|blocked|cannot|wall|occupied/i.test(n)),
@@ -1143,7 +1155,24 @@ export async function runGate3Part2Checks({
           deliverClick(gc1.page, rolled.msgId, "Resolve"),
           deliverClick(gc2.page, rolled.msgId, "Resolve")
         ]);
-        await gc1.page.waitForTimeout(900);
+        await lead.page
+          .waitForFunction(
+            async ({ mId, prevKeys }) => {
+              const { getOperationJournal } = await import("/systems/spycraft2/module/services/operation-journal.mjs");
+              const entries = ((await getOperationJournal().readAll()) ?? {}).entries ?? {};
+              const prev = new Set(prevKeys);
+              const added = Object.keys(entries).filter(k => !prev.has(k));
+              return (
+                Boolean(globalThis.game.messages.get(mId)?.flags?.spycraft2?.attackResolution) &&
+                added.length > 0 &&
+                added.every(k => entries[k]?.state === "complete")
+              );
+            },
+            { mId: rolled.msgId, prevKeys: preSettle.journalKeys },
+            { timeout: 6000 }
+          )
+          .catch(() => {});
+        await gc1.page.waitForTimeout(300);
 
         const postSettle = await lead.page.evaluate(
           async ({ fx, mId, tId, prevKeys, prevMsgIds }) => {
@@ -1904,8 +1933,10 @@ export async function runGate3Part2Checks({
             const g = globalThis.game;
             const combat = g.combats.get(cid);
             const tokUuid = g.messages.get(cId)?.flags?.spycraft2?.suppression?.tokenUuid ?? null;
-            await combat.update({ round: expRound });
-            await new Promise(r => setTimeout(r, 300));
+            if (combat.round < expRound) {
+              await combat.nextRound();
+              await new Promise(r => setTimeout(r, 350));
+            }
             const shooterTurn = tokUuid ? combat.turns.findIndex(t => t.token?.uuid === tokUuid) : -1;
             const targetTurn = shooterTurn >= 0 ? shooterTurn : expTurn;
             if (combat.turn !== targetTurn) {
