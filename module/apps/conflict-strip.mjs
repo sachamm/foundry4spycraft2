@@ -50,10 +50,12 @@ export function conflictStrips(
       // Only this conflict's own prompt counts: another conflict's open prompt leaves this one its way back.
       open =
         choosing && !sent && !user?.isGM && !!(typeof promptOpen === "function" ? promptOpen(id, side) : promptOpen);
+    const canAsk = choosing && !sent && !open && !user?.isGM;
     strips.push({
       id,
       side,
       heading: loc`${conflict.name} · ${typeName(conflict.type)} · round ${conflict.round} · Lead ${conflict.lead ?? "?"} · you are the ${role}`,
+      compactHeading: loc`${conflict.name} · Round ${conflict.round} · Lead ${conflict.lead ?? "?"} · ${role}`,
       status: !choosing
         ? loc`Strategies revealed: the GC resolves this round.`
         : sent
@@ -63,11 +65,12 @@ export function conflictStrips(
           : open
             ? loc`Your Strategy prompt is open.`
             : loc`Pending: choose your Strategy.`,
+      shortStatus: canAsk ? loc`Pending` : "",
       sent,
       promptOpen: open,
       // A player who closed the prompt asks the GC's client for it again; the GC chooses on their own screen.
-      canAsk: choosing && !sent && !open && !user?.isGM,
-      cue: loc`Predator wins at Lead 0, Prey at Lead 10. Strategies stay secret until both are chosen.`,
+      canAsk,
+      cue: loc`${typeName(conflict.type)}: Predator wins at Lead 0, Prey at Lead 10. Strategies stay secret until both are chosen.`,
       safety: conflict.type === "seduction" ? loc`Consenting adults only; dice never decide consent.` : ""
     });
   }

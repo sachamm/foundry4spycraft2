@@ -958,7 +958,10 @@
 }
 /* A Dramatic Conflict this agent is in: one compact read-only strip above the turn's actions. */
 .spycraft2.sheet.agent .conflict-strip {
-  padding: 4px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sc2-space-hair);
+  padding: var(--sc2-space-1);
   background: var(--sc2-surface-raised);
   border: 1px solid var(--sc2-rule);
   border-left: 4px solid var(--sc2-action);
@@ -966,18 +969,51 @@
 .spycraft2.sheet.agent .conflict-strip p {
   margin: 0;
 }
+.spycraft2.sheet.agent .conflict-strip .conflict-head {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--sc2-space-1);
+  font-size: var(--sc2-text-s);
+  line-height: 1.25;
+}
+.spycraft2.sheet.agent .conflict-strip .conflict-head > b {
+  min-width: 0;
+}
+.spycraft2.sheet.agent .conflict-strip .conflict-help {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--sc2-control-compact);
+  min-height: var(--sc2-control-compact);
+  font-size: var(--sc2-text-s);
+  color: var(--sc2-ink-muted);
+  cursor: help;
+}
+.spycraft2.sheet.agent .conflict-strip .conflict-help:focus-visible {
+  outline: 2px solid var(--sc2-focus-color, var(--sc2-action));
+  outline-offset: -2px;
+}
 .spycraft2.sheet.agent .conflict-strip .conflict-line {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sc2-space-1) var(--sc2-space-2);
+  gap: var(--sc2-space-1);
+  font-size: var(--sc2-text-s);
+  line-height: 1.25;
 }
 .spycraft2.sheet.agent .conflict-strip .conflict-status {
   font-weight: 600;
 }
 .spycraft2.sheet.agent .conflict-strip .conflict-line button {
+  height: auto;
   min-height: var(--sc2-control-compact);
   margin: 0;
+  padding: var(--sc2-space-hair) var(--sc2-space-1);
+  font-size: var(--sc2-text-s);
+  line-height: 1.2;
 }
 .spycraft2.sheet.agent .conflict-strip .conflict-cue {
   font-size: var(--sc2-text-s);

@@ -281,3 +281,129 @@ test("help written in a template survives the render pass and later hover passes
   await page.locator("#generated").hover();
   await expect(page.locator("#generated")).toHaveAttribute("data-tooltip", "Remove item");
 });
+
+test("keyboard focus on a help icon raises Foundry tooltip, Escape hides it without closing the sheet, and click/redraw focus does not", async ({
+  page
+}) => {
+  await page.goto("about:blank");
+  await page.setContent(`
+    <div id="tooltip" style="visibility:hidden"></div>
+    <div class="application spycraft2" id="sheet">
+      <button type="button" id="before" data-tooltip="Regular button help">Before</button>
+      <i class="fa-solid fa-circle-question conflict-help" id="help-icon" tabindex="0" role="img"
+         aria-label="Chase: Predator wins at Lead 0, Prey at Lead 10."
+         data-tooltip="Chase: Predator wins at Lead 0, Prey at Lead 10."></i>
+      <button type="button" id="after">After</button>
+    </div>
+    <aside><i id="outside-help" tabindex="0" role="img" data-tooltip="Outside module help"></i></aside>
+  `);
+
+  await page.evaluate(async moduleUrl => {
+    const hooks = new Map();
+    window.testHooks = hooks;
+    window.Hooks = {
+      on: (name, cb) => {
+        if (!hooks.has(name)) hooks.set(name, []);
+        hooks.get(name).push(cb);
+      },
+      once: (name, cb) => {
+        if (!hooks.has(name)) hooks.set(name, []);
+        hooks.get(name).push(cb);
+      }
+    };
+    const panel = document.getElementById("tooltip");
+    // Foundry 14.371 TooltipManager stand-in: listens to pointerenter/pointerleave ONLY, never focus.
+    const manager = {
+      element: null,
+      tooltip: panel,
+      activate(element, { text = "", html = "" } = {}) {
+        this.element = element;
+        panel.textContent = text || html || element?.dataset?.tooltip || "";
+        panel.style.visibility = "visible";
+      },
+      deactivate() {
+        this.element = null;
+        panel.textContent = "";
+        panel.style.visibility = "hidden";
+      }
+    };
+    document.addEventListener(
+      "pointerenter",
+      event => {
+        const el = event.target?.closest?.("[data-tooltip]");
+        if (el) manager.activate(el, { text: el.dataset.tooltip });
+      },
+      true
+    );
+    document.addEventListener(
+      "pointerleave",
+      event => {
+        if (manager.element && event.target === manager.element) manager.deactivate();
+      },
+      true
+    );
+    window.game = { tooltip: manager };
+    window.sheetEscapeClosed = 0;
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape") window.sheetEscapeClosed++;
+    });
+
+    const tooltips = await import(moduleUrl);
+    tooltips.installUITooltipHooks();
+    for (const cb of hooks.get("ready") ?? []) cb();
+  }, url);
+
+  const tooltip = page.locator("#tooltip");
+  const helpIcon = page.locator("#help-icon");
+
+  // 1) Tabbing onto a regular button does NOT raise help via the help-icon path.
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#before")).toBeFocused();
+  await expect(tooltip).toHaveText("");
+
+  // 2) Tabbing onto the help icon raises its tooltip through game.tooltip.activate.
+  await page.keyboard.press("Tab");
+  await expect(helpIcon).toBeFocused();
+  await expect(tooltip).toHaveText("Chase: Predator wins at Lead 0, Prey at Lead 10.");
+  await expect(tooltip).toBeVisible();
+
+  // 3) Pressing Escape hides the help WITHOUT letting Escape close the sheet.
+  await page.keyboard.press("Escape");
+  await expect(tooltip).toHaveText("");
+  expect(await page.evaluate(() => window.sheetEscapeClosed)).toBe(0);
+
+  // 4) Pressing Escape again when no help is open still reaches the sheet close handler.
+  await page.keyboard.press("Escape");
+  expect(await page.evaluate(() => window.sheetEscapeClosed)).toBe(1);
+
+  // 5) Re-entering by keyboard raises it again, and tabbing away (focusout) hides it.
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(helpIcon).toBeFocused();
+  await expect(tooltip).toHaveText("Chase: Predator wins at Lead 0, Prey at Lead 10.");
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#after")).toBeFocused();
+  await expect(tooltip).toHaveText("");
+
+  // 6) Programmatic focus after a click must NOT raise the help.
+  await page.locator("#before").click();
+  await page.evaluate(() => document.getElementById("help-icon").focus());
+  await expect(helpIcon).toBeFocused();
+  await expect(tooltip).toHaveText("");
+
+  // 7) Programmatic focus after a sheet redraw (even when prior input was keyboard) must NOT raise the help.
+  await page.keyboard.press("Shift+Tab");
+  await page.evaluate(() => {
+    for (const cb of window.testHooks.get("renderApplicationV2") ?? [])
+      cb({ element: document.getElementById("sheet") });
+    document.getElementById("help-icon").focus();
+  });
+  await expect(helpIcon).toBeFocused();
+  await expect(tooltip).toHaveText("");
+
+  // 8) A help icon outside system scope is left alone.
+  await page.locator("#after").focus();
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#outside-help")).toBeFocused();
+  await expect(tooltip).toHaveText("");
+});
