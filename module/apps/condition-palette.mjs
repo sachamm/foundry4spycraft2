@@ -40,7 +40,7 @@ function trackPaletteRoot(root) {
   mountedPalettes.add(root);
   const doc = root?.ownerDocument;
   const win = doc?.defaultView;
-  if (!doc || !win?.addEventListener || paletteCleanupDocs.has(doc)) return;
+  if (!doc || doc === globalThis.document || !win?.addEventListener || paletteCleanupDocs.has(doc)) return;
   paletteCleanupDocs.add(doc);
   const cleanup = () => {
     for (const el of mountedPalettes) {
@@ -49,7 +49,6 @@ function trackPaletteRoot(root) {
     paletteCleanupDocs.delete(doc);
   };
   win.addEventListener("pagehide", cleanup, { once: true });
-  win.addEventListener("unload", cleanup, { once: true });
 }
 
 export function refreshPalettes() {

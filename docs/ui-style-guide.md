@@ -448,7 +448,7 @@ Principle 2 in one pattern: a figure the rules work out and the GC may change (a
 The NPC sheet is a stat block for play, not an agent-sized form.
 
 - **Size:** default 480×640; minimum width 420px. Per-kind minimums are the `MIN_WIDTHS` table in `module/sheets/sheet-placement.mjs`; the shared 640px minimum is for agents.
-- **Header chips:** TL · NPC kind · Defense · health (V/W for special NPCs; "Damage save +4 · DC 14 (Standing)" for standard NPCs, or "Damage save +4 · Standing" before any damage or failed save; failed saves show in the Damage save strip below) · condition stamps.
+- **Header chips:** TL · NPC kind · Defense · GC-only toggle (for the GC) · health (V/W for special NPCs; "Damage save +4 · DC 14 (Standing)" for standard NPCs, or "Damage save +4 · Standing" before any damage or failed save; failed saves show in the Damage save strip below) · condition stamps. Any Dexterity or dodge Defense lost while vulnerable is stated in the relevant condition stamp's tooltip and accessible name (keyboard-focusable) rather than on a separate line in Play mode, and omitted when nothing is lost.
 - **Only the track the NPC uses:** a standard NPC shows its Damage-save track and no vitality/wounds; a special NPC shows vitality/wounds and stress/subdual and no Damage-save track.
 - **Attribute tiles** show the full names when they fit and the three-letter abbreviations (STR, DEX…) below a 690px container, with the full name in the button's accessible name and the abbreviation's tooltip. The agent Play strip does the same while the rail squeezes it (721–857px).
 - **Weapons first**, each row as in 7.1.

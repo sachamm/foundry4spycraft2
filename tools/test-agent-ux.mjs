@@ -214,6 +214,59 @@ test("the rail's stamps, flat-footed Defense and Defense boost state follow the 
   ]);
 });
 
+test("NPC lost-Defense notes report only actual loss and attach to condition stamps", async () => {
+  const { npcDefenseLossText, npcConditionStamps } = await import("../module/sheets/agent-ux.mjs");
+  assert.equal(npcDefenseLossText({ defenseConditions: { vulnerable: false, dexterityLost: 2 } }), "");
+  assert.equal(npcDefenseLossText({ defenseConditions: { vulnerable: true, dexterityLost: 0, dodgeLost: 0 } }), "");
+  assert.equal(
+    npcDefenseLossText({ defenseConditions: { vulnerable: true, dexterityLost: 2, dodgeLost: 0 } }),
+    "Lost +2 Dexterity to Defense."
+  );
+  assert.equal(
+    npcDefenseLossText({ defenseConditions: { vulnerable: true, dexterityLost: 0, dodgeLost: 3 } }),
+    "Lost +3 dodge to Defense."
+  );
+  assert.equal(
+    npcDefenseLossText({
+      defense: { dodgeLost: 1 },
+      defenseConditions: { vulnerable: true, dexterityLost: 2, dodgeLost: 1 }
+    }),
+    "Lost +2 Dexterity and +1 dodge to Defense."
+  );
+
+  const flatStamps = npcConditionStamps(
+    {
+      conditionContext: { flatFooted: true },
+      defense: { dexterity: 0, dodgeLost: 0 },
+      defenseConditions: { vulnerable: true, dexterityLost: 2, dodgeLost: 0 }
+    },
+    ["Flat-footed"]
+  );
+  assert.equal(flatStamps.length, 1);
+  assert.equal(flatStamps[0].label, "Flat-footed");
+  assert.match(flatStamps[0].tip, /^Lost \+2 Dexterity to Defense\./);
+  assert.equal(flatStamps[0].ariaLabel, "Flat-footed: Lost +2 Dexterity to Defense.");
+
+  const fallbackStamps = npcConditionStamps({
+    defense: { dexterity: 0, dodgeLost: 2 },
+    defenseConditions: { vulnerable: true, dexterityLost: 0, dodgeLost: 2 }
+  });
+  assert.equal(fallbackStamps.length, 1);
+  assert.equal(fallbackStamps[0].label, "Vulnerable");
+  assert.match(fallbackStamps[0].tip, /^Lost \+2 dodge to Defense\./);
+
+  const zeroLossStamps = npcConditionStamps(
+    {
+      conditionContext: { flatFooted: true },
+      defense: { dexterity: 0, dodgeLost: 0 },
+      defenseConditions: { vulnerable: true, dexterityLost: 0, dodgeLost: 0 }
+    },
+    ["Flat-footed"]
+  );
+  assert.equal(zeroLossStamps.length, 1);
+  assert.doesNotMatch(zeroLossStamps[0].tip, /Lost \+/);
+});
+
 test("a weapon row states its ranges as die faces and its range increment", async () => {
   const { weaponFacts } = await import("../module/sheets/play-rows.mjs");
   assert.equal(weaponFacts({ threat: 19, error: 1, range: 25 }), "threat 19–20 · error 1 · range 25 ft.");

@@ -279,6 +279,7 @@
    "PinnedResults": "What these choices give",
    "GCOnlyRolls": "GC only",
    "GCOnlyRollsHint": "This NPC's attacks, damage and saves go to the GC only, until unticked. A roll's own visibility choice still wins.",
+   "Promoted": "Promoted",
    "VitalityNow": "Vitality now",
    "VitalityMax": "Vitality maximum",
    "WoundsNow": "Wounds now",

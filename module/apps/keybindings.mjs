@@ -2145,9 +2145,8 @@ export function attachKeybindingDocument(doc, handlers = registeredHandlers) {
     controller.abort();
     attachedKeybindingDocs.delete(doc);
   };
-  if (win?.addEventListener) {
+  if (doc !== globalThis.document && win?.addEventListener) {
     win.addEventListener("pagehide", cleanup, { once: true, signal: controller.signal });
-    win.addEventListener("unload", cleanup, { once: true, signal: controller.signal });
   }
   const schedule = win?.setTimeout?.bind(win) ?? setTimeout;
   doc.addEventListener("click", event => schedule(() => releaseFocusAfterClick(event), 0), {

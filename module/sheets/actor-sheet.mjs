@@ -100,6 +100,8 @@ import {
   focusSetupTask,
   activeConditionLabels,
   conditionStamps,
+  npcConditionStamps,
+  npcDefenseLossText,
   activeEffectLines,
   defenseBoostState,
   flatFootedDefense,
@@ -4645,12 +4647,12 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       : damage.track.accumulated > 0 || damage.track.failures > 0
         ? loc`Damage save ${signedNumber(damage.bonus)} · DC ${damage.nextDC} (${damage.stateLabel})`
         : loc`Damage save ${signedNumber(damage.bonus)} · ${damage.stateLabel}`;
-    const showVulnerableNote =
-      !!sys.defenseConditions?.vulnerable &&
-      (Number(sys.defenseConditions?.dexterityLost ?? 0) > 0 || Number(sys.defense?.dodgeLost ?? 0) > 0);
+    const vulnerableDefenseNote = npcDefenseLossText(sys);
+    const showVulnerableNote = !!vulnerableDefenseNote;
     const editMode = this.isEditable && this._editMode;
     Object.assign(context, {
       actor: this.actor,
+      vulnerableDefenseNote,
       showVulnerableNote,
       // Keep one editable vitality/wounds pair per branch: ungraded Special NPCs edit them in the header in Edit mode.
       showSpecialVitalsInBlock: !editMode || sys.npcProfile?.enabled === true,
@@ -4760,11 +4762,14 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       manualRoles: { "": loc`None`, minion: loc`Minion`, henchman: loc`Henchman`, mastermind: loc`Mastermind` },
       healthChip,
       tips: npcSheetTips(sys, damage, { special, healthChip }),
-      // The conditions set on the token or the actor, by their Spycraft names.
-      conditionStamps: [...(this.actor.statuses ?? [])]
-        .map(id => CONFIG.statusEffects?.find(effect => effect.id === id)?.name)
-        .filter(Boolean)
-        .map(name => game.i18n.localize(name)),
+      // The conditions set on the token or the actor, by their Spycraft names, with lost-Defense details attached.
+      conditionStamps: npcConditionStamps(
+        sys,
+        [...(this.actor.statuses ?? [])]
+          .map(id => CONFIG.statusEffects?.find(effect => effect.id === id)?.name)
+          .filter(Boolean)
+          .map(name => game.i18n.localize(name))
+      ),
       gcPlay: {
         damage,
         special,
