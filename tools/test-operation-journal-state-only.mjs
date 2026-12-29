@@ -36,6 +36,16 @@ const MARKERS = {
 
 const SAFE_CLOCK = () => 100_000;
 
+async function withFrozenClock(fn, now = SAFE_CLOCK()) {
+  const origNow = Date.now;
+  Date.now = () => now;
+  try {
+    return await fn();
+  } finally {
+    Date.now = origNow;
+  }
+}
+
 function assertNoMarkers(serialized, context, extras = []) {
   const needles = [...Object.values(MARKERS), ...extras].filter(Boolean);
   for (const needle of needles) {
@@ -107,14 +117,16 @@ async function withGlobals(overrides, fn) {
     prev.set(key, Object.hasOwn(globalThis, key) ? globalThis[key] : undefined);
     globalThis[key] = value;
   }
-  try {
-    return await fn();
-  } finally {
-    for (const [key, value] of prev.entries()) {
-      if (value === undefined) delete globalThis[key];
-      else globalThis[key] = value;
+  return withFrozenClock(async () => {
+    try {
+      return await fn();
+    } finally {
+      for (const [key, value] of prev.entries()) {
+        if (value === undefined) delete globalThis[key];
+        else globalThis[key] = value;
+      }
     }
-  }
+  });
 }
 
 test("#859: shared store allowlist strips private, nested receipt, and unknown fields while memory store keeps full entries", async () => {
@@ -631,8 +643,18 @@ test("#859: two GCs racing at the same revision/sequence result in one winner an
       set: worldA.settings.set
     }
   };
-  const jA = new OperationJournal({ store: createWorldJournalStore(worldA), world: () => worldA, requireLeadGC: true });
-  const jB = new OperationJournal({ store: createWorldJournalStore(worldB), world: () => worldB, requireLeadGC: true });
+  const jA = new OperationJournal({
+    store: createWorldJournalStore(worldA),
+    world: () => worldA,
+    clock: SAFE_CLOCK,
+    requireLeadGC: true
+  });
+  const jB = new OperationJournal({
+    store: createWorldJournalStore(worldB),
+    world: () => worldB,
+    clock: SAFE_CLOCK,
+    requireLeadGC: true
+  });
 
   let releaseA;
   const holdA = new Promise(r => {
@@ -1226,4 +1248,19 @@ test("#877: clean journal skips lock and write; dirty journal takes lock, re-rea
     assert.equal(noActorState.writes, 1);
     assert.equal(noActorState.setting.entries[legacyId], undefined);
   });
+});
+
+test("#886: assertNoMarkers still catches deliberate leaks including numbers embedded in strings and keys", () => {
+  assert.throws(
+    () => assertNoMarkers(JSON.stringify({ total: 85319 }), "numeric value leak"),
+    /must not contain "85319"/
+  );
+  assert.throws(
+    () => assertNoMarkers(JSON.stringify({ summary: "Defense 84729 sent" }), "number embedded in string leak"),
+    /must not contain "84729"/
+  );
+  assert.throws(
+    () => assertNoMarkers(JSON.stringify({ [`op:${MARKERS.targetUuid}:83941`]: true }), "key leak"),
+    /must not contain/
+  );
 });
