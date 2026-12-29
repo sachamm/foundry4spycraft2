@@ -24,6 +24,30 @@ let serial = 0;
 /** A 16-character id, different on every call and the same from run to run. */
 export const randomID = () => `id${String((serial += 1)).padStart(14, "0")}`;
 
+/**
+ * Create a lightweight Foundry Document test double (`ChatMessage`, `Actor`, or `Item`) that refuses
+ * `structuredClone`, matching real Foundry documents whose live instances cannot be cloned.
+ */
+export function makeFakeDocument(documentName, data = {}) {
+  const id = data.id ?? data._id ?? randomID();
+  const doc = {
+    documentName,
+    id,
+    uuid: data.uuid ?? `${documentName}.${id}`,
+    ...data,
+    toObject: () => JSON.parse(JSON.stringify(doc)),
+    update: async patch => {
+      Object.assign(doc, patch);
+      return doc;
+    }
+  };
+  return doc;
+}
+
+export const fakeChatMessage = (data = {}) => makeFakeDocument("ChatMessage", data);
+export const fakeActor = (data = {}) => makeFakeDocument("Actor", data);
+export const fakeItem = (data = {}) => makeFakeDocument("Item", data);
+
 const MESSAGE_MODES = ["public", "gm", "blind", "self", "ic"],
   LEGACY_ROLL_MODES = { publicroll: "public", gmroll: "gm", blindroll: "blind", selfroll: "self" };
 
@@ -114,7 +138,7 @@ export function installFoundry({ user = {}, settings = {}, actors = [], dialog =
   };
   globalThis.ChatMessage = {
     create: async data => {
-      const message = { id: randomID(), ...data };
+      const message = fakeChatMessage(data);
       world.messages.push(message);
       return message;
     },

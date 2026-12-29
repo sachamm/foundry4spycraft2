@@ -445,6 +445,24 @@ export function isLeadGC(world = globalThis.game, actor = null) {
 
 const clone = value => (value === undefined ? undefined : structuredClone(value));
 
+/**
+ * Copy a journaled operation's return value as plain data.
+ * If a caller mistakenly returns a live Foundry document or other non-cloneable object, drop it to `null`
+ * with a warning so an already-succeeded operation is never marked `interrupted` by a `DataCloneError`.
+ */
+function safeCloneResult(value, { operationId = "", kind = "" } = {}) {
+  if (value === undefined || value === null) return null;
+  try {
+    return clone(value);
+  } catch (error) {
+    console.warn(
+      `OperationJournal: operation "${operationId}" (${kind}) returned a non-cloneable result; storing null instead.`,
+      error
+    );
+    return null;
+  }
+}
+
 /** Key-order-independent deep equality for after-image conflict checks. */
 function stableEqual(a, b) {
   if (Object.is(a, b)) return true;
@@ -1482,11 +1500,12 @@ export class OperationJournal {
             this.execute({ ...opts, parentId: opts?.parentId ?? opId, lockContext: childContextToken })
         });
         workCompleted = true;
+        const safeResult = safeCloneResult(result, { operationId: opId, kind });
         const after = typeof captureAfter === "function" ? clone(await captureAfter(result)) : null;
         const hasAfter = after !== null && after !== undefined;
         this._rememberLocalPrivate(opId, {
           ...(hasAfter ? { after: clone(after) } : {}),
-          result: clone(result ?? null)
+          result: safeResult
         });
         const completed = await this.transition(opId, OPERATION_STATES.COMPLETE, {
           expectedRevision: applyingRes.entry.revision,
@@ -1497,7 +1516,7 @@ export class OperationJournal {
             ...(hasAfter ? { hasAfter: true } : {}),
             receipts: clone(receipts),
             workCompleted: true,
-            result: clone(result ?? null),
+            result: safeResult,
             reason: ""
           },
           writer: actingWriter,
@@ -1505,7 +1524,7 @@ export class OperationJournal {
           requireLeadGC: false
         });
         if (completed.status !== "ok") return completed;
-        return { status: "complete", entry: completed.entry, result: clone(result ?? null) };
+        return { status: "complete", entry: completed.entry, result: safeResult };
       } catch (error) {
         // A Refusal after work already succeeded or completed an earlier step leaves effects that require reconciliation.
         const hasCompletedEffect = workCompleted || receipts.some(r => r?.status === "complete");
@@ -1760,7 +1779,9 @@ export class OperationJournal {
                 patch: {
                   ...(receipts ? { receipts: clone(receipts) } : {}),
                   ...(after !== undefined ? { after: clone(after) } : {}),
-                  ...(result !== undefined ? { result: clone(result) } : {}),
+                  ...(result !== undefined
+                    ? { result: safeCloneResult(result, { operationId: opId, kind: cur.kind }) }
+                    : {}),
                   reason: ""
                 },
                 writer: actingWriter,
