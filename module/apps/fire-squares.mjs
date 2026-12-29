@@ -156,7 +156,13 @@ export async function pickSquares(token, count) {
     );
     view.addEventListener("pointercancel", () => finish(null), opts);
     window.addEventListener("keydown", key, opts);
-    window.addEventListener("blur", () => finish(null), opts);
+    window.addEventListener(
+      "blur",
+      event => {
+        if (event.target === window) finish(null);
+      },
+      { signal: abort.signal }
+    );
     paint();
   });
 }
