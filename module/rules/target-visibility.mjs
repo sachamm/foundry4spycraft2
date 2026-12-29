@@ -1,4 +1,5 @@
 import { loc } from "../i18n.mjs";
+import { esc } from "../html.mjs";
 import { characterName } from "./token-numbers.mjs";
 
 const values = c => (typeof c?.values === "function" ? [...c.values()] : Array.isArray(c) ? c : []);
@@ -46,13 +47,13 @@ function findTargetTokens(actor, { tokenUuid = "" } = {}) {
   return found;
 }
 
-/** Whether `actor` is represented only by hidden combatant(s) in active combat on the current scene. */
+/** Whether `actor` is represented only by hidden combatant(s) in started combat on the current scene. */
 export function isHiddenCombatant(actor) {
   if (!actor?.uuid) return false;
   const sceneId = viewedOrActiveScene()?.id ?? null;
   const activeCombat = globalThis.game?.combat ?? null;
   const combats = [activeCombat, ...values(globalThis.game?.combats)].filter(
-    (combat, idx, arr) => combat && arr.indexOf(combat) === idx && (combat === activeCombat || combat.started === true)
+    (combat, idx, arr) => combat && arr.indexOf(combat) === idx && combat.started === true
   );
   let sawAny = false;
   let sawVisible = false;
@@ -81,13 +82,13 @@ export function isTargetGCHidden(actor, { tokenUuid = "" } = {}) {
   return actor.token?.hidden === true;
 }
 
-/** Whether `actor` has a non-hidden combatant in active combat on the current scene. */
+/** Whether `actor` has a non-hidden combatant in started combat on the current scene. */
 function hasVisibleCombatant(actor) {
   if (!actor?.uuid) return false;
   const sceneId = viewedOrActiveScene()?.id ?? null;
   const activeCombat = globalThis.game?.combat ?? null;
   const combats = [activeCombat, ...values(globalThis.game?.combats)].filter(
-    (combat, idx, arr) => combat && arr.indexOf(combat) === idx && (combat === activeCombat || combat.started === true)
+    (combat, idx, arr) => combat && arr.indexOf(combat) === idx && combat.started === true
   );
   for (const combat of combats) {
     if (sceneId && combat.scene?.id && combat.scene.id !== sceneId) continue;
@@ -124,7 +125,6 @@ export function isAttackTargetHidden(check) {
   return check.attackContext?.targetNameHidden === true || check.targetNameHidden === true;
 }
 
-const escapeHtml = v => String(v).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 const escapeRegex = v => String(v).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
@@ -138,7 +138,7 @@ export function maskTargetNameWithSlot(text, target, { replacement = loc`the tar
     ...new Set([characterName(target), target.token?.name, target.name, target.system?.codename].filter(Boolean))
   ].sort((a, b) => b.length - a.length);
   for (const name of names) {
-    const needle = html ? escapeHtml(name) : name;
+    const needle = html ? esc(name) : name;
     if (!needle) continue;
     const prefix = /^\w/.test(needle) ? "\\b" : "";
     const suffix = /\w$/.test(needle) ? "\\b" : "";

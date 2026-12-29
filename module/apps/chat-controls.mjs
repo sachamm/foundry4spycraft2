@@ -9,7 +9,7 @@ import {
 import { ownUndoableSpends, undoOwnActionDie, undoOwnSpend } from "./owner-undo.mjs";
 import { renderDamageResults } from "../rolls/damage-results.mjs";
 import { esc } from "../html.mjs";
-import { characterName } from "../rules/token-numbers.mjs";
+import { characterName, numberedName } from "../rules/token-numbers.mjs";
 import { canRevealHiddenTargetTo, fillTargetNameSlot, isAttackTargetHidden } from "../rules/target-visibility.mjs";
 import { resultHiddenFrom } from "../rolls/card-visibility.mjs";
 export { renderDamageResults } from "../rolls/damage-results.mjs";
@@ -1626,7 +1626,7 @@ function renderHiddenSpeakerAndFlavor(message, check, html, user) {
     actor = null;
   }
   if (!actor || !canRevealHiddenTargetTo(actor, { user })) return;
-  const name = characterName(actor);
+  const name = check.npcDamageSave ? numberedName(actor.name, actor) : characterName(actor);
   if (!name) return;
   const sender = html.querySelector?.(".message-header .message-sender");
   if (sender) sender.textContent = name;

@@ -1,4 +1,5 @@
 import { characterName } from "../../rules/token-numbers.mjs";
+import { TARGET_NAME_SLOT, isTargetGCHidden } from "../../rules/target-visibility.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
 /** Running NPCs at the table: skill checks, standard-NPC Damage saves and disposition (pp.331–332, 452, 457–458). */
 import { withUndo } from "../undo.mjs";
@@ -635,13 +636,15 @@ export async function npcDamageSaveWithUndo(actor, input = null) {
     input = await askNpcDamageSaveInput(actor);
     if (!input) return null;
   }
+  const targetHidden = isTargetGCHidden(actor);
   return withUndo(
     [actor],
-    loc`Damage save: ${actor?.name ?? ""}`,
+    loc`Damage save: ${targetHidden ? loc`the target` : (actor?.name ?? "")}`,
     () => npcDamageSave(actor, input),
     result => ({
       resultCards: result?.saveMessageId ? [{ messageId: result.saveMessageId, actorUuid: actor.uuid }] : []
-    })
+    }),
+    targetHidden ? { targetNameHidden: true, labelTemplate: loc`Damage save: ${TARGET_NAME_SLOT}` } : {}
   );
 }
 
