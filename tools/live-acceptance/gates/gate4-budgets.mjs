@@ -1023,11 +1023,11 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           if (combat?.active) await combat.update({ active: false });
           const { openGCConsole } = await import("/systems/spycraft2/module/apps/gc/console.mjs");
           const app = await openGCConsole({ window: true });
+          await app?.showView?.("play");
           // Restore normal GC Console popout dimensions (480x752) so earlier Gate 1 resize tests don't affect layout.
           if (typeof app?.setPosition === "function") {
             app.setPosition({ width: 480, height: 752, left: 40, top: 40 });
           }
-          await app?.showView?.("play");
         }, fixtures);
         reactivateCombat = true;
         await gcPage.waitForTimeout(550);
@@ -1053,6 +1053,21 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           };
         }
 
+        const btnGeom = await clockBtn.evaluate(el => {
+          const r = el.getBoundingClientRect();
+          const scroller = el.closest(".window-content, .rail-scroll, .gc-console, dialog");
+          const sr = scroller?.getBoundingClientRect() ?? null;
+          return {
+            action: el.dataset?.action ?? null,
+            text: el.textContent?.trim() ?? "",
+            inSidebar: Boolean(el.closest("#sidebar")),
+            scrollerClass: scroller?.className ?? null,
+            scrollerId: scroller?.id ?? null,
+            rect: { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height },
+            scrollerRect: sr ? { top: sr.top, bottom: sr.bottom, height: sr.height } : null
+          };
+        });
+
         const beforeClock = await gcPage.evaluate(() => globalThis.game.time?.worldTime ?? null);
         const counter = createInteractionCounter("GC1");
         await startDomAccounting(gcPage);
@@ -1070,7 +1085,7 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           reason: !stateChanged
             ? `Clock/stage advance click produced no worldTime change (${beforeClock} -> ${afterClock}).`
             : evalRes.violations.join("; "),
-          evidence: { beforeClock, afterClock, stateChanged, ...evalRes }
+          evidence: { beforeClock, afterClock, stateChanged, btnGeom, ...evalRes }
         };
       } finally {
         if (reactivateCombat) {
@@ -2877,7 +2892,7 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         return {
           status: ok ? "pass" : "fail",
           reason: !hasZone
-            ? "Tracked by #879: Suppressive Fire canvas click did not place a live Region."
+            ? "Suppressive Fire canvas click did not place a live Region."
             : evalRes.violations.join("; "),
           evidence: { hasZone, pt, ...evalRes }
         };

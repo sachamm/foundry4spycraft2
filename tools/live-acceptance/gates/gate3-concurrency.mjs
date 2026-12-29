@@ -909,7 +909,7 @@ export async function runGate3ConcurrencyChecks({
           status: ok ? "pass" : "fail",
           reason: ok
             ? ""
-            : `Tracked by #879: Real canvas-drag Strafe across 2x2 token did not post Strafe card (${JSON.stringify(result)}).`,
+            : `Real canvas-drag Strafe across 2x2 token did not post Strafe card (${JSON.stringify(result)}).`,
           evidence: { setup, strafePreDrag, elemAtP1, p1, p2, result }
         };
       } finally {
@@ -2127,7 +2127,7 @@ export async function runGate3ConcurrencyChecks({
           status: ok ? "pass" : "fail",
           reason: ok
             ? ""
-            : `Tracked by #882: Real mob attack posted ${afterReload.attackCount} attacks for ${afterReload.uniqueAttackers} unique attackers.`,
+            : `Real mob attack posted ${afterReload.attackCount} attacks for ${afterReload.uniqueAttackers} unique attackers.`,
           evidence: { opened, preReloadDiag, afterReload }
         };
       } finally {
@@ -2481,7 +2481,7 @@ export async function runGate3ConcurrencyChecks({
         if (res.placeError) {
           return {
             status: "fail",
-            reason: `Tracked by #879: placeFire refused setup preconditions: ${res.placeError}`,
+            reason: `placeFire refused setup preconditions: ${res.placeError}`,
             evidence: res
           };
         }
@@ -2834,12 +2834,11 @@ export async function runGate3ConcurrencyChecks({
         );
 
         if (resumed.settleError || resumed.undoError) {
-          const prefix = blastVariant.expectStunned ? "Tracked by #862: " : "Tracked by #866: ";
           return {
             status: "fail",
             reason: resumed.settleError
-              ? `${prefix}Blast settlement failed after reload: ${resumed.settleError} (journal reason: ${resumed.journalReason || "none"})`
-              : `${prefix}Blast Undo failed after reload: ${resumed.undoError}`,
+              ? `Blast settlement failed after reload: ${resumed.settleError} (journal reason: ${resumed.journalReason || "none"})`
+              : `Blast Undo failed after reload: ${resumed.undoError}`,
             evidence: { origPos, midState, resumed }
           };
         }

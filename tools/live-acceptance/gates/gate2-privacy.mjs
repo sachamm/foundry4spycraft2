@@ -2197,7 +2197,7 @@ export async function runGate2PrivacyChecks({
           reason:
             totalLeaks === 0
               ? ""
-              : `Tracked by #859: shared operationJournal exposed hidden target identifier(s) to players (p1=${p1Hits.length}, p2=${p2Hits.length}).`,
+              : `Shared operationJournal exposed hidden target identifier(s) to players (p1=${p1Hits.length}, p2=${p2Hits.length}).`,
           evidence: {
             hiddenTokId,
             p1EntryCount: p1Journal.entryCount,
