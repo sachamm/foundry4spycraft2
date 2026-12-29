@@ -215,6 +215,121 @@ async function measureGcCombatSurface(gcPage, { selectorRoot, widthBudget }) {
 export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, report, outDir, only }) {
   await unpauseGame(gcPage);
 
+  // 0. Uninitialized GC Action Dice check: before GC dice are set up, verify whether GC can resolve an attack.
+  await runCheck(
+    report,
+    only,
+    {
+      id: "g1-uninitialized-gc-dice-attack",
+      title: "GC can resolve an attack in a world where GC action dice were never set up"
+    },
+    async () => {
+      let msgId = null;
+      try {
+        await expandSidebar(gcPage, "chat");
+        const setup = await gcPage.evaluate(async fx => {
+          const g = globalThis.game;
+          const diceState = g.settings.get("spycraft2", "gcActionDice");
+          const attacker = g.actors.get(fx.npcs.gradedStandard);
+          const targetDoc = [...g.scenes.get(fx.scenes.tactical).tokens].find(t => t.actorId === fx.p1SampleId);
+          const targetPlaceable = globalThis.canvas?.tokens?.placeables?.find(t => t.id === targetDoc?.id);
+          if (targetPlaceable) targetPlaceable.setTarget(true, { user: g.user, releaseOthers: true });
+          const weapon = attacker.items.find(i => i.type === "weapon");
+          const beforeIds = new Set([...g.messages.keys()]);
+          void attacker.rollAttack(weapon, { dialog: false, skipDialog: true, target: targetDoc?.uuid ?? null });
+          let newMsg = null;
+          let submitted = false;
+          for (let i = 0; i < 30; i++) {
+            await new Promise(r => setTimeout(r, 150));
+            if (!submitted) {
+              const btn = document.querySelector(
+                'dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action'
+              );
+              if (btn) {
+                btn.click();
+                submitted = true;
+              }
+            }
+            newMsg = [...g.messages.values()]
+              .reverse()
+              .find(m => !beforeIds.has(m.id) && m.flags?.spycraft2?.checkKind === "attack");
+            if (newMsg) break;
+          }
+          return {
+            diceInitializedBefore: Boolean(diceState?.initialized),
+            msgId: newMsg?.id ?? null
+          };
+        }, fixtures);
+        msgId = setup.msgId;
+
+        if (setup.diceInitializedBefore) {
+          return {
+            status: "fail",
+            reason: "Precondition not observed: GC action dice were already initialized before this check.",
+            evidence: setup
+          };
+        }
+        if (!msgId) {
+          return {
+            status: "fail",
+            reason: "GC attack roll did not post a card when GC action dice were uninitialized.",
+            evidence: setup
+          };
+        }
+
+        await gcPage.waitForTimeout(500);
+        // Click the primary Resolve button on the posted card and check whether it resolves without error/refusal.
+        const resolveBtn = gcPage.locator(`.chat-message[data-message-id="${msgId}"] .sc2-primary-action`).first();
+        const hasResolveBtn = (await resolveBtn.count()) > 0;
+        if (!hasResolveBtn) {
+          return {
+            status: "fail",
+            reason: "No primary Resolve button rendered on GC attack card when GC dice are uninitialized.",
+            evidence: setup
+          };
+        }
+        await resolveBtn.click({ timeout: 5000 });
+        await gcPage.waitForTimeout(800);
+
+        const resolvedState = await gcPage.evaluate(id => {
+          const msg = globalThis.game.messages.get(id);
+          const check = msg?.flags?.spycraft2 ?? {};
+          const cardText = document.querySelector(`.chat-message[data-message-id="${id}"]`)?.innerText ?? "";
+          return {
+            hasAttackResolution: Boolean(check.attackResolution),
+            resolved: Boolean(check.resolved || typeof check.successConfirmed === "boolean" || check.attackResolution),
+            cardTextSnippet: cardText.slice(0, 220)
+          };
+        }, msgId);
+
+        return {
+          status: resolvedState.resolved ? "pass" : "fail",
+          reason: resolvedState.resolved
+            ? ""
+            : "GC could not resolve the attack while GC action dice were uninitialized.",
+          evidence: { ...setup, ...resolvedState }
+        };
+      } finally {
+        await closeOpenWindows(gcPage).catch(() => {});
+        if (msgId) {
+          await gcPage.evaluate(id => globalThis.game.messages.get(id)?.delete?.(), msgId).catch(() => {});
+        }
+        // Now initialize GC Action Dice for the remaining populated checks.
+        await gcPage
+          .evaluate(async () => {
+            if (globalThis.game.spycraft2?.gcDice?.initialize) {
+              await globalThis.game.spycraft2.gcDice.initialize({
+                playersPresent: 2,
+                caliber: 2,
+                replaceExisting: true
+              });
+            }
+          })
+          .catch(() => {});
+      }
+    }
+  );
+
   // 1. Welcome Tour: start a real Foundry Tour, prove it is active, check overlap with Spycraft
   //    controls/dialogs, and verify it can be dismissed. Never passes if tour did not activate.
   await runCheck(
@@ -848,10 +963,10 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
     const anyNpcSelected = npcMatrix.some(npc => matchesOnlyFilter(`g1-npc-play-${npc.id}-${state.key}`, only));
     if (!anyNpcSelected) continue;
 
-    // Position combat in Round 1 Turn 0 (clearing acted flags so NPCs later in turn order are genuinely flat-footed)
-    // or Round 2 Turn 0 (plain, not flat-footed).
+    // Position combat in Round 1 Turn 0 (clearing acted flags and resetting initiatives so every NPC
+    // is strictly after Turn 0 in Round 1) or step REAL turns through Round 1 into Round 2 for `plain`.
     await gcPage.evaluate(
-      async ({ combatId, round, turn, expectFlatFooted }) => {
+      async ({ combatId, expectFlatFooted }) => {
         const combat = globalThis.game.combats.get(combatId);
         if (!combat) return;
         if (expectFlatFooted) {
@@ -860,15 +975,25 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
               await c.unsetFlag("spycraft2", "acted");
             }
           }
-          // Ensure an agent is at turn 0 so every NPC is strictly later in the Round 1 turn order.
+          // Ensure an agent is strictly highest initiative (turn 0) so every NPC (including partner) is flat-footed.
+          const updates = combat.combatants.map((c, idx) => ({
+            _id: c.id,
+            initiative: c.actor?.type === "agent" ? 40 - idx : 15 - idx
+          }));
+          await combat.updateEmbeddedDocuments("Combatant", updates);
           await combat.update({ round: 1, turn: 0 });
         } else {
-          await combat.update({ round, turn });
+          // Step real turns through the rest of Round 1 until Round 2 begins so every combatant has acted.
+          const total = combat.turns.length;
+          for (let step = 0; step < total + 2; step++) {
+            if (combat.round >= 2) break;
+            await combat.nextTurn();
+          }
         }
       },
-      { combatId: fixtures.combatId, round: state.round, turn: state.turn, expectFlatFooted: state.expectFlatFooted }
+      { combatId: fixtures.combatId, expectFlatFooted: state.expectFlatFooted }
     );
-    await gcPage.waitForTimeout(350);
+    await gcPage.waitForTimeout(450);
 
     for (const npc of npcMatrix) {
       await runCheck(

@@ -160,7 +160,7 @@ async function main() {
         viewport: { width: 1366, height: 768 }
       });
 
-      const fixtures = await seedAcceptanceFixtures(gcClient.page);
+      const fixtures = await seedAcceptanceFixtures(gcClient.page, { initializeGcDice: !runLiveGate1 });
       report.fixtures = fixtures;
       console.log(
         `Fixtures verified: ${fixtures.sampleAgentCount} sample agents, ${fixtures.tokenCount} tokens, ${fixtures.combatantCount} combatants.`
@@ -207,8 +207,8 @@ async function main() {
         console.log("Running Gate 2 wire privacy checks...");
         await runGate2PrivacyChecks({
           gcPage: gcClient.page,
-          player1Page: player1Client.page,
-          player2Page: player2Client.page,
+          player1Client,
+          player2Client,
           player1Wire,
           player2Wire,
           fixtures,

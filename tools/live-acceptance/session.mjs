@@ -37,8 +37,9 @@ const HEADLESS_CANVAS_ARGS = [
   "--ignore-gpu-blocklist"
 ];
 
-/** Attach pageerror and console error collectors from page creation (keeping full stacks). */
+/** Attach pageerror and console collectors from page creation (keeping full stacks and all console text). */
 export function attachErrorCollectors(page, clientName, report) {
+  const consoleHistory = [];
   page.on("pageerror", err => {
     const entry = {
       client: clientName,
@@ -50,10 +51,17 @@ export function attachErrorCollectors(page, clientName, report) {
     report.pageErrors.push(entry);
   });
   page.on("console", msg => {
+    const text = msg.text();
+    const loc = msg.location?.();
+    const location = loc?.url ? `${loc.url}:${loc.lineNumber ?? 0}:${loc.columnNumber ?? 0}` : "";
+    consoleHistory.push({
+      seq: consoleHistory.length + 1,
+      type: msg.type(),
+      at: Date.now(),
+      text,
+      location
+    });
     if (msg.type() === "error") {
-      const text = msg.text();
-      const loc = msg.location?.();
-      const location = loc?.url ? `${loc.url}:${loc.lineNumber ?? 0}:${loc.columnNumber ?? 0}` : "";
       const isTypeError = /\bTypeError\b/i.test(text);
       const spycraftOriginated = isSpycraftOriginatedError({ message: text, url: location });
       report.consoleErrors.push({
@@ -66,6 +74,10 @@ export function attachErrorCollectors(page, clientName, report) {
       });
     }
   });
+  return {
+    markConsole: () => consoleHistory.length,
+    consoleSince: idx => consoleHistory.slice(idx)
+  };
 }
 
 /** Launch Chromium suitable for live Foundry v14 (with canvas support in headless mode). */
@@ -100,14 +112,14 @@ export async function openClient(
     noCanvas,
     viewport
   });
-  attachErrorCollectors(client.page, clientName, report);
+  const consoleTracker = attachErrorCollectors(client.page, clientName, report);
   await joinWorldAsUser(client.page, { baseUrl, username, timeoutMs });
   if (!noCanvas) {
     await client.page
       .waitForFunction(() => Boolean(globalThis.canvas?.ready), null, { timeout: 25000 })
       .catch(() => {});
   }
-  return client;
+  return { ...client, ...consoleTracker };
 }
 
 /** Unpause the Foundry game (Foundry starts paused on boot). */
