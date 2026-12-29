@@ -22,12 +22,55 @@ import {
   occupiedSquareLegality
 } from "../module/rules/combat-movement.mjs";
 
+import { withUndo, applyUndo } from "../module/apps/undo.mjs";
+
+const isPlainObject = value =>
+  value !== null &&
+  typeof value === "object" &&
+  !Array.isArray(value) &&
+  Object.getPrototypeOf(value) === Object.prototype;
+
+function mergeInto(target, source) {
+  for (const [k, v] of Object.entries(source)) {
+    if (v?.__forcedDeletion) {
+      delete target[k];
+    } else if (v?.__forcedReplacement) {
+      target[k] = structuredClone(v.value);
+    } else if (k.startsWith("-=")) {
+      delete target[k.slice(2)];
+    } else if (k.startsWith("==")) {
+      target[k.slice(2)] = structuredClone(v);
+    } else if (isPlainObject(target[k]) && isPlainObject(v)) {
+      mergeInto(target[k], v);
+    } else {
+      target[k] = structuredClone(v);
+    }
+  }
+}
+
+/** Foundry 14-style recursive object merge with support for ==, -=, ForcedReplacement and ForcedDeletion. */
 function apply(object, patch) {
   for (const [key, value] of Object.entries(patch)) {
     const parts = key.split(".");
     let target = object;
-    for (const part of parts.slice(0, -1)) target = target[part] ??= {};
-    target[parts.at(-1)] = value;
+    for (const part of parts.slice(0, -1)) {
+      if (!isPlainObject(target[part])) target[part] = {};
+      target = target[part];
+    }
+    const leaf = parts.at(-1);
+    if (value?.__forcedDeletion) {
+      delete target[leaf];
+    } else if (value?.__forcedReplacement) {
+      target[leaf] = structuredClone(value.value);
+    } else if (leaf.startsWith("-=")) {
+      delete target[leaf.slice(2)];
+    } else if (leaf.startsWith("==")) {
+      target[leaf.slice(2)] = structuredClone(value);
+    } else if (isPlainObject(target[leaf]) && isPlainObject(value)) {
+      mergeInto(target[leaf], value);
+    } else {
+      target[leaf] = structuredClone(value);
+    }
   }
 }
 function setup(t, { gm = true } = {}) {
@@ -1265,4 +1308,338 @@ test("tactical Scene Region terrain multiplier applies once and never double-mul
     clearTacticalEnvironmentCache();
     globalThis.canvas = prevCanvas;
   }
+});
+
+test("#891 walking, ruler history, and multiple moves in one turn across a round change", async t => {
+  const { token, own, actor, combat } = setup(t);
+  let updates = 0;
+  const rawUpdate = own.update;
+  own.update = async patch => {
+    updates++;
+    return rawUpdate(patch);
+  };
+  // Round 1: two moves add up, plus a HUD action reservation from an earlier attack.
+  own.flags.spycraft2 = { actions: { round: 1, used: 1, sources: ["Attack"], reservations: ["hud-r1"] } };
+  await recordTokenMovement(token, move("r1m1", 15));
+  await recordTokenMovement(token, move("r1m2", 10));
+  assert.equal(tokenMovementState(token).feet, 25);
+  assert.deepEqual(own.flags.spycraft2.actions.reservations, ["hud-r1"], "same-round reservations persist");
+  assert.deepEqual(own.flags.spycraft2.movement.receipts, { r1m1: 15, r1m2: 10 });
+  assert.deepEqual(own.flags.spycraft2.movement.physicalReceipts, { r1m1: 15, r1m2: 10 });
+  assert.deepEqual(actor.flags.spycraft2.movementStanceReceipts, { key: "fight:1", receipts: { r1m1: 15, r1m2: 10 } });
+  assert.deepEqual(actor.system.stanceRoundMovement, { version: 1, key: "fight:1", feet: 25 });
+
+  // Round 2: first move replaces the movement, stance receipts, and actions records in one combatant write.
+  combat.round = 2;
+  updates = 0;
+  await recordTokenMovement(token, move("r2m1", 10));
+  assert.equal(updates, 1, "movement and actions stay in a single combatant update");
+  assert.deepEqual(own.flags.spycraft2.movement.receipts, { r2m1: 10 });
+  assert.deepEqual(own.flags.spycraft2.movement.physicalReceipts, { r2m1: 10 });
+  assert.equal("reservations" in own.flags.spycraft2.actions, false, "round 1 action reservations do not leak");
+  assert.deepEqual(actor.flags.spycraft2.movementStanceReceipts, { key: "fight:2", receipts: { r2m1: 10 } });
+  assert.deepEqual(actor.system.stanceRoundMovement, { version: 1, key: "fight:2", feet: 10 });
+
+  // Ruler with a passed Round 1 waypoint still in history must not count r1m1 as Round 2 distance.
+  const ruler = new (movementRulerClass(BaseRuler))();
+  ruler.token = { document: token };
+  const p0 = { x: 0, y: 0, elevation: 0, center: { x: 0, y: 0 }, cost: 0, stage: "passed", action: "walk" };
+  const p1 = {
+    ...p0,
+    x: 300,
+    center: { x: 300, y: 0 },
+    cost: 15,
+    distance: 15,
+    stage: "passed",
+    movementId: "r1m1",
+    previous: p0
+  };
+  const p2 = {
+    ...p0,
+    x: 500,
+    center: { x: 500, y: 0 },
+    cost: 10,
+    distance: 10,
+    stage: "passed",
+    movementId: "r2m1",
+    previous: p1
+  };
+  const p3 = {
+    ...p0,
+    x: 700,
+    center: { x: 700, y: 0 },
+    cost: 10,
+    distance: 10,
+    stage: "planned",
+    previous: p2
+  };
+  p0.next = p1;
+  p1.next = p2;
+  p2.next = p3;
+  ruler._preparePath([p0, p1, p2, p3]);
+  assert.equal(p3.sc2Feet, 20, "ruler counts only round 2's 10 ft. + planned 10 ft., not stale round 1 history");
+
+  // Second move in Round 2 still adds up with r2m1.
+  await recordTokenMovement(token, move("r2m2", 15));
+  assert.equal(tokenMovementState(token).feet, 25);
+  assert.deepEqual(own.flags.spycraft2.movement.receipts, { r2m1: 10, r2m2: 15 });
+  assert.deepEqual(actor.flags.spycraft2.movementStanceReceipts, { key: "fight:2", receipts: { r2m1: 10, r2m2: 15 } });
+  assert.equal(actor.system.stanceRoundMovement.feet, 25);
+});
+
+test("#891 Run turns and heading do not carry over from an earlier round", async t => {
+  const { token, own, actor, combat } = setup(t);
+  actor.system.canRun = true;
+  // Round 1: Run with two 45-degree turns (east -> northeast -> north).
+  const r1 = {
+    id: "run-r1",
+    method: "dragging",
+    origin: { x: 0, y: 0 },
+    passed: {
+      cost: 30,
+      distance: 30,
+      waypoints: [
+        { x: 0, y: 0, cost: 0, distance: 0 },
+        { x: 200, y: 0, cost: 10, distance: 10, action: RUN_ACTION, movementId: "run-r1" },
+        { x: 400, y: -200, cost: 10, distance: 10, action: RUN_ACTION, movementId: "run-r1" },
+        { x: 400, y: -400, cost: 10, distance: 10, action: RUN_ACTION, movementId: "run-r1" }
+      ]
+    }
+  };
+  assert.notEqual(preTokenMovement(token, r1), false);
+  await recordTokenMovement(token, r1);
+  assert.deepEqual(own.flags.spycraft2.movement.modeTurns, [45, 45]);
+  assert.deepEqual(Object.keys(own.flags.spycraft2.movement.modeTurnsByMovement), ["run-r1"]);
+
+  // Round 2: new Run starts straight, then turns 45 degrees twice — must not inherit round 1's turns.
+  combat.round = 2;
+  const r2a = {
+    id: "run-r2a",
+    method: "dragging",
+    origin: { x: 400, y: -400 },
+    passed: {
+      cost: 10,
+      distance: 10,
+      waypoints: [
+        { x: 400, y: -400, cost: 0, distance: 0 },
+        { x: 600, y: -400, cost: 10, distance: 10, action: RUN_ACTION, movementId: "run-r2a" }
+      ]
+    }
+  };
+  await recordTokenMovement(token, r2a);
+  assert.deepEqual(Object.keys(own.flags.spycraft2.movement.modeTurnsByMovement), ["run-r2a"]);
+  assert.deepEqual(Object.keys(own.flags.spycraft2.movement.modeHeadingByMovement), ["run-r2a"]);
+
+  const r2b = {
+    id: "run-r2b",
+    method: "dragging",
+    origin: { x: 600, y: -400 },
+    passed: {
+      cost: 10,
+      distance: 10,
+      waypoints: [
+        { x: 600, y: -400, cost: 0, distance: 0 },
+        { x: 800, y: -600, cost: 10, distance: 10, action: RUN_ACTION, movementId: "run-r2b" }
+      ]
+    }
+  };
+  assert.notEqual(preTokenMovement(token, r2b), false);
+  await recordTokenMovement(token, r2b);
+  assert.deepEqual(own.flags.spycraft2.movement.modeTurns, [45]);
+
+  const r2c = {
+    id: "run-r2c",
+    method: "dragging",
+    origin: { x: 800, y: -600 },
+    passed: {
+      cost: 10,
+      distance: 10,
+      waypoints: [
+        { x: 800, y: -600, cost: 0, distance: 0 },
+        { x: 800, y: -800, cost: 10, distance: 10, action: RUN_ACTION, movementId: "run-r2c" }
+      ]
+    }
+  };
+  assert.notEqual(preTokenMovement(token, r2c), false, "second legal 45-degree turn in round 2 must be allowed");
+  await recordTokenMovement(token, r2c);
+  assert.deepEqual(own.flags.spycraft2.movement.modeTurns, [45, 45]);
+  assert.deepEqual(Object.keys(own.flags.spycraft2.movement.modeTurnsByMovement), ["run-r2a", "run-r2b", "run-r2c"]);
+});
+
+test("#891 Withdraw, free 5-ft. step, readied move, Total Defense, and pre-fix merged records clear cleanly across rounds", async t => {
+  const { token, own, actor, combat } = setup(t);
+
+  // Withdraw in round 1 -> standard move in round 2.
+  const wd = {
+    id: "wd-r1",
+    method: "dragging",
+    origin: { x: 0, y: 0 },
+    passed: {
+      cost: 15,
+      distance: 15,
+      waypoints: [
+        { x: 0, y: 0, cost: 0, distance: 0 },
+        { x: 300, y: 0, cost: 15, distance: 15, action: WITHDRAW_ACTION, movementId: "wd-r1" }
+      ]
+    }
+  };
+  await recordTokenMovement(token, wd);
+  assert.equal(own.flags.spycraft2.movement.mode, "withdraw");
+  combat.round = 2;
+  await recordTokenMovement(token, move("walk-r2", 10));
+  assert.equal(own.flags.spycraft2.movement.mode, null);
+  assert.deepEqual(own.flags.spycraft2.movement.receipts, { "walk-r2": 10 });
+
+  // Free 5-ft. step in round 3 -> normal move in round 4.
+  combat.round = 3;
+  await recordTokenMovement(token, move("step-r3", 5));
+  assert.equal(own.flags.spycraft2.movement.bonusStepUsed, true);
+  combat.round = 4;
+  await recordTokenMovement(token, move("walk-r4", 15));
+  assert.equal(own.flags.spycraft2.movement.bonusStepUsed, false);
+  assert.equal(own.flags.spycraft2.movement.bonusStepOrigin, null);
+  assert.deepEqual(own.flags.spycraft2.movement.receipts, { "walk-r4": 15 });
+
+  // Readied move in round 5 -> on-turn move in round 6 must not carry ready: true.
+  combat.round = 5;
+  combat.combatant = { id: "other" };
+  own.flags.spycraft2.readiedTriggered = { round: 5, turn: 0, used: false, lapsed: false };
+  await recordTokenMovement(token, move("ready-r5", 10));
+  assert.equal(own.flags.spycraft2.movement.ready, true);
+  combat.round = 6;
+  combat.combatant = own;
+  await recordTokenMovement(token, move("walk-r6", 10));
+  assert.equal("ready" in own.flags.spycraft2.movement, false, "ready flag does not carry into next round");
+  assert.deepEqual(own.flags.spycraft2.movement.receipts, { "walk-r6": 10 });
+
+  // Total Defense in round 7 -> normal moves in round 8 must not carry totalDefenseRound/totalDefenseBonus.
+  combat.round = 7;
+  const td = {
+    id: "td-r7",
+    method: "dragging",
+    passed: {
+      cost: 10,
+      distance: 10,
+      waypoints: [
+        { cost: 0, distance: 0 },
+        { cost: 10, distance: 10, action: TOTAL_DEFENSE_ACTION, movementId: "td-r7" }
+      ]
+    }
+  };
+  await recordTokenMovement(token, td);
+  assert.equal(own.flags.spycraft2.movement.totalDefenseRound, 7);
+  assert.equal(own.flags.spycraft2.movement.totalDefenseBonus, 4);
+  combat.round = 8;
+  await recordTokenMovement(token, move("walk-r8a", 10));
+  assert.equal("totalDefenseRound" in own.flags.spycraft2.movement, false);
+  assert.equal("totalDefenseBonus" in own.flags.spycraft2.movement, false);
+  await recordTokenMovement(token, move("walk-r8b", 10));
+  assert.equal("totalDefenseRound" in own.flags.spycraft2.movement, false);
+  assert.equal("totalDefenseBonus" in own.flags.spycraft2.movement, false);
+
+  // Pre-existing merged record left over from before the fix is cleaned up on the next write without migration.
+  own.flags.spycraft2.movement = {
+    key: "8:0",
+    feet: 20,
+    receipts: { old1: 10, old2: 20, "walk-r8a": 10 },
+    physicalReceipts: { old1: 10, old2: 20 },
+    modeTurnsByMovement: { oldRun: [45, 45] },
+    modeHeadingByMovement: { oldRun: 0 },
+    ready: true,
+    totalDefenseRound: 7,
+    totalDefenseBonus: 4
+  };
+  actor.flags.spycraft2.movementStanceReceipts = {
+    key: "fight:8",
+    receipts: { old1: 10, old2: 20 }
+  };
+  combat.round = 9;
+  await recordTokenMovement(token, move("clean-r9", 10));
+  assert.deepEqual(own.flags.spycraft2.movement.receipts, { "clean-r9": 10 });
+  assert.deepEqual(own.flags.spycraft2.movement.physicalReceipts, { "clean-r9": 10 });
+  assert.deepEqual(own.flags.spycraft2.movement.modeTurnsByMovement, {});
+  assert.deepEqual(own.flags.spycraft2.movement.modeHeadingByMovement, {});
+  assert.equal("ready" in own.flags.spycraft2.movement, false);
+  assert.equal("totalDefenseRound" in own.flags.spycraft2.movement, false);
+  assert.equal("totalDefenseBonus" in own.flags.spycraft2.movement, false);
+  assert.deepEqual(actor.flags.spycraft2.movementStanceReceipts, { key: "fight:9", receipts: { "clean-r9": 10 } });
+});
+
+test("#891 ForcedReplacement operators and Undo optimistic checks work cleanly across rounds", async t => {
+  const { token, own, actor, combat } = setup(t);
+  const prevOperators = globalThis.foundry.data?.operators;
+  globalThis.foundry.data = {
+    ...(globalThis.foundry.data ?? {}),
+    operators: {
+      ForcedReplacement: { create: value => ({ __forcedReplacement: true, value }) },
+      ForcedDeletion: { create: () => ({ __forcedDeletion: true }) }
+    }
+  };
+  t.after(() => {
+    if (!globalThis.foundry?.data) return;
+    if (prevOperators === undefined) delete globalThis.foundry.data.operators;
+    else globalThis.foundry.data.operators = prevOperators;
+  });
+
+  // Wire up minimal Undo environment for actor + combatant.
+  actor.name = "Agent";
+  actor.effects = Object.assign([], { get: () => undefined });
+  actor.toObject = () => structuredClone({ system: actor.system, flags: actor.flags });
+  const combats = Object.assign([combat], { get: id => (id === combat.id ? combat : undefined) });
+  combat.combatants = Object.assign([own], { get: id => (id === own.id ? own : undefined) });
+  game.combats = combats;
+  const prevFromUuid = globalThis.fromUuid;
+  globalThis.fromUuid = async uuid => (uuid === actor.uuid ? actor : null);
+  const createdMessages = [];
+  const prevChatMessage = globalThis.ChatMessage;
+  globalThis.ChatMessage = {
+    create: async data => {
+      const msg = {
+        id: `m${createdMessages.length + 1}`,
+        uuid: `ChatMessage.m${createdMessages.length + 1}`,
+        author: game.user,
+        isAuthor: true,
+        flags: structuredClone(data.flags ?? {}),
+        update: async patch => apply(msg, patch)
+      };
+      createdMessages.push(msg);
+      return msg;
+    }
+  };
+  t.after(() => {
+    globalThis.fromUuid = prevFromUuid;
+    globalThis.ChatMessage = prevChatMessage;
+  });
+
+  // Round 1 movement leaves round 1 records.
+  await recordTokenMovement(token, move("op-r1", 15));
+  assert.deepEqual(own.flags.spycraft2.movement.receipts, { "op-r1": 15 });
+  assert.deepEqual(actor.flags.spycraft2.movementStanceReceipts, { key: "fight:1", receipts: { "op-r1": 15 } });
+
+  // Round 2 step wrapped in withUndo: records clean replacement and Undo restores exact Round 1 actor/combatant state.
+  combat.round = 2;
+  await withUndo([actor], "Round 2 move", () => recordTokenMovement(token, move("op-r2", 10)));
+  assert.deepEqual(own.flags.spycraft2.movement.receipts, { "op-r2": 10 });
+  assert.deepEqual(actor.flags.spycraft2.movementStanceReceipts, { key: "fight:2", receipts: { "op-r2": 10 } });
+  assert.equal(own.flags.spycraft2.actions.round, 2);
+  assert.equal(own.flags.spycraft2.actions.used, 1);
+
+  const undoNote = createdMessages.at(-1);
+  assert.ok(undoNote, "Undo note created");
+  await applyUndo(undoNote);
+  assert.deepEqual(actor.flags.spycraft2.movementStanceReceipts, { key: "fight:1", receipts: { "op-r1": 15 } });
+  assert.deepEqual(actor.system.stanceRoundMovement, { version: 1, key: "fight:1", feet: 15 });
+  assert.equal(own.flags.spycraft2.actions.round, 1);
+  assert.equal(own.flags.spycraft2.actions.used, 1);
+
+  // Optimistic check: if a later action spend changes combatant.flags.spycraft2.actions after the step,
+  // Undo keeps the later combatant action spend rather than overwriting it.
+  combat.round = 3;
+  await withUndo([actor], "Round 3 move", () => recordTokenMovement(token, move("op-r3", 10)));
+  const undoNote3 = createdMessages.at(-1);
+  own.flags.spycraft2.actions = { round: 3, used: 2, sources: ["Standard Move", "Attack"] };
+  await applyUndo(undoNote3);
+  assert.deepEqual(own.flags.spycraft2.actions, { round: 3, used: 2, sources: ["Standard Move", "Attack"] });
+  // Round 2 was already undone above, so Round 3's Undo restores the actor's stance receipts back to Round 1.
+  assert.deepEqual(actor.flags.spycraft2.movementStanceReceipts, { key: "fight:1", receipts: { "op-r1": 15 } });
 });
