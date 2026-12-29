@@ -1983,6 +1983,7 @@ export async function runGate2PrivacyChecks({
           { fx: fixtures, tId: hiddenTokId }
         );
         await gcPage.waitForTimeout(300);
+        await gcPage.waitForTimeout(450);
         const gmPass = await runSingleAttackPass("gmroll");
 
         await player1Page.waitForTimeout(500);

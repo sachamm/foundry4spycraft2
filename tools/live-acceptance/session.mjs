@@ -167,7 +167,18 @@ export async function clearForcedD20(page) {
 export async function resetFixtureHealth(page, fixtures) {
   await page.evaluate(async fx => {
     const g = globalThis.game;
-    const clearStatuses = new Set(["dead", "dying", "unconscious", "stunned", "sprawled", "prone"]);
+    const clearStatuses = new Set([
+      "dead",
+      "dying",
+      "unconscious",
+      "stunned",
+      "sprawled",
+      "prone",
+      "blinded",
+      "deafened",
+      "shaken",
+      "hidden"
+    ]);
     const restoreActor = async actor => {
       if (!actor) return;
       const patch = {};

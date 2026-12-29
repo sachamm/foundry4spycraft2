@@ -315,12 +315,14 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         }
 
         await setForcedD20(player1Page, 15);
-        // Reset Player1's combatant actions so warmup + test have full action budget on Player1's turn.
-        await setForcedD20(player1Page, 15);
+        // Put combat on Player1's turn and reset Player1's combatant actions so quick attack doesn't open "Attack outside your turn?".
         await gcPage.evaluate(async fx => {
           const combat = globalThis.game.combats.get(fx.combatId);
-          const c = combat?.turns?.find(t => t.actorId === fx.p1SampleId);
-          if (c) await c.unsetFlag("spycraft2", "actions").catch(() => {});
+          const idx = combat?.turns?.findIndex(t => t.actorId === fx.p1SampleId) ?? -1;
+          if (idx >= 0) {
+            await combat.update({ turn: idx });
+            await combat.turns[idx]?.unsetFlag("spycraft2", "actions").catch(() => {});
+          }
         }, fixtures);
         await player1Page.waitForTimeout(250);
 
@@ -1022,10 +1024,13 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         }, fixtures);
         reactivateCombat = true;
         await gcPage.waitForTimeout(550);
-        // Expand the Game Clock section if collapsed so its direct clockStep button is visible
+        // Ensure GC Console is scrolled to top before measuring mandatory scroll on shellClockStep
         await gcPage.evaluate(() => {
           for (const d of document.querySelectorAll(".gc-console details")) {
             if (d.querySelector('[data-action="clockStep"], [data-action="advanceConflict"]')) d.open = true;
+          }
+          for (const el of document.querySelectorAll(".gc-console, .gc-console .window-content")) {
+            el.scrollTop = 0;
           }
         });
         await gcPage.waitForTimeout(200);
@@ -2469,7 +2474,15 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         if ((await batchApplyBtn.count()) > 0) {
           await batchApplyBtn.scrollIntoViewIfNeeded().catch(() => {});
           await clickTracked(gcPage, batchApplyBtn, counter, "burst-apply-all");
-          await gcPage.waitForTimeout(850);
+          await gcPage
+            .waitForFunction(
+              ({ fx, vit0 }) =>
+                Number(globalThis.game.actors.get(fx.npcs.special)?.system?.vitality?.value ?? vit0) < vit0,
+              { fx: fixtures, vit0: origVit },
+              { timeout: 6000 }
+            )
+            .catch(() => {});
+          await gcPage.waitForTimeout(300);
         } else if (dmgMsgId) {
           const applyBtn = gcPage
             .locator(`#chat .chat-log .chat-message[data-message-id="${dmgMsgId}"] button`)

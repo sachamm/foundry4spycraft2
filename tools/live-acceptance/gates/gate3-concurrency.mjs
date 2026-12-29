@@ -1954,6 +1954,15 @@ export async function runGate3ConcurrencyChecks({
       const beforeMsgIds = await lead.page.evaluate(() => [...globalThis.game.messages.keys()]);
       let origGuardPos = null;
       try {
+        // Ensure attack dialog template is preloaded after any prior client reconnect so quick mob rolls don't defer to dialog
+        await lead.page.evaluate(async () => {
+          const load = globalThis.foundry?.applications?.handlebars?.loadTemplates ?? globalThis.loadTemplates;
+          if (typeof load === "function") {
+            await load(["systems/spycraft2/templates/rolls/attack-options.hbs"]).catch(() => {});
+          }
+        });
+        await lead.page.waitForTimeout(250);
+
         // Position ALL Dock Guard tokens on the same side of the central wall as Player1/Player2 (within weapon range) and set active turn.
         const opened = await lead.page.evaluate(async fx => {
           const { mobAttackDialog } = await import("/systems/spycraft2/module/apps/gc/console-turn.mjs");
