@@ -2287,7 +2287,9 @@ export async function runGate2PrivacyChecks({
               const afterTrack = {
                 accumulated: Number(t?.accumulated ?? 0),
                 failures: Number(t?.failures ?? 0),
-                state: String(t?.state ?? "active")
+                state: String(t?.state ?? "active"),
+                lastDc: Number.isFinite(Number(t?.last?.dc)) ? Number(t.last.dc) : null,
+                lastTotal: Number.isFinite(Number(t?.last?.total)) ? Number(t.last.total) : null
               };
               const newMsgs = [...globalThis.game.messages.values()].filter(m => !prevSet.has(m.id));
               const hasSaveCard = newMsgs.some(m => {
@@ -2299,12 +2301,13 @@ export async function runGate2PrivacyChecks({
                   /damage save/i.test(String(m.flavor ?? "") + " " + String(m.content ?? ""))
                 );
               });
+              const hasSaveResult = hasSaveCard || (afterTrack.lastDc !== null && afterTrack.lastTotal !== null);
               const trackChanged =
-                hasSaveCard &&
+                hasSaveResult &&
                 (afterTrack.accumulated > prior.accumulated ||
                   afterTrack.failures > prior.failures ||
                   afterTrack.state !== prior.state);
-              return { afterTrack, hasSaveCard, trackChanged };
+              return { afterTrack, hasSaveCard, hasSaveResult, trackChanged };
             },
             { fx: fixtures, tId: hiddenTokId, prevIds: beforeApplyIds, prior: beforeTrack }
           );
