@@ -126,7 +126,9 @@ async function writeFluid(token, expected, value) {
   if (!c || !sameValues(fluidState(token), expected) || c.flags?.spycraft2?.fluidSettlement?.state === "effectsPending")
     throw pause();
   await c.update(
-    value ? { "flags.spycraft2.fluid": value } : Object.fromEntries([deletionEntry("flags.spycraft2.fluid")])
+    value
+      ? { "flags.spycraft2.fluid": structuredClone(value) }
+      : Object.fromEntries([deletionEntry("flags.spycraft2.fluid")])
   );
   if (!sameValues(fluidState(token), { ...expected, value })) throw pause();
 }
@@ -147,7 +149,7 @@ function snapshot(token, plan) {
   };
 }
 async function move(token, position) {
-  await token.document.update(position, { animate: false });
+  await token.document.update({ ...position }, { animate: false });
   if (!sameValues(location(token), position)) throw new Refusal(loc`The token did not reach the chosen square.`);
 }
 async function restore(token, before, written, undo = false, fluidAfter = null) {
@@ -190,7 +192,7 @@ async function restore(token, before, written, undo = false, fluidAfter = null) 
       continue;
     if (path.startsWith("flags.spycraft2.") && value === null)
       Object.assign(update, Object.fromEntries([deletionEntry(path)]));
-    else update[path] = value;
+    else update[path] = structuredClone(value);
   }
   if (Object.keys(update).length) await actor.update(update);
 }
