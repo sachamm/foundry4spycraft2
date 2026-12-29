@@ -28,6 +28,7 @@ import {
 } from "./gates/gate1-layouts.mjs";
 import { attachRawWireCapture, runGate2PrivacyChecks } from "./gates/gate2-privacy.mjs";
 import { runGate3ConcurrencyChecks } from "./gates/gate3-concurrency.mjs";
+import { runGate4BudgetChecks } from "./gates/gate4-budgets.mjs";
 import { launchAcceptBrowser, openClient, runCoreOnlyControlWorld, startDisposableFoundry } from "./session.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -112,7 +113,8 @@ async function main() {
   const runLiveGate1 = opts.gates.includes(1);
   const runLiveGate2 = opts.gates.includes(2);
   const runLiveGate3 = opts.gates.includes(3);
-  const needsFoundry = runLiveGate1 || runLiveGate2 || runLiveGate3;
+  const runLiveGate4 = opts.gates.includes(4);
+  const needsFoundry = runLiveGate1 || runLiveGate2 || runLiveGate3 || runLiveGate4;
 
   try {
     if (needsFoundry) {
@@ -226,9 +228,20 @@ async function main() {
         });
       }
 
+      if (runLiveGate4) {
+        console.log("Running Gate 4 interaction budget checks...");
+        await runGate4BudgetChecks({
+          gcPage: gcClient.page,
+          player1Page: player1Client.page,
+          fixtures,
+          report,
+          only: opts.only
+        });
+      }
+
       let gc2Client = null;
       if (runLiveGate3) {
-        // Open GC2 only when Gate 3 starts so GC1 remains sole lead GM during Gates 1 and 2.
+        // Open GC2 only when Gate 3 starts so GC1 remains sole lead GM during Gates 1, 2, and 4.
         gc2Client = await openClient(browser, {
           baseUrl: foundry.server.url,
           username: FIXTURE_NAMES.gc2,
@@ -257,20 +270,6 @@ async function main() {
       await player2Client?.context.close().catch(() => {});
       await player1Client.context.close().catch(() => {});
       await gcClient.context.close().catch(() => {});
-    }
-
-    // Placeholder not-tested entry for Gate 4 when requested before Stage D lands.
-    const stagedGates = [{ gate: 4, id: "g4-pending-stage-d", title: "Gate 4: Full Interaction Accounting (§3)" }];
-    for (const pending of stagedGates) {
-      if (opts.gates.includes(pending.gate)) {
-        addCheck(report, {
-          gate: pending.gate,
-          id: pending.id,
-          title: pending.title,
-          status: "not-tested",
-          reason: "Scheduled for Stage D after Stage C PM review."
-        });
-      }
     }
   } catch (err) {
     console.error(`Live acceptance fatal error: ${err.message}`);

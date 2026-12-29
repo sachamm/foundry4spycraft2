@@ -1090,13 +1090,13 @@ export async function runGate2PrivacyChecks({
         const runBlastCase = async ({ mode, requireZeroFrames = false }) => {
           const activeWeaponId = mode === "saved-no-change" ? flashWeaponId : blastWeaponId;
           const activeWeaponName = mode === "saved-no-change" ? init.flashWeaponName : init.blastWeaponName;
-          // Reset hidden token position & health before each case
-          const stateBefore = await gcPage.evaluate(
+          // Reset hidden token position & health before each case and wait for it to land BEFORE capturing stateBefore.
+          await gcPage.evaluate(
             async ({ fx, tid, m }) => {
               const g = globalThis.game;
               const scene = g.scenes.get(fx.scenes.tactical);
               const tok = scene.tokens.get(tid);
-              await tok.update({ x: 800, y: 700, elevation: 0, hidden: true });
+              await tok.update({ x: 800, y: 700, elevation: 0, hidden: true }, { animate: false, teleport: true });
               // Clear any statuses left over from a prior case
               for (const st of [...(tok.actor.statuses ?? [])]) {
                 await tok.actor.toggleStatusEffect(st, { active: false }).catch(() => {});
@@ -1110,19 +1110,27 @@ export async function runGate2PrivacyChecks({
                 "system.saves.ref.misc": m === "damaged" ? -20 : 0,
                 "system.saves.fort.misc": m === "saved-no-change" ? 100 : 0
               });
-              return {
-                x: tok.x,
-                y: tok.y,
-                accumulated: tok.actor.system?.damageTrack?.accumulated ?? 0,
-                failures: tok.actor.system?.damageTrack?.failures ?? 0,
-                trackState: tok.actor.system?.damageTrack?.state ?? "active",
-                statuses: [...(tok.actor.statuses ?? [])].sort()
-              };
             },
             { fx: fixtures, tid: hiddenTokId, m: mode }
           );
+          await gcPage.waitForTimeout(350);
           await player1Page.waitForTimeout(550);
           await player2Page.waitForTimeout(550);
+
+          const stateBefore = await gcPage.evaluate(
+            ({ fx, tid }) => {
+              const tok = globalThis.game.scenes.get(fx.scenes.tactical)?.tokens.get(tid);
+              return {
+                x: tok?.x,
+                y: tok?.y,
+                accumulated: tok?.actor?.system?.damageTrack?.accumulated ?? 0,
+                failures: tok?.actor?.system?.damageTrack?.failures ?? 0,
+                trackState: tok?.actor?.system?.damageTrack?.state ?? "active",
+                statuses: [...(tok?.actor?.statuses ?? [])].sort()
+              };
+            },
+            { fx: fixtures, tid: hiddenTokId }
+          );
 
           const m1 = player1Wire.mark();
           const m2 = player2Wire.mark();
@@ -1308,9 +1316,30 @@ export async function runGate2PrivacyChecks({
             },
             { fx: fixtures, tid: hiddenTokId }
           );
+          // Verify settlement actually completed cleanly in the Blast journal (no refusal/declined state, e.g. #855).
+          const journalCheck = await gcPage.evaluate(
+            async ({ mId, tid }) => {
+              const { openBlast } = await import("/systems/spycraft2/module/apps/blast-settlement.mjs");
+              const msg = globalThis.game.messages.get(mId);
+              if (!msg?.flags?.spycraft2?.stagedBlast) return { hasStagedBlast: false, settledState: null };
+              const session = await openBlast(msg);
+              const idx = session.data.frozen.targets.findIndex(t => t.tokenUuid?.includes(tid));
+              const entry = idx >= 0 ? await session.journal.get(`target-${idx}`) : null;
+              return {
+                hasStagedBlast: true,
+                hiddenIdx: idx,
+                settledState: entry?.state ?? null,
+                reason: entry?.reason ?? null
+              };
+            },
+            { mId: dmgMsgId, tid: hiddenTokId }
+          );
+
           const stateChanged = JSON.stringify(stateBefore) !== JSON.stringify(stateAfter);
+          const settlementComplete = mode === "stopped-by-cover" ? true : journalCheck.settledState === "complete";
           const preconditionOk =
             gcSeesHidden &&
+            settlementComplete &&
             (mode === "saved-no-change" ? !stateChanged : mode === "stopped-by-cover" ? !stateChanged : stateChanged);
 
           await closeOpenWindows(gcPage);
@@ -1326,6 +1355,8 @@ export async function runGate2PrivacyChecks({
             mode,
             ok,
             preconditionOk,
+            settlementComplete,
+            journalCheck,
             stateBefore,
             stateAfter,
             stateChanged,

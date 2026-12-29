@@ -228,6 +228,7 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
     async () => {
       let msgId = null;
       try {
+        await dismissWelcomeTourAndModals(gcPage);
         await expandSidebar(gcPage, "chat");
         const setup = await gcPage.evaluate(async fx => {
           const g = globalThis.game;
@@ -283,7 +284,9 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
         // If inline Cover is rendered on the card, select "No cover" so cover validation does not block Resolve.
         const inlineCover = gcPage.locator(`.chat-message[data-message-id="${msgId}"] select.sc2-inline-cover`).first();
         if ((await inlineCover.count()) > 0) {
-          await inlineCover.selectOption("none").catch(() => {});
+          await inlineCover.selectOption({ label: "No cover" }).catch(async () => {
+            await inlineCover.selectOption("0").catch(() => {});
+          });
           await gcPage.waitForTimeout(250);
         }
         // Click the primary Resolve button on the posted card and check whether it resolves without error/refusal.
@@ -1024,16 +1027,16 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
       if (!anyNpcSelected) continue;
 
       if (!state.expectFlatFooted) {
-        // Step REAL turns through all of Round 1 with a settle pause after each `nextTurn()` so every
-        // combatant's async `turnStart` hook clears its `flat-footed` status before Round 2 begins.
+        // Step REAL turns through all of Round 1 (pressing twice per turn to confirm the End-Turn guard)
+        // with a settle pause so every combatant's async `turnStart` hook clears `flat-footed` before Round 2.
         await gcPage.evaluate(async combatId => {
           const combat = globalThis.game.combats.get(combatId);
           if (!combat) return;
           const total = combat.turns.length;
-          for (let step = 0; step < total + 2; step++) {
+          for (let step = 0; step < total * 2 + 4; step++) {
             if (combat.round >= 2) break;
             await combat.nextTurn();
-            await new Promise(r => setTimeout(r, 220));
+            await new Promise(r => setTimeout(r, 180));
           }
         }, npcCombatId);
         await gcPage.waitForTimeout(500);
@@ -1206,7 +1209,8 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
           // Open the real attack roll dialog with a normal-length target explicitly declared so the
           // posted card renders the target button, inline Cover picker, and both action-dice sources.
           void attacker.rollAttack(weapon, {
-            target: targetDoc?.uuid ?? null
+            target: targetDoc?.uuid ?? null,
+            targetActorUuid: targetDoc?.actor?.uuid ?? null
           });
 
           let newMsg = null;
@@ -1216,10 +1220,15 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
             if (!submittedDialog) {
               const dlg = [...document.querySelectorAll("dialog[open], .application.dialog")].at(-1);
               if (dlg) {
-                const targetSel = dlg.querySelector('select[name="target"], select[name="targetUuid"]');
+                const targetSel = dlg.querySelector(
+                  'select[name="targetActorUuid"], select[name="target"], select[name="targetUuid"]'
+                );
                 if (targetSel && targetDoc) {
                   const opt = [...targetSel.options].find(
-                    o => o.value === targetDoc.uuid || o.textContent.includes(targetDoc.name)
+                    o =>
+                      o.value === targetDoc.actor?.uuid ||
+                      o.value === targetDoc.uuid ||
+                      o.textContent.includes(targetDoc.name)
                   );
                   if (opt) {
                     targetSel.value = opt.value;
