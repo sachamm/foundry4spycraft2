@@ -31,7 +31,7 @@ import { coverBetween, coverCheck, adjacentBetween } from "./map.mjs";
 import { askGC, gcAvailable } from "./gc-relay.mjs";
 import { appliedDamageEntries, applyDamageLabel, attackResolutionNote } from "../rules/damage-application.mjs";
 import { rollEvidence } from "../rules/outcomes.mjs";
-import { getOperationJournal } from "../services/operation-journal.mjs";
+import { getOperationJournal, selectCardOperationId } from "../services/operation-journal.mjs";
 
 /** Whether a player who owns this agent is connected: the GC then leaves the response to that player. */
 const playerPresent = actor =>
@@ -135,18 +135,19 @@ export async function reportIncomingDefense(
   try {
     if (globalThis.game?.user?.isGM) {
       const journal = getOperationJournal();
-      const baseOpId = `${message.uuid || message.id}:defense:${target.uuid}`;
-      const evtId = `${baseOpId}:seq${submissionSeq}:${evidence}:${plan.total}:${value.cover}:${value.coverBonus ?? 0}`;
+      const baseOpId = `${message.flags?.spycraft2?.attackContext?.operationId || message.id || message.uuid}:defense:seq${submissionSeq}`;
+      const liveMsg = globalThis.game?.messages?.get?.(message.id) ?? message;
+      const isRecordedOnCard = Number(liveMsg?.flags?.spycraft2?.incomingDefense?.submissionSeq) >= submissionSeq;
+      const evtId = selectCardOperationId((await journal.readAll())?.entries, baseOpId, { isRecordedOnCard });
       const exec = await journal.execute({
         operationId: evtId,
         eventId: evtId,
         parentId: message.flags?.spycraft2?.attackContext?.operationId || null,
         kind: "defense",
-        rollEvidence: evidence,
         requireLeadGC: true,
         work: async ({ recordReceipt }) => {
           await askGC("markCard", { messageId: message.id, key: "incomingDefense", value });
-          await recordReceipt({ stepId: "send-defense", summary: loc`Defense ${plan.total} sent` });
+          await recordReceipt({ stepId: "send-defense", summary: loc`Defense sent` });
           return true;
         }
       });
