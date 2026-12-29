@@ -651,3 +651,222 @@ test("#839 60-combatant order keeps single-line rows and reveals the acting row 
   expect(result.revealed).toBe(true);
   expect(result.actingInView).toBe(true);
 });
+
+test("#839 acting +N picker shows Active now for Prone, Sprawled, Shaken and timed conditions with Undo and focus handling", async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 1366, height: 900 });
+  const env = createEnvironment();
+  const renderConsole = (statuses, timedLabel = "2 rounds") => {
+    const names = {
+      prone: "Prone",
+      sprawled: "Sprawled",
+      "shaken-1": "Shaken I",
+      blind: "Blind"
+    };
+    const tags = statuses.map(id => ({
+      id,
+      name: names[id] ?? id,
+      left: id === "blind" ? timedLabel : "",
+      remove: `Remove ${names[id] ?? id}`
+    }));
+    const extraCount = tags.length > 1 ? tags.length - 1 : 0;
+    const extraList = tags
+      .slice(1)
+      .map(t => (t.left ? `${t.name} · ${t.left}` : t.name))
+      .join(", ");
+    const combatCtx = makeCombatContext({ connectedPlayer: false, weaponCount: 1, combatantCount: 6 });
+    combatCtx.combat.mobs = [];
+    combatCtx.combat.acting.id = "c0";
+    combatCtx.combat.acting.name = "Bracken — Animal Partner";
+    combatCtx.combat.acting.conditionTags = tags;
+    combatCtx.combat.acting.conditionsMoreCount = extraCount;
+    combatCtx.combat.acting.conditionsMoreLabel = extraCount
+      ? `${extraCount} more conditions: ${extraList}. Open conditions picker`
+      : "";
+    combatCtx.combat.acting.conditionsMoreTip = combatCtx.combat.acting.conditionsMoreLabel;
+    const combatHtml = env.render("systems/spycraft2/templates/apps/gc-console-combat.hbs", combatCtx, {
+      root: combatCtx
+    });
+    return makeShellHtml({ compact: true, combatHtml, narrow: false });
+  };
+
+  const initialHtml = renderConsole(["prone", "sprawled", "shaken-1", "blind"]);
+  await page.setContent(
+    `<body class="theme-dark"><style>*{box-sizing:border-box} body{margin:0} img{display:block} li{margin:0 0 4px} .application{width:480px;height:752px;display:flex;flex-direction:column} .window-content{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column} ${css}</style><div id="interface" class="theme-dark"><div id="gc-console-active" class="application spycraft2 gc-console gc-missions sidebar-popout theme-dark"><div class="window-content">${initialHtml}</div></div></div></body>`
+  );
+  await page.addScriptTag({ content: paletteBundle });
+  await page.exposeFunction("renderUpdatedConsole", statuses => renderConsole(statuses));
+
+  await page.evaluate(async () => {
+    window.__undoPosts = [];
+    window.__warns = [];
+    window.CONFIG = {
+      statusEffects: [
+        { id: "flat-footed", name: "Flat-footed" },
+        { id: "vulnerable", name: "Vulnerable" },
+        { id: "stunned", name: "Stunned" },
+        { id: "bleeding", name: "Bleeding" },
+        { id: "dazed", name: "Dazed" },
+        { id: "prone", name: "Prone" },
+        { id: "sprawled", name: "Sprawled" },
+        { id: "shaken-1", name: "Shaken I" },
+        { id: "blind", name: "Blind" }
+      ],
+      specialStatusEffects: { DEFEATED: "dead" }
+    };
+    window.foundry = { utils: { hasProperty: () => false, randomID: () => "id-1" } };
+    window.ui = {
+      notifications: {
+        info() {},
+        warn(m) {
+          window.__warns.push(String(m));
+        },
+        error(m) {
+          window.__warns.push(String(m));
+        }
+      }
+    };
+    window.ChatMessage = {
+      getWhisperRecipients: () => [{ id: "gm1" }],
+      create: async data => {
+        window.__undoPosts.push(data);
+        return { id: `undo-${window.__undoPosts.length}`, flags: data.flags ?? {}, update: async () => {} };
+      }
+    };
+    const makeEffect = (id, status, duration = null) => ({
+      id,
+      name: status,
+      active: true,
+      disabled: false,
+      isSuppressed: false,
+      statuses: new Set([status]),
+      changes: [],
+      ...(duration ? { duration } : {}),
+      toObject() {
+        return {
+          _id: this.id,
+          name: this.name,
+          statuses: [...this.statuses],
+          changes: [],
+          ...(this.duration ? { duration: structuredClone(this.duration) } : {})
+        };
+      }
+    });
+    const actor = {
+      id: "a0",
+      uuid: "Actor.a0",
+      name: "Bracken — Animal Partner",
+      type: "agent",
+      isOwner: true,
+      statuses: new Set(["prone", "sprawled", "shaken-1", "blind"]),
+      effects: [
+        makeEffect("eff-prone", "prone"),
+        makeEffect("eff-sprawled", "sprawled"),
+        makeEffect("eff-shaken", "shaken-1"),
+        makeEffect("eff-blind", "blind", { value: 2, label: "2 rounds", expired: false })
+      ],
+      system: {},
+      flags: { spycraft2: {} },
+      getFlag: () => null,
+      toObject() {
+        return {
+          system: structuredClone(this.system),
+          flags: structuredClone(this.flags),
+          effects: this.effects.map(e => e.toObject())
+        };
+      },
+      async deleteEmbeddedDocuments(_, ids) {
+        for (const eid of ids) {
+          const idx = this.effects.findIndex(e => e.id === eid);
+          if (idx >= 0) {
+            for (const s of this.effects[idx].statuses) this.statuses.delete(s);
+            this.effects.splice(idx, 1);
+          }
+        }
+        const html = await window.renderUpdatedConsole([...this.statuses]);
+        document.querySelector("#gc-console-active .window-content").innerHTML = html;
+        window.SC2ConsolePalette.mountOrderPalettes(document.getElementById("gc-console-active"), window.game.combat);
+      }
+    };
+    const list = [
+      {
+        id: "c0",
+        name: "Bracken — Animal Partner",
+        hidden: false,
+        actor
+      }
+    ];
+    list.get = id => list.find(x => x.id === id) ?? null;
+    const combat = { id: "fight-active", combatants: list, turns: list };
+    const combats = [combat];
+    combats.get = id => (id === combat.id ? combat : null);
+    window.game = {
+      user: { id: "gm1", isGM: true },
+      settings: { get: (_, k) => (k === "conditionFavorites" ? [] : false) },
+      i18n: { localize: k => k },
+      combat,
+      combats
+    };
+    window.SC2ConsolePalette.mountOrderPalettes(document.getElementById("gc-console-active"), combat);
+  });
+
+  // 1) Row's own Conditions button does NOT show "Active now" or Prone/Sprawled in general groups.
+  const rowCondBtn = page.locator('.gc-combat-rows button[data-action="openConditions"][data-combatant="c0"]');
+  await rowCondBtn.click();
+  const drawer = page.locator(".sc2-drawer");
+  await expect(drawer).toBeVisible();
+  await expect(drawer.locator(".sc2-condition-active")).toHaveCount(0);
+  await expect(drawer.locator('.sc2-condition-list button[data-condition-id="prone"]')).toHaveCount(0);
+  await expect(drawer.locator('.sc2-condition-list button[data-condition-id="sprawled"]')).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+
+  // 2) Acting "+N" button opens the picker with "Active now" first, containing Prone, Sprawled, Shaken I, and timed Blind.
+  const actingMoreBtn = page.locator('button[data-action="actingConditions"][data-combatant="c0"]');
+  await actingMoreBtn.click();
+  await expect(drawer).toBeVisible();
+  const activeGroup = drawer.locator(".sc2-condition-active");
+  await expect(activeGroup).toBeVisible();
+  await expect(activeGroup.getByRole("button", { name: "Remove Prone" })).toHaveText("Prone");
+  await expect(activeGroup.getByRole("button", { name: "Remove Sprawled" })).toHaveText("Sprawled");
+  await expect(activeGroup.getByRole("button", { name: "Remove Shaken I" })).toHaveText("Shaken I");
+  await expect(activeGroup.getByRole("button", { name: "Remove Blind" })).toHaveText("Blind · 2 rounds");
+
+  // 3) Remove Prone by mouse -> picker stays open, Undo posted, focus moves to next button (Sprawled).
+  await activeGroup.getByRole("button", { name: "Remove Prone" }).click();
+  await expect(drawer).toBeVisible();
+  await expect(activeGroup.getByRole("button", { name: "Remove Prone" })).toHaveCount(0);
+  await expect(activeGroup.getByRole("button", { name: "Remove Sprawled" })).toBeFocused();
+
+  // 4) Remove Sprawled by keyboard (Enter) -> picker stays open, Undo posted, focus moves to Shaken I.
+  await page.keyboard.press("Enter");
+  await expect(drawer).toBeVisible();
+  await expect(activeGroup.getByRole("button", { name: "Remove Sprawled" })).toHaveCount(0);
+  await expect(activeGroup.getByRole("button", { name: "Remove Shaken I" })).toBeFocused();
+
+  // 5) Remove Shaken I by keyboard -> only Blind remains so "+N" disappears from acting block; picker stays open, focus moves to Blind.
+  await page.keyboard.press("Enter");
+  await expect(drawer).toBeVisible();
+  await expect(page.locator('button[data-action="actingConditions"]')).toHaveCount(0);
+  await expect(activeGroup.getByRole("button", { name: "Remove Blind" })).toBeFocused();
+
+  // 6) Remove last condition (Blind) -> Active now disappears, picker stays open, focus moves to live anchor (row Conditions button).
+  await page.keyboard.press("Enter");
+  await expect(drawer).toBeVisible();
+  await expect(drawer.locator(".sc2-condition-active")).toHaveCount(0);
+  await expect(page.locator('.gc-combat-rows button[data-action="openConditions"][data-combatant="c0"]')).toBeFocused();
+
+  // Verify Undo messages were created with the actingClearCondition wording for every removal.
+  const undoLabels = await page.evaluate(() => window.__undoPosts.map(p => p.flags?.spycraft2?.undo?.label ?? ""));
+  expect(undoLabels).toEqual([
+    "Remove Prone: Bracken — Animal Partner",
+    "Remove Sprawled: Bracken — Animal Partner",
+    "Remove Shaken I: Bracken — Animal Partner",
+    "Remove Blind: Bracken — Animal Partner"
+  ]);
+  expect(await page.evaluate(() => window.__warns)).toEqual([]);
+
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+});

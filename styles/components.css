@@ -1831,6 +1831,7 @@ body:has(:is(.application.dialog, .sc2-dialog):not([hidden], dialog:not([open]))
   padding: 0;
   background: transparent;
 }
+.sc2-condition-active,
 .sc2-condition-shaken,
 .sc2-condition-favorites {
   display: flex;
@@ -1838,4 +1839,8 @@ body:has(:is(.application.dialog, .sc2-dialog):not([hidden], dialog:not([open]))
   align-items: center;
   gap: 4px;
   flex-basis: 100%;
+}
+.sc2-condition-active-label {
+  flex-basis: 100%;
+  font-size: var(--sc2-text-s);
 }
