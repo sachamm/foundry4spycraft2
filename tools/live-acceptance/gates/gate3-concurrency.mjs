@@ -2160,8 +2160,9 @@ export async function runGate3ConcurrencyChecks({
 
         if (!opened.opened) {
           return {
-            status: "not-tested",
-            reason: "mobAttackDialog did not open for the Dock Guard group on the active combat turn.",
+            status: "fail",
+            reason:
+              "Precondition not observed: mobAttackDialog did not open for the Dock Guard group on the active combat turn.",
             evidence: opened
           };
         }
