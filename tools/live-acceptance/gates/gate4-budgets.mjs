@@ -3000,9 +3000,17 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           .evaluate(
             async ({ fx, wId }) => {
               const scene = globalThis.game.scenes.get(fx.scenes.tactical);
-              if (wId) await globalThis.game.actors.get(fx.npcs.special)?.deleteEmbeddedDocuments("Item", [wId]);
+              // Remove suppression Region(s) first and wait until gone before deleting the source weapon,
+              // so cleanupFire does not race with our deleteEmbeddedDocuments("Region", ...).
               const regs = [...(scene?.regions ?? [])].filter(r => r.flags?.spycraft2?.suppression).map(r => r.id);
-              if (regs.length) await scene.deleteEmbeddedDocuments("Region", regs);
+              if (regs.length) {
+                await scene.deleteEmbeddedDocuments("Region", regs);
+                for (let i = 0; i < 30; i++) {
+                  if (regs.every(id => !scene.regions.has(id))) break;
+                  await new Promise(r => setTimeout(r, 50));
+                }
+              }
+              if (wId) await globalThis.game.actors.get(fx.npcs.special)?.deleteEmbeddedDocuments("Item", [wId]);
             },
             { fx: fixtures, wId: tempWeaponId }
           )

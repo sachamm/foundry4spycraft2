@@ -301,6 +301,7 @@ async function main() {
     console.log(
       `  Checks: ${summary.counts.pass} pass, ${summary.counts.fail} fail, ${summary.counts["not-tested"]} not-tested`
     );
+    console.log(`  Spycraft errors: ${summary.spycraftPageErrors} page, ${summary.spycraftConsoleErrors} console`);
     console.log(`  JSON report: ${jsonPath}`);
     console.log(`  Markdown report: ${mdPath}`);
     if (!summary.ok) process.exitCode = 1;

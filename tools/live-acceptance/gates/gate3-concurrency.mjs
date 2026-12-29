@@ -2518,11 +2518,19 @@ export async function runGate3ConcurrencyChecks({
           .evaluate(
             async ({ fx, wId, zId }) => {
               const scene = globalThis.game.scenes.get(fx.scenes.tactical);
-              if (wId) await globalThis.game.actors.get(fx.npcs.special)?.deleteEmbeddedDocuments("Item", [wId]);
+              // Remove suppression Region first and wait until gone before deleting the source weapon.
               if (zId) {
                 const reg = [...(scene?.regions ?? [])].find(r => r.flags?.spycraft2?.suppression?.messageUuid === zId);
-                if (reg) await scene.deleteEmbeddedDocuments("Region", [reg.id]);
+                if (reg) {
+                  const regId = reg.id;
+                  await scene.deleteEmbeddedDocuments("Region", [regId]);
+                  for (let i = 0; i < 30; i++) {
+                    if (!scene.regions.has(regId)) break;
+                    await new Promise(r => setTimeout(r, 50));
+                  }
+                }
               }
+              if (wId) await globalThis.game.actors.get(fx.npcs.special)?.deleteEmbeddedDocuments("Item", [wId]);
             },
             { fx: fixtures, wId: tempWeaponId, zId: placedZoneId }
           )
