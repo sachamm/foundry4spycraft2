@@ -137,7 +137,10 @@
     <div class="npc-saves-row">
       {{#each saves}}<button type="button" class="sc2-action" data-action="rollSave" data-save="{{key}}" {{sc2tip tip}}>{{label}} {{sc2signed total}}</button>{{/each}}
       <button type="button" class="sc2-action" data-action="rollNpcSkill">{{localize "SPYCRAFT.Template.ActorNpcSheet.SkillCheck"}}</button>
-      <button type="button" class="sc2-action" data-action="manageDisposition">{{localize "SPYCRAFT.Template.ActorNpcSheet.Disposition"}} ({{gcPlay.baseDisposition}}{{#each gcPlay.dispositions}}; {{name}}: {{grade}}{{/each}})</button>
+      <button type="button" class="sc2-action" data-action="manageDisposition"
+        aria-label="{{localize 'SPYCRAFT.Template.ActorNpcSheet.Disposition'}} ({{gcPlay.baseDisposition}}{{#each gcPlay.dispositions}}; {{name}}: {{grade}}{{/each}})"
+        data-tooltip="{{localize 'SPYCRAFT.Template.ActorNpcSheet.Disposition'}} ({{gcPlay.baseDisposition}}{{#each gcPlay.dispositions}}; {{name}}: {{grade}}{{/each}})"><span
+        class="npc-disposition-label">{{localize "SPYCRAFT.Template.ActorNpcSheet.Disposition"}} ({{gcPlay.baseDisposition}}{{#each gcPlay.dispositions}}; {{name}}: {{grade}}{{/each}})</span></button>
     </div>
     {{#if system.npcProfile.enabled}}{{#if npc.skills.length}}<p class="npc-skill-line"><b>{{localize "SPYCRAFT.Template.ActorNpcBuilder.Skills"}}</b> {{#each npc.skills}}<button type="button" class="sc2-action" data-action="rollNpcSkill" data-skill="{{key}}" {{sc2tip tip}}>{{lookup ../npc.skillOptions key}} {{sc2signed resolved.bonus}}</button>{{#unless @last}}, {{/unless}}{{/each}}</p>{{/if}}{{/if}}
   </div>

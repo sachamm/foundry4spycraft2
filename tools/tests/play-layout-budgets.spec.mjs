@@ -21,7 +21,8 @@ function makeNpcContext({
   weapons = 3,
   flatFooted = true,
   dexterityLost = flatFooted ? 2 : 0,
-  dodgeLost = 0
+  dodgeLost = 0,
+  dispositions = []
 } = {}) {
   const weaponDefs = [
     { name: "Backup Derringer", damage: "1d6", facts: "threat 19–20 · error 1 · range 10 ft." },
@@ -43,7 +44,7 @@ function makeNpcContext({
     defense: { total: 12, dexterity: 0, dodgeLost },
     initiative: { total: 3 },
     bab: 4,
-    vitality: { value: 42, max: 16 },
+    vitality: { value: 16, max: 42 },
     wounds: { value: 14, max: 15 },
     npcProfile: { enabled: graded },
     conditionContext: flatFooted ? { flatFooted: true } : {},
@@ -61,7 +62,7 @@ function makeNpcContext({
     system,
     vulnerableDefenseNote,
     showVulnerableNote: !!vulnerableDefenseNote,
-    healthChip: special ? "Vitality 42/16 · Wounds 14/15" : "Damage save +4 · DC 14 (Standing)",
+    healthChip: special ? "Vitality 16/42 · Wounds 14/15" : "Damage save +4 · DC 14 (Standing)",
     conditionStamps: npcConditionStamps(system, flatFooted ? ["Flat-footed"] : []),
     weapons: weaponRows,
     abilities: [
@@ -95,7 +96,7 @@ function makeNpcContext({
     gcPlay: {
       special,
       baseDisposition: "neutral",
-      dispositions: [],
+      dispositions,
       damage: {
         bonus: 4,
         nextDC: 14,
@@ -192,6 +193,102 @@ for (const branch of [
     expect(metrics.throughActionsHeight).toBeLessThanOrEqual(536);
   });
 }
+
+test("W4.3 NPC saves row keeps Disposition on one row under wide fonts, long disposition lists, and 420px minimum width", async ({
+  page
+}) => {
+  const longDispositions = [
+    { name: "Luka Petrov", grade: "helpful" },
+    { name: "Noor Al-Masri", grade: "unfriendly" }
+  ];
+  const expectedFullLabel = "Disposition (neutral; Luka Petrov: helpful; Noor Al-Masri: unfriendly)";
+  const wideFontCss = `body { margin: 0; font: 14px/1.4 Verdana, sans-serif; } .spycraft2-sheet.npc { letter-spacing: 0.05em; }`;
+
+  for (const branch of [
+    { name: "graded Standard NPC", special: false, graded: true, promoted: false, npcType: "standard" },
+    { name: "ungraded Standard NPC", special: false, graded: false, promoted: false, npcType: "standard" },
+    { name: "graded Special NPC", special: true, graded: true, promoted: false, npcType: "special" },
+    { name: "ungraded Special NPC", special: true, graded: false, promoted: false, npcType: "special" },
+    {
+      name: "promoted NPC",
+      special: true,
+      graded: true,
+      promoted: true,
+      npcType: "standard",
+      actorName: "Promoted Viper Operative"
+    },
+    {
+      name: "partner NPC",
+      special: true,
+      graded: false,
+      promoted: false,
+      npcType: "animal",
+      actorName: "Bracken — Animal Partner"
+    }
+  ]) {
+    await page.setViewportSize({ width: 480, height: 640 });
+    const html = createEnvironment().render(
+      "systems/spycraft2/templates/actor/npc-sheet.hbs",
+      makeNpcContext({ ...branch, dispositions: longDispositions })
+    );
+    await page.setContent(
+      `<style>${css} ${wideFontCss}</style><div class="spycraft2 sheet npc application play-mode" style="width:480px"><div class="window-content" style="padding:8px">${html}</div></div>`
+    );
+    const dispBtn = page.locator('.npc-saves-row [data-action="manageDisposition"]');
+    await expect(dispBtn).toHaveAttribute("aria-label", expectedFullLabel);
+    await expect(dispBtn).toHaveAttribute("data-tooltip", expectedFullLabel);
+    const metrics = await page.evaluate(() => {
+      const sheet = document.querySelector(".spycraft2-sheet.npc");
+      const row = sheet.querySelector(".npc-saves-row");
+      const buttons = [...row.querySelectorAll("button")].map(b => b.getBoundingClientRect());
+      const overlap = buttons.some((rect, i) => i > 0 && rect.left < buttons[i - 1].right - 0.5);
+      const sameRow = buttons.every(rect => Math.abs(rect.top - buttons[0].top) <= 4);
+      const actions = sheet.querySelector(".npc-actions").getBoundingClientRect();
+      return {
+        sameRow,
+        overlap,
+        rowOverflowX: row.scrollWidth > row.clientWidth + 1,
+        sheetOverflowX: sheet.scrollWidth > sheet.clientWidth + 1,
+        throughActionsHeight: Math.round(actions.bottom - sheet.getBoundingClientRect().top)
+      };
+    });
+    expect(metrics.sameRow, `${branch.name} wide-font sameRow`).toBe(true);
+    expect(metrics.overlap, `${branch.name} wide-font overlap`).toBe(false);
+    expect(metrics.rowOverflowX, `${branch.name} wide-font rowOverflowX`).toBe(false);
+    expect(metrics.sheetOverflowX, `${branch.name} wide-font sheetOverflowX`).toBe(false);
+    expect(metrics.throughActionsHeight, `${branch.name} wide-font height`).toBeLessThanOrEqual(536);
+  }
+
+  // At the 420px minimum width, the saves row stays free of overlap and sideways overflow.
+  await page.setViewportSize({ width: 420, height: 640 });
+  const minWidthHtml = createEnvironment().render(
+    "systems/spycraft2/templates/actor/npc-sheet.hbs",
+    makeNpcContext({ special: true, graded: true, dispositions: longDispositions })
+  );
+  await page.setContent(
+    `<style>${css} body { margin: 0; font: 14px/1.4 "Signika", system-ui, sans-serif; }</style><div class="spycraft2 sheet npc application play-mode" style="width:420px"><div class="window-content" style="padding:8px">${minWidthHtml}</div></div>`
+  );
+  const minMetrics = await page.evaluate(() => {
+    const sheet = document.querySelector(".spycraft2-sheet.npc");
+    const row = sheet.querySelector(".npc-saves-row");
+    const buttons = [...row.querySelectorAll("button")].map(b => b.getBoundingClientRect());
+    const overlap = buttons.some((rect, i) => i > 0 && rect.left < buttons[i - 1].right - 0.5);
+    const sameRow = buttons.every(rect => Math.abs(rect.top - buttons[0].top) <= 4);
+    const dispBtn = row.querySelector('[data-action="manageDisposition"]').getBoundingClientRect();
+    return {
+      sameRow,
+      overlap,
+      dispHeight: Math.round(dispBtn.height),
+      rowOverflowX: row.scrollWidth > row.clientWidth + 1,
+      sheetOverflowX: sheet.scrollWidth > sheet.clientWidth + 1
+    };
+  });
+  expect(minMetrics.sameRow).toBe(true);
+  expect(minMetrics.overlap).toBe(false);
+  expect(minMetrics.dispHeight).toBeGreaterThanOrEqual(26);
+  expect(minMetrics.rowOverflowX).toBe(false);
+  expect(minMetrics.sheetOverflowX).toBe(false);
+});
 
 test("W4.2b Agent Play consolidates multiple context lines and keeps 4 primary turn buttons + More actions", async ({
   page

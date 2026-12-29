@@ -77,7 +77,7 @@
 }
 .spycraft2.sheet.npc .sheet-header {
   gap: 6px;
-  padding-bottom: 4px;
+  padding-bottom: 2px;
 }
 .spycraft2.sheet.npc .sheet-header .portrait {
   width: 44px;
@@ -143,7 +143,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 2px 4px;
-  margin: 2px 0;
+  margin: 1px 0;
 }
 .spycraft2.sheet.npc .npc-damage-strip .sc2-field {
   display: inline-flex;
@@ -169,7 +169,12 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 8px;
+  gap: 2px 6px;
+}
+.spycraft2.sheet.npc .npc-special-meters button {
+  min-height: 26px;
+  padding: 1px 6px;
+  font-size: var(--sc2-text-s);
 }
 .spycraft2.sheet.npc .npc-special-meters .sc2-pair {
   display: inline-flex;
@@ -191,15 +196,32 @@
 }
 .spycraft2.sheet.npc .npc-saves-row {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 3px;
+  min-width: 0;
 }
 .spycraft2.sheet.npc .npc-saves-row button,
 .spycraft2.sheet.npc .npc-skill-line button {
   min-height: 26px;
   padding: 1px 5px;
   font-size: var(--sc2-text-s);
+}
+.spycraft2.sheet.npc .npc-saves-row button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.spycraft2.sheet.npc .npc-saves-row [data-action="manageDisposition"] {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+.spycraft2.sheet.npc .npc-saves-row .npc-disposition-label {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .spycraft2.sheet.npc .npc-skill-line {
   margin: 2px 0 0;
