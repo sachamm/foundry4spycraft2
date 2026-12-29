@@ -450,75 +450,74 @@ export async function runGate3ConcurrencyChecks({
           return { ok: true };
         };
 
-        // --- Part A: Aim -> Undo refund -> re-Aim -> target displacement (> 5 ft.) + reload invalidation ---
+        // --- Part A: Aim -> action-pip refund (toggleHalfAction) -> re-Aim -> target displacement (> 5 ft.) + reload invalidation ---
         const aimClick1 = await clickAim();
         if (!aimClick1.ok) {
           return { status: "fail", reason: `Precondition not observed: ${aimClick1.reason}`, evidence: prep };
         }
         const afterAim1 = await lead.page.evaluate(
-          ({ fx, beforeIds, cId }) => {
+          ({ fx, cId }) => {
             const g = globalThis.game;
             const actor = g.actors.get(fx.p1SampleId);
             const combatant = g.combats.get(fx.combatId)?.combatants.get(cId);
-            const prev = new Set(beforeIds);
-            const undoMsg = [...g.messages.values()].reverse().find(m => !prev.has(m.id) && m.flags?.spycraft2?.undo);
             return {
               hasAimFlag: Boolean(actor.getFlag("spycraft2", "aim")),
-              actionsUsed: Number(combatant?.getFlag?.("spycraft2", "actions")?.used ?? 0),
-              undoMsgId: undoMsg?.id ?? null
+              actionsUsed: Number(combatant?.getFlag?.("spycraft2", "actions")?.used ?? 0)
             };
           },
-          { fx: fixtures, beforeIds: prep.beforeIds, cId: prep.combatantId }
+          { fx: fixtures, cId: prep.combatantId }
         );
-        if (!afterAim1.hasAimFlag || !afterAim1.undoMsgId || afterAim1.actionsUsed <= prep.actionsBefore) {
+        if (!afterAim1.hasAimFlag || afterAim1.actionsUsed <= prep.actionsBefore) {
           return {
             status: "fail",
-            reason: `Precondition not observed: Aim did not set flag, spend action, and post Undo card (${JSON.stringify(afterAim1)}).`,
+            reason: `Precondition not observed: Aim did not set flag and spend half-action (${JSON.stringify(afterAim1)}).`,
             evidence: { prep, afterAim1 }
           };
         }
 
-        const aimUndoBtn = lead.page
-          .locator(`.chat-message[data-message-id="${afterAim1.undoMsgId}"] button`)
-          .filter({ hasText: /Undo/i })
+        // Refund the spent half-action pip on the real Play sheet -> must refund action AND clear Aim via aimAfterActionRefund.
+        const aimPipBtn = lead.page
+          .locator('.spycraft2.sheet.agent [data-action="toggleHalfAction"][data-index="0"]')
           .first();
-        if ((await aimUndoBtn.count()) === 0) {
+        if ((await aimPipBtn.count()) === 0) {
           return {
             status: "fail",
-            reason: "Precondition not observed: Aim Undo button missing on chat card.",
+            reason:
+              "Precondition not observed: [data-action='toggleHalfAction'][data-index='0'] missing on Play sheet.",
             evidence: afterAim1
           };
         }
-        await aimUndoBtn.click({ timeout: 5000 });
+        await aimPipBtn.click({ timeout: 5000 });
         await lead.page
           .waitForFunction(
-            mId => globalThis.game?.messages?.get(mId)?.flags?.spycraft2?.undo?.done === true,
-            afterAim1.undoMsgId,
+            ({ fx, cId, expected }) => {
+              const g = globalThis.game;
+              const actor = g?.actors?.get(fx.p1SampleId);
+              const combatant = g?.combats?.get(fx.combatId)?.combatants.get(cId);
+              const used = Number(combatant?.getFlag?.("spycraft2", "actions")?.used ?? 0);
+              return used === expected && actor?.getFlag("spycraft2", "aim") == null;
+            },
+            { fx: fixtures, cId: prep.combatantId, expected: prep.actionsBefore },
             { timeout: 6000 }
           )
           .catch(() => {});
-        const afterAimUndo = await lead.page.evaluate(
-          ({ fx, mId, cId }) => {
+        const afterAimRefund = await lead.page.evaluate(
+          ({ fx, cId }) => {
             const g = globalThis.game;
             const actor = g.actors.get(fx.p1SampleId);
             const combatant = g.combats.get(fx.combatId)?.combatants.get(cId);
             return {
-              undoDone: g.messages.get(mId)?.flags?.spycraft2?.undo?.done === true,
               aimFlag: actor.getFlag("spycraft2", "aim") ?? null,
               actionsUsed: Number(combatant?.getFlag?.("spycraft2", "actions")?.used ?? 0)
             };
           },
-          { fx: fixtures, mId: afterAim1.undoMsgId, cId: prep.combatantId }
+          { fx: fixtures, cId: prep.combatantId }
         );
-        if (
-          !afterAimUndo.undoDone ||
-          afterAimUndo.aimFlag !== null ||
-          afterAimUndo.actionsUsed !== prep.actionsBefore
-        ) {
+        if (afterAimRefund.aimFlag !== null || afterAimRefund.actionsUsed !== prep.actionsBefore) {
           return {
             status: "fail",
-            reason: `Aim Undo did not refund aim flag & half-action (${JSON.stringify(afterAimUndo)}).`,
-            evidence: { prep, afterAim1, afterAimUndo }
+            reason: `Aim action-pip refund did not clear aim flag & refund half-action (${JSON.stringify(afterAimRefund)}).`,
+            evidence: { prep, afterAim1, afterAimRefund }
           };
         }
 
@@ -546,9 +545,7 @@ export async function runGate3ConcurrencyChecks({
           .waitForFunction(
             fx => globalThis.game?.actors?.get(fx.p1SampleId)?.getFlag("spycraft2", "aim") == null,
             fixtures,
-            {
-              timeout: 6000
-            }
+            { timeout: 6000 }
           )
           .catch(() => {});
         const aimAfterReload = await lead.page.evaluate(
@@ -565,7 +562,7 @@ export async function runGate3ConcurrencyChecks({
           { fx: fixtures, pos: origMovePos }
         );
 
-        // --- Part B: Brace (via actor.sheet.options.actions.takeBrace, surface=true) -> Undo refund -> displacement + reload ---
+        // --- Part B: Brace (via actor.sheet.options.actions.takeBrace, surface=true) -> action-pip refund -> displacement + reload ---
         const invokeBrace = async () =>
           lead.page.evaluate(
             async ({ fx, wId, cId }) => {
@@ -574,77 +571,72 @@ export async function runGate3ConcurrencyChecks({
               const combatant = g.combats.get(fx.combatId)?.combatants.get(cId);
               if (combatant) await combatant.unsetFlag("spycraft2", "actions").catch(() => {});
               const actionsBefore = Number(combatant?.getFlag?.("spycraft2", "actions")?.used ?? 0);
-              const prev = new Set([...g.messages.keys()]);
               await actor.sheet.render({ force: true });
               const btn = document.createElement("button");
               btn.dataset.itemId = wId ?? "";
               btn.dataset.surface = "true";
               await actor.sheet.options.actions.takeBrace.call(actor.sheet, new Event("click"), btn);
-              const undoMsg = [...g.messages.values()].reverse().find(m => !prev.has(m.id) && m.flags?.spycraft2?.undo);
+              await actor.sheet.render({ force: true });
               return {
                 braceInvokedViaSheetAction: true,
                 actionsBefore,
                 actionsUsed: Number(combatant?.getFlag?.("spycraft2", "actions")?.used ?? 0),
-                hasBraceFlag: Boolean(actor.getFlag("spycraft2", "brace")),
-                undoMsgId: undoMsg?.id ?? null
+                hasBraceFlag: Boolean(actor.getFlag("spycraft2", "brace"))
               };
             },
             { fx: fixtures, wId: prep.weaponId, cId: prep.combatantId }
           );
 
         const afterBrace1 = await invokeBrace();
-        if (
-          !afterBrace1.hasBraceFlag ||
-          !afterBrace1.undoMsgId ||
-          afterBrace1.actionsUsed <= afterBrace1.actionsBefore
-        ) {
+        if (!afterBrace1.hasBraceFlag || afterBrace1.actionsUsed <= afterBrace1.actionsBefore) {
           return {
             status: "fail",
-            reason: `Precondition not observed: Brace did not set flag, spend action, and post Undo card (${JSON.stringify(afterBrace1)}).`,
-            evidence: { afterAim1, afterAimUndo, aimAfterReload, afterBrace1 }
+            reason: `Precondition not observed: Brace did not set flag and spend half-action (${JSON.stringify(afterBrace1)}).`,
+            evidence: { afterAim1, afterAimRefund, aimAfterReload, afterBrace1 }
           };
         }
-        const braceUndoBtn = lead.page
-          .locator(`.chat-message[data-message-id="${afterBrace1.undoMsgId}"] button`)
-          .filter({ hasText: /Undo/i })
+        await lead.page.waitForTimeout(350);
+        const bracePipBtn = lead.page
+          .locator('.spycraft2.sheet.agent [data-action="toggleHalfAction"][data-index="0"]')
           .first();
-        if ((await braceUndoBtn.count()) === 0) {
+        if ((await bracePipBtn.count()) === 0) {
           return {
             status: "fail",
-            reason: "Precondition not observed: Brace Undo button missing on chat card.",
+            reason: "Precondition not observed: [data-action='toggleHalfAction'][data-index='0'] missing after Brace.",
             evidence: afterBrace1
           };
         }
-        await braceUndoBtn.click({ timeout: 5000 });
+        await bracePipBtn.click({ timeout: 5000 });
         await lead.page
           .waitForFunction(
-            mId => globalThis.game?.messages?.get(mId)?.flags?.spycraft2?.undo?.done === true,
-            afterBrace1.undoMsgId,
+            ({ fx, cId, expected }) => {
+              const g = globalThis.game;
+              const actor = g?.actors?.get(fx.p1SampleId);
+              const combatant = g?.combats?.get(fx.combatId)?.combatants.get(cId);
+              const used = Number(combatant?.getFlag?.("spycraft2", "actions")?.used ?? 0);
+              return used === expected && actor?.getFlag("spycraft2", "brace") == null;
+            },
+            { fx: fixtures, cId: prep.combatantId, expected: afterBrace1.actionsBefore },
             { timeout: 6000 }
           )
           .catch(() => {});
-        const afterBraceUndo = await lead.page.evaluate(
-          ({ fx, mId, cId }) => {
+        const afterBraceRefund = await lead.page.evaluate(
+          ({ fx, cId }) => {
             const g = globalThis.game;
             const actor = g.actors.get(fx.p1SampleId);
             const combatant = g.combats.get(fx.combatId)?.combatants.get(cId);
             return {
-              undoDone: g.messages.get(mId)?.flags?.spycraft2?.undo?.done === true,
               braceFlag: actor.getFlag("spycraft2", "brace") ?? null,
               actionsUsed: Number(combatant?.getFlag?.("spycraft2", "actions")?.used ?? 0)
             };
           },
-          { fx: fixtures, mId: afterBrace1.undoMsgId, cId: prep.combatantId }
+          { fx: fixtures, cId: prep.combatantId }
         );
-        if (
-          !afterBraceUndo.undoDone ||
-          afterBraceUndo.braceFlag !== null ||
-          afterBraceUndo.actionsUsed !== afterBrace1.actionsBefore
-        ) {
+        if (afterBraceRefund.braceFlag !== null || afterBraceRefund.actionsUsed !== afterBrace1.actionsBefore) {
           return {
             status: "fail",
-            reason: `Brace Undo did not refund brace flag & half-action (${JSON.stringify(afterBraceUndo)}).`,
-            evidence: { afterBrace1, afterBraceUndo }
+            reason: `Brace action-pip refund did not clear brace flag & refund half-action (${JSON.stringify(afterBraceRefund)}).`,
+            evidence: { afterBrace1, afterBraceRefund }
           };
         }
 
@@ -672,9 +664,7 @@ export async function runGate3ConcurrencyChecks({
           .waitForFunction(
             fx => globalThis.game?.actors?.get(fx.p1SampleId)?.getFlag("spycraft2", "brace") == null,
             fixtures,
-            {
-              timeout: 6000
-            }
+            { timeout: 6000 }
           )
           .catch(() => {});
         const braceAfterReload = await lead.page.evaluate(
@@ -688,7 +678,7 @@ export async function runGate3ConcurrencyChecks({
           reason: ok
             ? ""
             : `Displacement + reload did not clear Aim/Brace (aimAfterReload=${Boolean(aimAfterReload)}, braceAfterReload=${Boolean(braceAfterReload)}).`,
-          evidence: { afterAim1, afterAimUndo, aimAfterReload, afterBrace1, afterBraceUndo, braceAfterReload }
+          evidence: { afterAim1, afterAimRefund, aimAfterReload, afterBrace1, afterBraceRefund, braceAfterReload }
         };
       } finally {
         await closeOpenWindows(lead.page).catch(() => {});
@@ -1596,6 +1586,8 @@ export async function runGate3ConcurrencyChecks({
     },
     async () => {
       let origTurn = null;
+      let extraTokenId = null;
+      let extraCombatantId = null;
       try {
         await closeOpenWindows(lead.page);
         const prep = await lead.page.evaluate(async fx => {
@@ -1604,7 +1596,32 @@ export async function runGate3ConcurrencyChecks({
           const scene = g.scenes.get(fx.scenes.tactical);
           const combat = g.combats.get(fx.combatId);
           const prevTurn = combat?.turn ?? null;
-          const linkedActor = g.actors.get(fx.npcs.special);
+          const linkedActor = g.actors.get(fx.p1SampleId);
+          const existingTok = [...scene.tokens].find(t => t.actorId === linkedActor.id && t.actorLink === true);
+          if (!linkedActor || !existingTok) {
+            return { ok: false, prevTurn, reason: "Missing linked Agent actor or token." };
+          }
+          // Create a second linked token + combatant of the same Agent so two linked tokens participate in combat.
+          const [dupTok] = await scene.createEmbeddedDocuments("Token", [
+            {
+              actorId: linkedActor.id,
+              actorLink: true,
+              name: `${linkedActor.name} (Linked Copy)`,
+              x: existingTok.x + 100,
+              y: existingTok.y,
+              elevation: existingTok.elevation ?? 0,
+              disposition: existingTok.disposition
+            }
+          ]);
+          const [dupComb] = await combat.createEmbeddedDocuments("Combatant", [
+            {
+              actorId: linkedActor.id,
+              tokenId: dupTok.id,
+              sceneId: scene.id,
+              initiative: 12
+            }
+          ]);
+          combat.setupTurns?.();
           const linkedTokens = [...scene.tokens].filter(t => t.actorId === linkedActor.id && t.actorLink === true);
           const combatants = linkedTokens
             .map(t => [...combat.combatants].find(c => c.tokenId === t.id))
@@ -1613,10 +1630,12 @@ export async function runGate3ConcurrencyChecks({
             return {
               ok: false,
               prevTurn,
-              reason: `Expected >= 2 linked tokens & combatants for Special NPC (got ${linkedTokens.length}/${combatants.length}).`
+              extraTokenId: dupTok.id,
+              extraCombatantId: dupComb.id,
+              reason: `Expected >= 2 linked tokens & combatants for Agent (got ${linkedTokens.length}/${combatants.length}).`
             };
           }
-          // Put the first linked token on turn, clear targets so Take Aim opens the real target-picker dialog guarded by staleStampReason.
+          // Put the first linked token on turn, clear targets so clicking Take Aim opens the real target-picker dialog guarded by staleStampReason.
           const turnIdx = combat.turns.findIndex(c => c.id === combatants[0].id);
           if (turnIdx >= 0) await combat.update({ turn: turnIdx });
           await combatants[0].unsetFlag("spycraft2", "actions").catch(() => {});
@@ -1630,21 +1649,25 @@ export async function runGate3ConcurrencyChecks({
           return {
             ok: true,
             prevTurn,
+            extraTokenId: dupTok.id,
+            extraCombatantId: dupComb.id,
             linkedTokenCount: linkedTokens.length,
             distinctStamps: stampA.combatantId !== stampB.combatantId,
             beforeMsgCount: g.messages.size
           };
         }, fixtures);
         origTurn = prep.prevTurn ?? null;
+        extraTokenId = prep.extraTokenId ?? null;
+        extraCombatantId = prep.extraCombatantId ?? null;
         if (!prep.ok) return { status: "fail", reason: prep.reason, evidence: prep };
         await lead.page.waitForTimeout(500);
 
-        // Open the real Aim target-picker dialog from the Special NPC sheet
-        const aimBtn = lead.page.locator('.spycraft2.sheet [data-action="takeAim"]').first();
+        // Click the real Aim button on the Agent Play sheet to open the real target-picker dialog (guarded by staleStampReason)
+        const aimBtn = lead.page.locator('.spycraft2.sheet.agent [data-action="takeAim"]').first();
         if ((await aimBtn.count()) === 0) {
           return {
             status: "fail",
-            reason: "Precondition not observed: [data-action='takeAim'] button missing on Special NPC sheet.",
+            reason: "Precondition not observed: [data-action='takeAim'] button missing on Agent Play sheet.",
             evidence: prep
           };
         }
@@ -1662,9 +1685,20 @@ export async function runGate3ConcurrencyChecks({
         }
 
         // Advance the combat turn while the dialog is open (turn drift!)
-        await lead.page.evaluate(async cid => {
-          await globalThis.game.combats.get(cid)?.nextTurn();
+        const turnMoved = await lead.page.evaluate(async cid => {
+          const combat = globalThis.game.combats.get(cid);
+          const before = combat?.turn ?? null;
+          const next = before !== null ? (before + 1) % combat.turns.length : null;
+          if (next !== null) await combat.update({ turn: next });
+          return { before, after: combat?.turn ?? null, moved: before !== null && combat?.turn !== before };
         }, fixtures.combatId);
+        if (!turnMoved.moved) {
+          return {
+            status: "fail",
+            reason: `Precondition not observed: combat turn did not advance (${JSON.stringify(turnMoved)}).`,
+            evidence: { prep, turnMoved }
+          };
+        }
         await lead.page.waitForTimeout(300);
 
         // Submit the stale dialog and verify refusal + zero document writes
@@ -1674,7 +1708,7 @@ export async function runGate3ConcurrencyChecks({
         const after = await lead.page.evaluate(
           ({ fx, beforeCount }) => {
             const g = globalThis.game;
-            const linkedActor = g.actors.get(fx.npcs.special);
+            const linkedActor = g.actors.get(fx.p1SampleId);
             const openDlg = [...document.querySelectorAll("dialog[open]")].at(-1);
             const validationText = openDlg?.textContent?.trim() ?? "";
             const notifs = [...document.querySelectorAll("#notifications .notification")]
@@ -1707,14 +1741,18 @@ export async function runGate3ConcurrencyChecks({
         await closeOpenWindows(lead.page).catch(() => {});
         await lead.page
           .evaluate(
-            async ({ fx, turn }) => {
+            async ({ fx, turn, tokId, combId }) => {
               const g = globalThis.game;
-              const actor = g.actors.get(fx.npcs.special);
+              const actor = g.actors.get(fx.p1SampleId);
               if (actor?.getFlag("spycraft2", "aim")) await actor.unsetFlag("spycraft2", "aim").catch(() => {});
               const combat = g.combats.get(fx.combatId);
+              if (combId) await combat?.deleteEmbeddedDocuments("Combatant", [combId]).catch(() => {});
+              const scene = g.scenes.get(fx.scenes.tactical);
+              if (tokId) await scene?.deleteEmbeddedDocuments("Token", [tokId]).catch(() => {});
+              combat?.setupTurns?.();
               if (combat && Number.isInteger(turn)) await combat.update({ turn });
             },
-            { fx: fixtures, turn: origTurn }
+            { fx: fixtures, turn: origTurn, tokId: extraTokenId, combId: extraCombatantId }
           )
           .catch(() => {});
       }
