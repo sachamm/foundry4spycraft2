@@ -531,7 +531,10 @@ export async function seedAcceptanceFixtures(gcPage, { initializeGcDice = true }
         tokens: {},
         unlinkedActors: {},
         combat: { round: combat.round, turn: combat.turn },
-        combatants: {}
+        combatants: {},
+        regions: [...tacticalScene.regions].map(r => r.toObject()),
+        walls: [...tacticalScene.walls].map(w => w.toObject()),
+        mission: structuredClone(g.settings.get("spycraft2", "mission") ?? null)
       };
       for (const a of [
         p1Sample,

@@ -324,6 +324,17 @@ export async function resetFixtureHealth(page, fixtures) {
       if (tokenUpdates.length) {
         await scene.updateEmbeddedDocuments("Token", tokenUpdates, { animate: false, teleport: true });
       }
+      // Clear Foundry v14 token movement history so `_movementHistory` returns to the seeded empty array.
+      for (const tokId of Object.keys(base.tokens ?? {})) {
+        const tok = scene?.tokens.get(tokId);
+        if (tok && tok.toObject()._movementHistory?.length > 0) {
+          if (typeof tok.clearMovementHistory === "function") {
+            await tok.clearMovementHistory();
+          } else {
+            await tok.update({ _movementHistory: [] });
+          }
+        }
+      }
 
       const combat = g.combats.get(fx.combatId);
       if (combat) {
@@ -423,6 +434,23 @@ export async function resetFixtureHealth(page, fixtures) {
             diffs.push(`combatant[${cId}] (${c.name}) differs at ${detail}`);
           }
         }
+      }
+      if (scene && Array.isArray(base.regions)) {
+        const curRegions = sortById([...scene.regions].map(r => canonicalize(r.toObject())));
+        const seedRegions = sortById(base.regions.map(r => canonicalize(r)));
+        if (JSON.stringify(curRegions) !== JSON.stringify(seedRegions)) {
+          diffs.push(`tacticalScene.regions differs (${curRegions.length} vs seeded ${seedRegions.length})`);
+        }
+      }
+      if (scene && Array.isArray(base.walls)) {
+        const curWalls = sortById([...scene.walls].map(w => canonicalize(w.toObject())));
+        const seedWalls = sortById(base.walls.map(w => canonicalize(w)));
+        if (JSON.stringify(curWalls) !== JSON.stringify(seedWalls)) {
+          diffs.push(`tacticalScene.walls differs (${curWalls.length} vs seeded ${seedWalls.length})`);
+        }
+      }
+      if (base.mission && canonStr(g.settings.get("spycraft2", "mission")) !== canonStr(base.mission)) {
+        await g.settings.set("spycraft2", "mission", structuredClone(base.mission));
       }
       return { ok: diffs.length === 0, diffs };
     },

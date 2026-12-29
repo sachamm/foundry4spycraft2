@@ -23,6 +23,12 @@ import { createShutdownCoordinator } from "./lib/cleanup.mjs";
 import { addCheck, createReport, writeReportFiles } from "./lib/report.mjs";
 import { FIXTURE_NAMES, seedAcceptanceFixtures } from "./fixtures.mjs";
 import {
+  GATE1_EXPECTED_CHECK_IDS,
+  recordCoreOnlyControlCheck,
+  runGate1EmptyWorldChecks,
+  runGate1PopulatedChecks
+} from "./gates/gate1-layouts.mjs";
+import {
   launchAcceptBrowser,
   openClient,
   resetFixtureHealth,
@@ -30,7 +36,10 @@ import {
   startDisposableFoundry
 } from "./session.mjs";
 
-const AVAILABLE_GATES = [];
+const AVAILABLE_GATES = [1];
+const EXPECTED_CHECK_IDS_BY_GATE = Object.freeze({
+  1: GATE1_EXPECTED_CHECK_IDS
+});
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, "..", "..");
@@ -70,6 +79,8 @@ async function main() {
   const gitMeta = readGitMetadata();
   const harnessSmoke = isHarnessSmokeMode(opts.only);
   const isFullUnfilteredRun = !harnessSmoke && opts.only.length === 0;
+  const expectedCheckIds =
+    !harnessSmoke && opts.only.length === 0 ? opts.gates.flatMap(g => EXPECTED_CHECK_IDS_BY_GATE[g] ?? []) : [];
   const report = createReport({
     meta: {
       gitSha: gitMeta.gitSha,
@@ -80,7 +91,8 @@ async function main() {
       dataDir: opts.dataDir,
       only: opts.only,
       mode: harnessSmoke ? "harness-smoke" : "gates",
-      partial: !harnessSmoke && opts.only.length > 0
+      partial: !harnessSmoke && opts.only.length > 0,
+      expectedCheckIds
     },
     gatesRequested: harnessSmoke ? [] : opts.gates
   });
@@ -307,6 +319,107 @@ async function main() {
           title: "Zero Spycraft-originated page or console errors across all executed checks",
           status: "fail",
           reason: `Observed ${sc2PageErrs.length} Spycraft page error(s) and ${sc2ConsoleErrs.length} Spycraft console error(s) across executed checks.`,
+          evidence: { spycraftPageErrors: sc2PageErrs, spycraftConsoleErrors: sc2ConsoleErrs }
+        });
+      }
+    } else {
+      const runLiveGate1 = opts.gates.includes(1);
+      browser = await launchAcceptBrowser({ headed: opts.headed });
+
+      // Step 1: Run minimal synthetic core-only Foundry control world for Gate 1.
+      let coreControlBaseline = null;
+      if (runLiveGate1) {
+        coordinator.assertNotAborted("core-only control server start");
+        console.log("Running core-only Foundry control world to capture replication baseline...");
+        coreControlBaseline = await runCoreOnlyControlWorld({
+          browser,
+          dataDir: opts.dataDir,
+          foundryAppPath: opts.foundryApp,
+          report,
+          onRegisterCleanup: coordinator.registerCleanup
+        });
+        await recordCoreOnlyControlCheck({ coreControlBaseline, report, only: opts.only });
+      }
+
+      // Step 2: Start disposable Spycraft 2.0 Foundry v14 server in the isolated dataDir.
+      coordinator.assertNotAborted("disposable Foundry server start");
+      console.log(`Starting disposable Foundry v14 server in ${opts.dataDir}...`);
+      foundry = await startDisposableFoundry({
+        repoRoot: REPO_ROOT,
+        dataDir: opts.dataDir,
+        foundryAppPath: opts.foundryApp,
+        onRegisterCleanup: coordinator.registerCleanup
+      });
+      report.meta.foundryVersion = foundry.foundryVersion;
+      report.meta.builtCommit = foundry.builtCommit;
+      const dirtyTag = foundry.gitDirty ? " [DIRTY]" : "";
+      console.log(
+        `Foundry v${foundry.foundryVersion} ready at ${foundry.server.url} (served build ${foundry.builtCommit.slice(0, 8)}${dirtyTag})`
+      );
+
+      // Gate 1 pre-seed empty-world matrix checks run before seeding the world.
+      if (runLiveGate1) {
+        console.log("Running Gate 1 pre-seed empty-world checks...");
+        await runGate1EmptyWorldChecks({
+          browser,
+          baseUrl: foundry.server.url,
+          report,
+          only: opts.only
+        });
+      }
+
+      // Open GC1, seed all deterministic fixtures, and strictly verify them immediately.
+      console.log("Seeding and verifying deterministic #834 live fixtures...");
+      const gcClient = await openClient(browser, {
+        baseUrl: foundry.server.url,
+        username: "Gamemaster",
+        clientName: FIXTURE_NAMES.gc1,
+        report,
+        noCanvas: false,
+        viewport: { width: 1366, height: 768 }
+      });
+
+      const fixtures = await seedAcceptanceFixtures(gcClient.page, { initializeGcDice: !runLiveGate1 });
+      const { seededBaseline: _omittedBaseline, ...publicFixtures } = fixtures;
+      report.fixtures = publicFixtures;
+      console.log(
+        `Fixtures verified: ${fixtures.sampleAgentCount} sample agents, ${fixtures.tokenCount} tokens, ${fixtures.combatantCount} combatants.`
+      );
+
+      const player1Client = await openClient(browser, {
+        baseUrl: foundry.server.url,
+        username: FIXTURE_NAMES.player1,
+        clientName: FIXTURE_NAMES.player1,
+        report,
+        noCanvas: false,
+        viewport: { width: 1366, height: 768 }
+      });
+
+      if (runLiveGate1) {
+        console.log("Running Gate 1 populated layout checks...");
+        await runGate1PopulatedChecks({
+          gcPage: gcClient.page,
+          player1Page: player1Client.page,
+          fixtures,
+          report,
+          outDir,
+          only: opts.only
+        });
+      }
+
+      await player1Client.context.close().catch(() => {});
+      await gcClient.context.close().catch(() => {});
+
+      // Any Spycraft-originated page or console error across any executed gate fails the run explicitly.
+      const sc2PageErrs = (report.pageErrors ?? []).filter(e => e.spycraftOriginated);
+      const sc2ConsoleErrs = (report.consoleErrors ?? []).filter(e => e.spycraftOriginated);
+      if (sc2PageErrs.length > 0 || sc2ConsoleErrs.length > 0) {
+        addCheck(report, {
+          gate: opts.gates[0] ?? 1,
+          id: "zero-spycraft-errors-all-gates",
+          title: "Zero Spycraft-originated page or console errors across all executed gates",
+          status: "fail",
+          reason: `Observed ${sc2PageErrs.length} Spycraft page error(s) and ${sc2ConsoleErrs.length} Spycraft console error(s) across executed gates.`,
           evidence: { spycraftPageErrors: sc2PageErrs, spycraftConsoleErrors: sc2ConsoleErrs }
         });
       }

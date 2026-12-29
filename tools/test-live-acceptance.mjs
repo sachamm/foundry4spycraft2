@@ -97,9 +97,12 @@ test("Report builder enforces strict status validation, sanitizes secrets, and w
   });
 
   const summary = summarizeReport(report);
-  assert.equal(summary.ok, true);
+  // A full unfiltered run with any not-tested check is INCOMPLETE (ok: false), never PASS.
+  assert.equal(summary.ok, false);
+  assert.equal(summary.incomplete, true);
   assert.deepEqual(summary.counts, { pass: 1, fail: 0, "not-tested": 1, total: 2 });
   assert.equal(report.checks[0].evidence.tokenSecret, "[REDACTED]");
+  assert.match(formatMarkdownReport(report), /\*\*Overall:\*\* INCOMPLETE/);
 
   // A Spycraft-originated pageerror or console error fails the overall report even if checks passed
   report.pageErrors.push({
@@ -402,6 +405,19 @@ test("Harness smoke and partial --only reports never masquerade as full gate 1-4
   const partialMd = formatMarkdownReport(partialReport);
   assert.match(partialMd, /Partial Filtered Run/i);
   assert.match(partialMd, /PARTIAL — filtered by --only/);
+
+  // Missing expected check IDs on an unfiltered full run also mark the report INCOMPLETE (ok: false).
+  const missingReport = createReport({
+    meta: { expectedCheckIds: ["g1-a", "g1-b"] },
+    gatesRequested: [1]
+  });
+  addCheck(missingReport, { gate: 1, id: "g1-a", title: "Check A", status: "pass" });
+  const missingSummary = summarizeReport(missingReport);
+  assert.equal(missingSummary.ok, false);
+  assert.equal(missingSummary.incomplete, true);
+  assert.deepEqual(missingSummary.missingCheckIds, ["g1-b"]);
+  assert.match(formatMarkdownReport(missingReport), /\*\*Overall:\*\* INCOMPLETE/);
+  assert.match(formatMarkdownReport(missingReport), /Missing expected checks:\*\* g1-b/);
 
   const explicit = parseAcceptArgs(["--gate=2", "--only=harness-smoke"]);
   assert.equal(explicit.explicitGates, true);
