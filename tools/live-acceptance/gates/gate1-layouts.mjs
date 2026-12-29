@@ -1149,16 +1149,31 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
       const m = await gcPage.evaluate(() => {
         const sidebar = document.querySelector("#sidebar");
         const combatTab = document.querySelector("#combat, .combat-sidebar");
+        const trackerList = combatTab?.querySelector(".combat-tracker, ol") ?? null;
         const r = combatTab?.getBoundingClientRect() ?? sidebar?.getBoundingClientRect();
+        const rows = [...document.querySelectorAll("#combat .combatant, .combat-sidebar .combatant")];
+        const maxRowRight = rows.reduce((max, row) => Math.max(max, row.getBoundingClientRect().right), 0);
+        const overflowingRowCount = r ? rows.filter(row => row.getBoundingClientRect().right > r.right + 2).length : 0;
         return {
           width: r ? Math.round(r.width) : 0,
+          tabRight: r ? Math.round(r.right) : 0,
+          maxRowRight: Math.round(maxRowRight),
+          overflowingRowCount,
           scrollWidth: combatTab ? Math.round(combatTab.scrollWidth) : 0,
           clientWidth: combatTab ? Math.round(combatTab.clientWidth) : 0,
-          combatantsRendered: document.querySelectorAll("#combat .combatant, .combat-sidebar .combatant").length
+          listScrollWidth: trackerList ? Math.round(trackerList.scrollWidth) : 0,
+          listClientWidth: trackerList ? Math.round(trackerList.clientWidth) : 0,
+          combatantsRendered: rows.length
         };
       });
       const shot = await captureScreenshot(gcPage, outDir, "g1-combat-sidebar-300px.png");
-      const ok = m.width >= 280 && m.width <= 320 && m.combatantsRendered >= 12 && m.scrollWidth <= m.clientWidth + 4;
+      const ok =
+        m.width >= 280 &&
+        m.width <= 320 &&
+        m.combatantsRendered >= 12 &&
+        m.scrollWidth <= m.clientWidth + 4 &&
+        m.listScrollWidth <= m.listClientWidth + 4 &&
+        m.overflowingRowCount === 0;
       return {
         status: ok ? "pass" : "fail",
         reason: ok ? "" : `Combat sidebar layout issue: ${JSON.stringify(m)}`,
