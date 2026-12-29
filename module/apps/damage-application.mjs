@@ -4,6 +4,7 @@ import { checkCandidates } from "../rules/check-candidates.mjs";
 import { attackTargetName } from "../rules/outcomes.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import {
+  TARGET_NAME_SLOT,
   canRevealHiddenTargetTo,
   isAttackTargetHidden,
   isTargetGCHidden,
@@ -1484,14 +1485,23 @@ export async function settleAttackResolution(
   // A target the player does not own has it cleared by the GC's client, which checks the card's recorded hit.
   if (outcome.hit && (target?.statuses?.has("flat-footed") || target?.statuses?.has("flatFooted")))
     try {
-      if (target.isOwner)
+      if (target.isOwner) {
+        const targetHidden = resolution?.targetNameHidden === true || isTargetGCHidden(target);
         await withUndo(
           [target],
-          loc`Hit ends ${tokenName(target)}'s flat-footedness`,
+          loc`Hit ends ${targetHidden ? loc`the target` : tokenName(target)}'s flat-footedness`,
           () => setConditionStatus(target, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] }),
-          { flatFootedEndAttackUuid: message.uuid }
+          {
+            flatFootedEndAttackUuid: message.uuid,
+            ...(targetHidden
+              ? {
+                  targetNameHidden: true,
+                  labelTemplate: loc`Hit ends ${TARGET_NAME_SLOT}'s flat-footedness`
+                }
+              : {})
+          }
         );
-      else if (await queueFlatFootedEnd(message, target)) {
+      } else if (await queueFlatFootedEnd(message, target)) {
         if (gcAvailable()) await askGC("endFlatFooted", { messageUuid: message.uuid });
         else
           globalThis.ui?.notifications?.info?.(

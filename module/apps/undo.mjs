@@ -523,7 +523,7 @@ const resultMessages = () => {
  * @param {object} [extra]         { gcDice: dice to give back, damageCard: {messageId, targetUuid},
  *   cardMarks: [{messageId, key}] marks the step set on a card, cleared so the card's button works again }
  */
-export async function withUndo(actors, label, work, extra = {}) {
+export async function withUndo(actors, label, work, extra = {}, { targetNameHidden = false, labelTemplate = "" } = {}) {
   const list = (actors ?? []).filter(actor => actor?.uuid);
   const before = list.map(snapshot);
   const earlierMessages = new Set(resultMessages().map(message => message.id));
@@ -537,9 +537,19 @@ export async function withUndo(actors, label, work, extra = {}) {
   }
   for (const row of rows) watched.delete(row);
   try {
-    const entries = list.map((actor, index) => undoEntry(actor, before[index], snapshot(actor))).filter(Boolean);
+    const rawEntries = list.map((actor, index) => undoEntry(actor, before[index], snapshot(actor))).filter(Boolean);
     // A step that failed part way still leaves a note for what it did write, without the extras it never reached.
-    const more = failure ? {} : typeof extra === "function" ? extra(result) : extra;
+    const extraObj = typeof extra === "function" ? (failure ? {} : extra(result)) : (extra ?? {});
+    const hideNames = targetNameHidden === true || extraObj?.targetNameHidden === true;
+    const baseTemplate = labelTemplate || extraObj?.labelTemplate || "";
+    const hiddenMeta = hideNames
+      ? {
+          targetNameHidden: true,
+          ...(baseTemplate ? { labelTemplate: failure ? loc`${baseTemplate} (stopped part way)` : baseTemplate } : {})
+        }
+      : {};
+    const more = failure ? hiddenMeta : { ...extraObj, ...hiddenMeta };
+    const entries = hideNames ? rawEntries.map(entry => ({ ...entry, name: loc`the target` })) : rawEntries;
     const named = failure ? loc`${label} (stopped part way)` : label;
     // A nested effect can roll and apply a standard NPC's save without returning its card to the outer step.
     const saves = resultMessages()

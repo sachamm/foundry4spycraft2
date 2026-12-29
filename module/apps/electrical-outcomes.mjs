@@ -1,5 +1,6 @@
 import { Refusal } from "../error-notices.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
+import { TARGET_NAME_SLOT, isTargetGCHidden } from "../rules/target-visibility.mjs";
 import { electricalFailure } from "../rules/damage-types.mjs";
 import { same } from "../rules/equal.mjs";
 import { countContextFor } from "../documents/actor/count-shifts.mjs";
@@ -157,8 +158,14 @@ export async function applyElectricalOutcome(actor, message, { undo = true } = {
         },
         { messages: [message] }
       );
+    const targetHidden = message.flags?.spycraft2?.targetNameHidden === true || isTargetGCHidden(actor);
     let plan = undo
-      ? await withUndo([actor], loc`Electrical conditions: ${characterName(actor)}`, prepareConditions)
+      ? await withUndo(
+          [actor],
+          loc`Electrical conditions: ${targetHidden ? loc`the target` : characterName(actor)}`,
+          prepareConditions,
+          targetHidden ? { targetNameHidden: true, labelTemplate: loc`Electrical conditions: ${TARGET_NAME_SLOT}` } : {}
+        )
       : await prepareConditions();
     if (!plan) throw new Refusal(loc`Electrical effects are busy. Apply this result again.`);
     if (plan.context && plan.countLoss) {
@@ -167,11 +174,9 @@ export async function applyElectricalOutcome(actor, message, { undo = true } = {
       const queued = await shiftCount(message, actor, -plan.countLoss, "electricalCount", loc`Electrical damage`);
       if (!queued) throw new Error(loc`The electrical Count loss was not queued. Apply this result again.`);
     }
-    await ChatMessage.create({
-      speaker: ChatMessage.getSpeaker({ actor }),
-      ...visibility(message),
-      content: markup`<div class="spycraft2 chat-note"><p>${[
-        loc`${characterName(actor)}: Nauseated for ${plan.nauseatedRounds} ${countNoun(plan.nauseatedRounds, loc`round`, loc`rounds`)}.`,
+    const buildNote = who =>
+      [
+        loc`${who}: Nauseated for ${plan.nauseatedRounds} ${countNoun(plan.nauseatedRounds, loc`round`, loc`rounds`)}.`,
         plan.context && plan.countLoss
           ? loc`Initiative Count −${plan.countLoss} queued for the end of its round.`
           : loc`No tracked combat Count to change.`,
@@ -182,7 +187,25 @@ export async function applyElectricalOutcome(actor, message, { undo = true } = {
             : loc`Count reached 0: the GC sets the electrical knockout's duration.`
       ]
         .filter(Boolean)
-        .join(" ")}</p></div>`
+        .join(" ");
+    const storedLine = buildNote(targetHidden ? loc`the target` : characterName(actor));
+    await ChatMessage.create({
+      speaker: targetHidden ? { alias: loc`Damage result` } : ChatMessage.getSpeaker({ actor }),
+      ...visibility(message),
+      content: markup`<div class="spycraft2 chat-note"><p>${storedLine}</p></div>`,
+      ...(targetHidden
+        ? {
+            flags: {
+              spycraft2: {
+                actorUuid: actor.uuid,
+                checkKind: "note",
+                targetNameHidden: true,
+                damageReport: [storedLine],
+                reportTemplates: [buildNote(TARGET_NAME_SLOT)]
+              }
+            }
+          }
+        : {})
     });
     plan = { ...plan, state: "complete" };
     await queueResources([actor], () => write(actor, id, plan));

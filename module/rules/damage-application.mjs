@@ -237,7 +237,18 @@ export function criticalDamageDefaults(attack, damageMessageId = "", { hitIndex 
   return { critical: true, criticalDice: dice, ouch: false, laterShot: false };
 }
 
-const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", "#039": "'", nbsp: " " };
+const ENTITIES = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  "#39": "'",
+  "#039": "'",
+  "#x27": "'",
+  "#x027": "'",
+  apos: "'",
+  nbsp: " "
+};
 /**
  * A damage report's lines as plain text, at most 12 lines of 400 characters, for keeping on the damage card itself.
  * Tags are dropped and entities read back, so the card can show them as text and nothing in them is run as markup.
@@ -248,7 +259,7 @@ export function reportText(lines) {
     .map(line =>
       line
         .replace(/<[^>]*>/g, "")
-        .replace(/&(amp|lt|gt|quot|#0?39|nbsp);/g, (_, key) => ENTITIES[key])
+        .replace(/&(amp|lt|gt|quot|#0?39|#x0?27|apos|nbsp);/gi, (_, key) => ENTITIES[key.toLowerCase()])
         .replace(/\s+/g, " ")
         .trim()
         .slice(0, 400)

@@ -712,7 +712,9 @@ export const ActorRolls = Base =>
           checkId: key,
           threat: 0,
           error: 0,
-          oneInAMillion: !!input.oneInAMillion
+          oneInAMillion: !!input.oneInAMillion,
+          ...(options.rollMode ? { rollMode: options.rollMode } : input.rollMode ? { rollMode: input.rollMode } : {}),
+          ...(options.hideSpeakerName ? { hideSpeakerName: true } : {})
         }
       );
     }
