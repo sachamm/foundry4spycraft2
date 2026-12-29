@@ -131,7 +131,7 @@ export async function blastEffects(actor, row, geometry, roll) {
       if (!dc) continue;
       const { total } = await save(type, "fort", dc);
       const outcome = type === "bang" ? bangOutcome(dc, total) : flashOutcome(dc, total);
-      if (outcome.stunned) conditions.stun = Math.max(conditions.stun ?? 0, outcome.stunned);
+      if (outcome.stunned) conditions.stunned = Math.max(conditions.stunned ?? 0, outcome.stunned);
       if (outcome.deafened) conditions.deaf = outcome.deafened;
       if (outcome.blinded) conditions.blind = outcome.blinded;
       if (outcome.stress)
@@ -200,7 +200,7 @@ export async function blastEffects(actor, row, geometry, roll) {
       conditions.sprawled = 0;
     const fort = await save("stun", "fort", damage, plan.bonus);
     const rounds = explosiveStunRounds(damage, fort.total);
-    if (rounds) conditions.stun = rounds;
+    if (rounds) conditions.stunned = rounds;
   }
   return result;
 }
