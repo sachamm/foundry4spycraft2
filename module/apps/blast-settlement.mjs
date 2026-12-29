@@ -406,6 +406,7 @@ export async function settleTarget(session, index, destination, confirmTrapped =
     const writes = planWrites(plan, before);
     const commitTarget = async () => {
       guard();
+      let partialRestore = false;
       const commit = await journal.execute({
         operationId: id,
         eventId: id,
@@ -417,12 +418,14 @@ export async function settleTarget(session, index, destination, confirmTrapped =
           if (writes) {
             let movedTo = null,
               fluidAfter = null,
-              written = {};
+              written = {},
+              mutated = false;
             try {
               if (plan.move) {
                 const scale = geometry.size / geometry.square;
                 movedTo = { x: destination.x * scale, y: destination.y * scale };
                 await move(token, movedTo);
+                mutated = true;
                 assertCurrentBlast(session.message, geometry);
                 const current = snapshot(token, plan);
                 if (
@@ -435,6 +438,7 @@ export async function settleTarget(session, index, destination, confirmTrapped =
               }
               if (Object.keys(plan.patch).length) {
                 await actor.update(exactPatch(Object.entries(plan.patch), actor));
+                mutated = true;
                 written = snapshot(token, plan).values;
               }
               for (const [status, rounds] of plannedConditions(plan.conditions)) {
@@ -445,17 +449,31 @@ export async function settleTarget(session, index, destination, confirmTrapped =
                   independentTimed: rounds > 0,
                   operationId: plan.conditionId
                 });
+                mutated = true;
               }
               const nextFluid = fluidChange(before);
               if (nextFluid) {
                 await writeFluid(token, before.fluid, nextFluid);
+                mutated = true;
                 fluidAfter = { ...before.fluid, value: nextFluid };
               }
               verifiedAfter();
             } catch (error) {
               const position = movedTo && sameValues(location(token), movedTo) ? before.position : location(token);
-              await restore(token, { ...before, position }, written, false, fluidAfter);
-              const restored = sameValues(snapshot(token, plan), before);
+              let rollbackError = null;
+              try {
+                await restore(token, { ...before, position }, written, false, fluidAfter);
+              } catch (restoreFailure) {
+                rollbackError = restoreFailure;
+              }
+              const afterRollback = snapshot(token, plan);
+              const restored = !rollbackError && sameValues(afterRollback, before);
+              const blastReverted =
+                !rollbackError &&
+                sameValues(afterRollback.position, before.position) &&
+                (!Object.keys(written).length || sameValues(afterRollback.values, before.values)) &&
+                (!fluidAfter || sameValues(afterRollback.fluid, before.fluid)) &&
+                sameValues(afterRollback.effects, before.effects);
               delete data.plans[id];
               await persist();
               if (restored) {
@@ -468,7 +486,11 @@ export async function settleTarget(session, index, destination, confirmTrapped =
                     : loc`The blast changes could not be saved and were rolled back. Reopen the card to retry with the original rolls.`
                 );
               }
-              throw error;
+              if ((mutated && !blastReverted) || rollbackError) {
+                partialRestore = true;
+                await recordReceipt({ stepId: "partial-rollback", status: "complete", data: { partial: true } });
+              }
+              throw rollbackError ?? error;
             }
           }
           await recordReceipt({ stepId: "settle", data: { ...plan, destination: plan.move ? destination : null } });
@@ -476,6 +498,7 @@ export async function settleTarget(session, index, destination, confirmTrapped =
         }
       });
       if (commit.status !== "complete") {
+        if (partialRestore) throw partialRollbackError(commit.error ?? commit.reason);
         if (commit.error instanceof Refusal) throw commit.error;
         if (commit.error instanceof Error) throw partialRollbackError(commit.error);
         if (commit.reason) throw new Refusal(String(commit.reason));

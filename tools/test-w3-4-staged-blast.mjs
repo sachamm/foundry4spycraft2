@@ -1917,3 +1917,102 @@ test("partial rollback and failed Undo log the original error and surface a safe
     assert.ok(warnings.some(args => args.some(arg => arg instanceof Error && /Actor\.secret456/.test(arg.message))));
   }
 });
+
+test("incomplete restore from a Refusal or failed restore() ends interrupted and blocks double settlement, while full rollback stays declined", async t => {
+  const originalWarn = console.warn;
+  const warnings = [];
+  console.warn = (...args) => warnings.push(args);
+  t.after(() => {
+    console.warn = originalWarn;
+  });
+
+  // 1. Partial patch + Refusal from verifiedAfter (concurrent edit during condition): ends interrupted, does not re-apply damage.
+  {
+    warnings.length = 0;
+    const { tokens, targets, message } = setup(1);
+    const actor = tokens[0].actor;
+    const origCreate = actor.createEmbeddedDocuments.bind(actor);
+    actor.createEmbeddedDocuments = async (...args) => {
+      const created = await origCreate(...args);
+      actor.system.vitality.value = 17;
+      return created;
+    };
+    const session = await start(message, targets);
+    const dest = exits(g, targets[0])[0];
+    let caught;
+    try {
+      await settleTarget(session, 0, dest);
+    } catch (error) {
+      caught = error;
+    }
+    assert.ok(caught instanceof Error);
+    assert.match(caught.message, /only partly restored.*Review the target/);
+    assert.doesNotMatch(caught.message, /rolled back/);
+    assert.equal((await session.journal.get("target-0")).state, "interrupted");
+    assert.ok(warnings.length > 0);
+
+    // Re-settling must not apply damage a second time.
+    const vitalityAfter = actor.system.vitality.value;
+    const retry = await settleTarget(await openBlast(message), 0, dest);
+    assert.equal(retry, undefined);
+    assert.equal(actor.system.vitality.value, vitalityAfter);
+  }
+
+  // 2. restore() itself throws pause() after the escape move because the origin square was occupied: ends interrupted, blocks re-settle.
+  {
+    warnings.length = 0;
+    const { tokens, targets, message } = setup(1);
+    const actor = tokens[0].actor;
+    const originBox = boxOf(tokens[0]);
+    const dest = exits(g, targets[0])[0];
+    actor.update = async () => {
+      // Another token occupies the starting square before rollback tries to move back.
+      tokens.push({
+        document: {
+          uuid: "blocker",
+          x: originBox.x * 20,
+          y: originBox.y * 20,
+          width: 1,
+          height: 1,
+          elevation: 0
+        }
+      });
+      throw new Error("write failed after move");
+    };
+    const session = await start(message, targets);
+    let caught;
+    try {
+      await settleTarget(session, 0, dest);
+    } catch (error) {
+      caught = error;
+    }
+    assert.ok(caught instanceof Error);
+    assert.match(caught.message, /only partly restored.*Review the target/);
+    assert.doesNotMatch(caught.message, /rolled back/);
+    assert.equal((await session.journal.get("target-0")).state, "interrupted");
+    assert.ok(warnings.length > 0);
+
+    // Re-settling must not apply damage again.
+    const retry = await settleTarget(await openBlast(message), 0, dest);
+    assert.equal(retry, undefined);
+  }
+
+  // 3. Full rollback from a Refusal (unconfigured condition) stays declined and retries cleanly once fixed.
+  {
+    const { tokens, targets, message } = setup(1);
+    const actor = tokens[0].actor;
+    const savedStatuses = CONFIG.statusEffects;
+    CONFIG.statusEffects = savedStatuses.filter(e => e.id !== "stunned");
+    const session = await start(message, targets);
+    const dest = exits(g, targets[0])[0];
+    await assert.rejects(settleTarget(session, 0, dest), /rolled back.*not configured/);
+    assert.equal((await session.journal.get("target-0")).state, "declined");
+    assert.equal(actor.system.vitality.value, 30);
+
+    CONFIG.statusEffects = savedStatuses;
+    const settled = await settleTarget(await openBlast(message), 0, dest);
+    assert.equal(settled.state, "complete");
+    assert.equal(actor.system.vitality.value, 22);
+    assert.equal(actor.statuses.has("stunned"), true);
+  }
+});
