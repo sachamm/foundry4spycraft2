@@ -1913,17 +1913,33 @@ export async function runGate2PrivacyChecks({
             .locator(`#chat .chat-log .chat-message[data-message-id="${atkMsgId}"] button`)
             .filter({ hasText: /Roll.*damage|Roll \d/i })
             .first();
+          await dmgBtn.waitFor({ state: "visible", timeout: 6000 }).catch(() => {});
           let dmgMsgId = null;
-          if ((await dmgBtn.count()) > 0) {
+          const dmgBtnCount = await dmgBtn.count();
+          if (dmgBtnCount > 0) {
             await dmgBtn.scrollIntoViewIfNeeded().catch(() => {});
             await dmgBtn.click({ timeout: 5000 });
-            await gcPage.waitForTimeout(450);
             const dlgBtn = gcPage
               .locator(
                 'dialog[open]:last-of-type footer button[data-action="ok"], dialog[open]:last-of-type footer button[data-action="roll"], dialog[open]:last-of-type footer button.sc2-primary-action, dialog[open]:last-of-type footer button[type="submit"]:not([data-action="cancel"])'
               )
               .first();
-            if ((await dlgBtn.count()) > 0) {
+            await Promise.race([
+              dlgBtn.waitFor({ state: "visible", timeout: 2000 }).catch(() => {}),
+              gcPage
+                .waitForFunction(
+                  prev => {
+                    const s = new Set(prev);
+                    return [...globalThis.game.messages.values()].some(
+                      m => !s.has(m.id) && m.flags?.spycraft2?.checkKind === "damage"
+                    );
+                  },
+                  beforeDmg,
+                  { timeout: 2000 }
+                )
+                .catch(() => {})
+            ]);
+            if ((await dlgBtn.count()) > 0 && (await dlgBtn.isVisible().catch(() => false))) {
               await dlgBtn.click({ timeout: 5000 });
             }
             await gcPage
@@ -1935,7 +1951,7 @@ export async function runGate2PrivacyChecks({
                   );
                 },
                 beforeDmg,
-                { timeout: 6000 }
+                { timeout: 8000 }
               )
               .catch(() => {});
             dmgMsgId = await gcPage.evaluate(prev => {
