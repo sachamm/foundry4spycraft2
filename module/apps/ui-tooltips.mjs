@@ -120,6 +120,7 @@ const CONTROL =
 /** Marks hover help this pass wrote, as opposed to help a template or a rule breakdown supplied. */
 const GENERATED = "data-sc2-tip-generated";
 const SCOPE = ".spycraft2, .spycraft2-roll-options, [data-sc2-tooltip-scope]";
+const HELP_ICON = '[role="img"][tabindex="0"][data-tooltip], [role="img"][tabindex="0"][data-tooltip-html]';
 const clean = text =>
   String(text ?? "")
     .replace(/\s+/g, " ")
@@ -662,6 +663,7 @@ function controlKey(control) {
  * window covers it. Tracked per owning document so detached windows never clobber the main window.
  */
 const heldByDoc = new WeakMap();
+const clearKeyboardFns = new Set();
 let fallbackHelpStands = () => true;
 const helpStands = anchor => {
   const doc = anchor?.ownerDocument;
@@ -674,11 +676,15 @@ function installStaleTooltipGlobalHooks() {
   if (staleTooltipHooksInstalled || !globalThis.Hooks?.on) return;
   staleTooltipHooksInstalled = true;
   const tooltip = () => globalThis.game?.tooltip;
+  const onRender = () => {
+    for (const clear of clearKeyboardFns) clear();
+    tooltip()?.deactivate?.();
+  };
   // A window that opens takes the help away: it was about a control the new window may now cover.
-  globalThis.Hooks.on("renderApplicationV2", () => tooltip()?.deactivate?.());
+  globalThis.Hooks.on("renderApplicationV2", onRender);
   // So does any drawing of a window of the older application class, and any window that closes: its controls are
   // gone or redrawn.
-  globalThis.Hooks.on("renderApplication", () => tooltip()?.deactivate?.());
+  globalThis.Hooks.on("renderApplication", onRender);
   // Only help on a control of the closing window, or on one no longer on the page, goes with it.
   for (const hook of ["closeApplicationV2", "closeApplication"])
     globalThis.Hooks.on(hook, app => {
@@ -724,8 +730,10 @@ export function dismissStaleTooltips(doc = globalThis.document, { signal } = {})
   // Focus holds help only for a keyboard user: focus a script put back after a click (a step press, a redraw) must
   // not keep help standing over the window that click opened.
   let keyboard = false;
+  const clearKeyboard = () => (keyboard = false);
+  clearKeyboardFns.add(clearKeyboard);
   doc?.addEventListener?.("keydown", () => (keyboard = true), opts);
-  doc?.addEventListener?.("pointerdown", () => (keyboard = false), opts);
+  doc?.addEventListener?.("pointerdown", clearKeyboard, opts);
   // A control another window now covers holds no help either: the help would sit over that window.
   const covered = anchor => {
     const box = anchor.getBoundingClientRect?.();
@@ -813,6 +821,7 @@ export function dismissStaleTooltips(doc = globalThis.document, { signal } = {})
     () => {
       observer?.disconnect?.();
       clearInt(intervalId);
+      clearKeyboardFns.delete(clearKeyboard);
       if (doc) heldByDoc.delete(doc);
     },
     { once: true }
@@ -900,8 +909,38 @@ export function installTooltipDocument(doc = globalThis.document) {
     if (control && (control.dataset?.sc2TipDone !== "1" || control.hasAttribute("title")) && control.closest(SCOPE))
       enhanceTooltips(control);
   };
+  const onFocusIn = event => {
+    prepare(event);
+    // Foundry 14's TooltipManager listens for pointerenter/pointerleave only: raise help icons on keyboard focus
+    // (:focus-visible) inside system windows.
+    const icon = event.target?.closest?.(HELP_ICON);
+    if (!icon || !icon.closest?.(SCOPE)) return;
+    if (!icon.matches?.(":focus-visible") || !helpStands(icon)) return;
+    const tip = globalThis.game?.tooltip;
+    if (!tip?.activate) return;
+    const options = icon.dataset?.tooltipHtml
+      ? { html: icon.dataset.tooltipHtml }
+      : { text: icon.dataset?.tooltip ?? "" };
+    if (!options.text && !options.html) return;
+    tip.activate(icon, options);
+  };
   doc.addEventListener("pointerover", prepare, { capture: true, signal: controller.signal });
-  doc.addEventListener("focusin", prepare, { capture: true, signal: controller.signal });
+  doc.addEventListener("focusin", onFocusIn, { capture: true, signal: controller.signal });
+  // Let Escape hide a focused help icon's tooltip without also closing the sheet.
+  doc.addEventListener(
+    "keydown",
+    event => {
+      if (event.key !== "Escape") return;
+      const tip = globalThis.game?.tooltip;
+      const anchor = tip?.element;
+      if (!anchor || anchor.ownerDocument !== doc) return;
+      if (!anchor.matches?.(HELP_ICON) || !anchor.closest?.(SCOPE)) return;
+      tip.deactivate?.();
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    },
+    { capture: true, signal: controller.signal }
+  );
   return true;
 }
 

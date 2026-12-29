@@ -70,7 +70,7 @@ export function conflictStrips(
       promptOpen: open,
       // A player who closed the prompt asks the GC's client for it again; the GC chooses on their own screen.
       canAsk,
-      cue: loc`Predator wins at Lead 0, Prey at Lead 10. Strategies stay secret until both are chosen.`,
+      cue: loc`${typeName(conflict.type)}: Predator wins at Lead 0, Prey at Lead 10. Strategies stay secret until both are chosen.`,
       safety: conflict.type === "seduction" ? loc`Consenting adults only; dice never decide consent.` : ""
     });
   }
