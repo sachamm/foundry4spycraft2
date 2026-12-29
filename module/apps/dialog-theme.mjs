@@ -407,9 +407,8 @@ function attachDialogToggleListener(doc) {
     controller.abort();
     dialogToggleDocs.delete(doc);
   };
-  if (win?.addEventListener) {
+  if (doc !== globalThis.document && win?.addEventListener) {
     win.addEventListener("pagehide", cleanup, { once: true, signal: controller.signal });
-    win.addEventListener("unload", cleanup, { once: true, signal: controller.signal });
   }
   // A fold opened inside a dialog makes it taller: the window is placed again so its buttons stay on screen.
   doc.addEventListener(
