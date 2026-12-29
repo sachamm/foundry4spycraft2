@@ -1,6 +1,7 @@
 import { actorPrompt } from "./prompts.mjs";
 import { actorWorkflow } from "./workflows.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
+import { targetNameVisibleToAllPlayers } from "../../rules/target-visibility.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
 /** Attacks and damage. */
 import { targetRoleCriticalRules, threatAgainstRole, targetRoleNote } from "../../rules/npc-qualities.mjs";
@@ -230,7 +231,11 @@ export const ActorAttackRolls = Base =>
             ),
             // What the quick roll took for granted is shown on its card, so a wrong guess is seen at once.
             quickAssumed: actorWorkflow("quickAssumptions", quickEntered, {
-              targetName: quickTarget ? characterName(quickTarget) : "",
+              targetName: quickTarget
+                ? targetNameVisibleToAllPlayers(quickTarget)
+                  ? characterName(quickTarget)
+                  : loc`the target`
+                : "",
               reused: quickReused
             })
           };

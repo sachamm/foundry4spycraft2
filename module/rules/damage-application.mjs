@@ -10,6 +10,8 @@ import { campaignRules } from "./campaign-rules.mjs";
 import { autofireHits, burstHits } from "./combat-actions.mjs";
 import { accumulatedDamagePlan } from "./accumulated-damage.mjs";
 import { loc } from "../i18n.mjs";
+import { characterName } from "./token-numbers.mjs";
+import { canUserSeeTarget, targetNameVisibleToAllPlayers } from "./target-visibility.mjs";
 import { specialistDRIncrement } from "./weapon-specialist.mjs";
 import { armorTrainingDRForAttack } from "./armor-training.mjs";
 import { injuryThresholds } from "./gc/campaign.mjs";
@@ -116,8 +118,8 @@ export const hiddenMissBoostReason = () =>
   loc`The miss is settled against a hidden Defense, so boosting has ended (p.61).`;
 
 /** The note an attack card carries once it has been settled against a Defense. */
-export function attackResolutionNote(check) {
-  const text = settledNote(check),
+export function attackResolutionNote(check, options = {}) {
+  const text = settledNote(check, options),
     by = byHandText(check);
   return text && by ? `${text} ${by}` : text;
 }
@@ -138,18 +140,40 @@ export function byHandText(check) {
     .join(" ");
   return [loc`${by.userName} set ${what} by hand.`, detail].filter(Boolean).join(" ");
 }
-function settledNote(check) {
+function resolutionTargetName(check, { forViewer = false, user = globalThis.game?.user } = {}) {
   const r = check?.attackResolution;
   if (!r) return "";
+  const uuid = r.targetUuid || "";
+  const tokenUuid = r.targetTokenUuid || check?.attackContext?.target?.tokenUuid || "";
+  if (uuid) {
+    let actor;
+    try {
+      actor = globalThis.fromUuidSync?.(uuid) ?? null;
+    } catch {
+      actor = null;
+    }
+    if (forViewer) {
+      if (actor) return canUserSeeTarget(actor, { user, tokenUuid }) ? characterName(actor) || r.targetName || "" : "";
+      return user?.isGM ? r.targetName || "" : "";
+    }
+    if (actor) return targetNameVisibleToAllPlayers(actor, { tokenUuid }) ? r.targetName || characterName(actor) : "";
+    return r.targetName || "";
+  }
+  return r.targetName || "";
+}
+function settledNote(check, options = {}) {
+  const r = check?.attackResolution;
+  if (!r) return "";
+  const targetName = resolutionTargetName(check, options);
   if (r.defenseHidden) {
-    const who = r.targetName || loc`the target`;
+    const who = targetName || loc`the target`;
     // The cover took it: said in words, with the Defense and the margin still unseen.
     if (!r.hit && r.coverStopped) return loc`Against ${who}: the cover stopped the shot (the GC's ruling).`;
     if (!r.hit && r.hitsCover) return loc`Against ${who}: the shot hits the cover.`;
     if (!r.hit) return loc`Against ${who}: a miss.`;
     return r.hits > 1 ? loc`Against ${who}: a hit; ${r.hits} shots hit.` : loc`Against ${who}: a hit.`;
   }
-  const base = r.targetName ? loc`${r.targetName}'s Defense ${r.defense}` : loc`Defense ${r.defense}`;
+  const base = targetName ? loc`${targetName}'s Defense ${r.defense}` : loc`Defense ${r.defense}`;
   const against = r.cover
     ? r.cover.measured
       ? loc`${base} (with ${String(r.cover.label ?? "").toLowerCase()} cover from the map, +${r.cover.bonus})`

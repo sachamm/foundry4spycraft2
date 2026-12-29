@@ -8,6 +8,8 @@ import {
 } from "../documents/actor/roll-spends.mjs";
 import { ownUndoableSpends, undoOwnActionDie, undoOwnSpend } from "./owner-undo.mjs";
 import { renderDamageResults } from "../rolls/damage-results.mjs";
+import { characterName } from "../rules/token-numbers.mjs";
+import { canUserSeeTarget, maskTargetName, unmaskTargetName } from "../rules/target-visibility.mjs";
 import { resultHiddenFrom } from "../rolls/card-visibility.mjs";
 export { renderDamageResults } from "../rolls/damage-results.mjs";
 /**
@@ -1587,6 +1589,37 @@ function row(controls, context = {}) {
   return element;
 }
 
+function viewerTargetFlavor(message, check, user) {
+  if (check?.checkKind !== "attack" || !check.baseFlavor) return null;
+  if (!check.attackResolution?.targetUuid && !check.attackContext?.targetActorUuid) return null;
+  const rendered = checkFlavor(check, { forViewer: true, user });
+  return rendered !== message.flavor ? rendered : null;
+}
+
+function renderDamageReportVisibility(check, html, user) {
+  if (check?.checkKind !== "note" || !check.damageReport || !check.actorUuid) return;
+  let target;
+  try {
+    target = globalThis.fromUuidSync?.(check.actorUuid) ?? null;
+  } catch {
+    target = null;
+  }
+  if (!target) return;
+  const visible = canUserSeeTarget(target, { user });
+  const sender = html.querySelector?.(".message-header .message-sender");
+  const lines = html.querySelectorAll?.(".chat-note p") ?? [];
+  if (visible && check.targetNameHidden) {
+    const name = characterName(target);
+    if (name) {
+      if (sender) sender.textContent = name;
+      for (const p of lines) p.textContent = unmaskTargetName(p.textContent, name);
+    }
+  } else if (!visible) {
+    if (sender) sender.textContent = loc`Damage result`;
+    for (const p of lines) p.textContent = maskTargetName(p.textContent, target);
+  }
+}
+
 /** Add this system's buttons to a rendered chat message (the `renderChatMessageHTML` hook). */
 export function renderCheckControls(message, html) {
   let check = message.flags?.spycraft2;
@@ -1633,7 +1666,11 @@ export function renderCheckControls(message, html) {
     check,
     ledger.map(r => r.entry)
   );
-  const translated = projected !== check ? checkFlavor(projected) : viewerFlavor(check, game.i18n?.lang);
+  const viewerOptions = { forViewer: true, user: game.user };
+  const translated =
+    projected !== check
+      ? checkFlavor(projected, viewerOptions)
+      : viewerFlavor(check, game.i18n?.lang, viewerOptions) || viewerTargetFlavor(message, check, game.user);
   check = projected;
   if (game.user.isGM) {
     for (const { actor: payer, entry } of ledger) {
@@ -1690,7 +1727,8 @@ export function renderCheckControls(message, html) {
   }
   const flavor = translated ? html.querySelector(".flavor-text") : null;
   if (flavor) flavor.replaceChildren(safeFlavor(translated, flavor.ownerDocument));
-  renderDamageResults(check, html);
+  renderDamageResults(check, html, game.user);
+  renderDamageReportVisibility(check, html, game.user);
   tidyFormula(html);
   const actor = fromUuidSync(check.actorUuid);
   // The player whose agent is the target answers from the same card.

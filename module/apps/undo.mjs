@@ -6,6 +6,8 @@ import { refuse, refuseStep, Refusal } from "../error-notices.mjs";
  * Only what changed is stored, and Undo warns first when a value has moved again since.
  */
 import { combatantName } from "./token-labels.mjs";
+import { characterName } from "../rules/token-numbers.mjs";
+import { canUserSeeTarget, maskTargetName, unmaskTargetName } from "../rules/target-visibility.mjs";
 import { loc } from "../i18n.mjs";
 import { esc } from "../html.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
@@ -616,7 +618,8 @@ export function postUndo(
     closeSaves = null,
     missionCaliber = null,
     nextScene = null,
-    cardBoost = null
+    cardBoost = null,
+    targetNameHidden = false
   } = {}
 ) {
   return ChatMessage.create({
@@ -631,6 +634,7 @@ export function postUndo(
       spycraft2: {
         undo: {
           label,
+          ...(targetNameHidden ? { targetNameHidden: true } : {}),
           entries,
           gcDice,
           damageCard,
@@ -1555,6 +1559,26 @@ export const undoSourceCard = record =>
   record?.resultCards?.[0]?.messageId ??
   null;
 
+function undoTargetActor(record) {
+  const uuid = record?.damageCard?.targetUuid || record?.entries?.[0]?.uuid || "";
+  if (!uuid) return null;
+  try {
+    return globalThis.fromUuidSync?.(uuid) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function undoLabelForViewer(record, user = globalThis.game?.user) {
+  const label = String(record?.label ?? "");
+  const target = undoTargetActor(record);
+  if (!target) return label;
+  const visible = canUserSeeTarget(target, { user });
+  if (visible && record?.targetNameHidden) return unmaskTargetName(label, characterName(target));
+  if (!visible) return maskTargetName(label, target);
+  return label;
+}
+
 /** The Undo button on a note (the `renderChatMessageHTML` hook). */
 export function renderUndo(message, html) {
   if (
@@ -1573,6 +1597,9 @@ export function renderUndo(message, html) {
   }
   const record = message.flags?.spycraft2?.undo;
   if (!record || !(message.isAuthor || (game.user?.isGM && !message.author?.isGM))) return;
+  const displayLabel = undoLabelForViewer(record, game.user);
+  const noteLine = html.querySelector?.(".sc2-undo-note p");
+  if (noteLine && displayLabel && noteLine.textContent !== displayLabel) noteLine.textContent = displayLabel;
   const row = document.createElement("div");
   row.className = "spycraft2 roll-controls";
   if (!message.isAuthor && message.author?.name) {
@@ -1644,7 +1671,7 @@ export function renderUndo(message, html) {
     button.className = "sc2-quiet-action";
     button.textContent = loc`Undo`;
     // Several notes each carry a button: its name says which step it takes back.
-    button.setAttribute("aria-label", loc`Undo: ${record.label}`);
+    button.setAttribute("aria-label", loc`Undo: ${displayLabel}`);
     button.dataset.tooltip = loc`Puts back what this step changed${record.gcDice ? loc` and returns ${record.gcDice} GC action di${record.gcDice === 1 ? "e" : "ce"}` : ""}`;
     if (record.npcHitDefenseUndo) {
       button.dataset.npcHitUndoNote = message.uuid;
@@ -1663,7 +1690,7 @@ export function renderUndo(message, html) {
       button.disabled = true;
       try {
         const names = await applyUndo(message);
-        if (names) ui.notifications.info(loc`Undone: ${record.label}`);
+        if (names) ui.notifications.info(loc`Undone: ${displayLabel}`);
         else button.disabled = false;
       } catch (error) {
         button.disabled = false;
