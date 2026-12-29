@@ -1252,15 +1252,19 @@ test("#877: clean journal skips lock and write; dirty journal takes lock, re-rea
 
 test("#886: assertNoMarkers still catches deliberate leaks including numbers embedded in strings and keys", () => {
   assert.throws(
-    () => assertNoMarkers(JSON.stringify({ total: 85319 }), "numeric value leak"),
-    /must not contain "85319"/
+    () => assertNoMarkers(JSON.stringify({ total: Number(MARKERS.attackTotal) }), "numeric value leak"),
+    new RegExp(`must not contain "${MARKERS.attackTotal}"`)
   );
   assert.throws(
-    () => assertNoMarkers(JSON.stringify({ summary: "Defense 84729 sent" }), "number embedded in string leak"),
-    /must not contain "84729"/
+    () => assertNoMarkers(JSON.stringify({ summary: `Defense ${MARKERS.defense} sent` }), "number in string leak"),
+    new RegExp(`must not contain "${MARKERS.defense}"`)
   );
   assert.throws(
-    () => assertNoMarkers(JSON.stringify({ [`op:${MARKERS.targetUuid}:83941`]: true }), "key leak"),
-    /must not contain/
+    () => assertNoMarkers(JSON.stringify({ [`op:${MARKERS.damage}`]: true }), "number in key leak"),
+    new RegExp(`must not contain "${MARKERS.damage}"`)
+  );
+  assert.throws(
+    () => assertNoMarkers(JSON.stringify({ [`op:${MARKERS.targetUuid}`]: true }), "uuid in key leak"),
+    new RegExp(`must not contain "${MARKERS.targetUuid.replace(".", "\\.")}"`)
   );
 });
