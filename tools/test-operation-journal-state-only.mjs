@@ -533,12 +533,12 @@ test("#859: correcting Defense after failed resolve/defense write succeeds via :
     type: "agent",
     isOwner: true,
     system: {},
-    confirmCheckOutcome: async message => {
+    confirmCheckOutcome: async (message, { succeeded } = {}) => {
       if (failConfirmOnce) {
         failConfirmOnce = false;
         throw new Error("Simulated write failure");
       }
-      message.flags.spycraft2.successConfirmed = true;
+      message.flags.spycraft2.successConfirmed = succeeded;
     }
   };
 
