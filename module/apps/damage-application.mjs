@@ -2517,6 +2517,10 @@ export function evaluateQuickSneakAttack({
       return { include: false, openDialog: false, reason, cardLabel: loc`Sneak not included: ${reason}` };
     }
   }
+  if (Number(hitIndex) > 1 && ["burst", "twoShotBurst"].includes(fireAction)) {
+    const reason = loc`only the first hit of a Burst can include sneak attack`;
+    return { include: false, openDialog: false, reason, cardLabel: loc`Sneak not included: ${reason}` };
+  }
   if ((Number(resolution.hits) || 1) > 1 && !(hitIndex === 1 && ["burst", "twoShotBurst"].includes(fireAction))) {
     return {
       include: false,
@@ -5972,7 +5976,7 @@ rollPipeline.register({
   id: "applyDamageControl",
   kinds: ["damage"],
   order: 9772,
-  chatControls({ message, check }) {
+  chatControls({ message, check, user }) {
     if (!check.stagedBlast && (check.superseded || closedDamageTarget(check))) return null;
     if (usesStagedBlast(message, check)) {
       return game.user?.isGM
@@ -6077,7 +6081,7 @@ rollPipeline.register({
         ? fromUuidSync(attack.attackResolution.targetUuid)
         : null;
     const latestBatchControls = isLatestBatchCard
-      ? batchDamageControls(attackMessage, attack, batchTarget, game.user)
+      ? batchDamageControls(attackMessage, attack, batchTarget, user ?? game.user)
       : [];
     const hasBatchPrimary = latestBatchControls.some(c => c.emphasis === "primary");
     if (latestBatchControls.length) controls.push(...latestBatchControls);
@@ -6338,7 +6342,8 @@ export function redrawAttackForDamageCard(message, changed = null) {
     redrawDrawnCard(live);
     const liveCheck = live?.flags?.spycraft2;
     if (Number(liveCheck?.attackResolution?.hits) > 1) {
-      for (const hit of batchDamageHits(live, liveCheck, globalThis.game?.messages ?? [])) {
+      const batchHits = batchDamageHits(live, liveCheck, globalThis.game?.messages ?? []);
+      for (const hit of batchHits.slice(-2)) {
         if (hit.card?.id && hit.card.id !== message.id) redrawDrawnCard(hit.card);
       }
     }

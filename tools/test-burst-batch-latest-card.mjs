@@ -539,6 +539,30 @@ test("#907: evaluateQuickSneakAttack skips dialog for ineligible targets on mult
   });
   assert.equal(resTwoShotHit1.openDialog, false);
   assert.equal(resTwoShotHit1.include, true);
+
+  // 4. Burst hit 2+ returns include: false, openDialog: false; multiple attackBonusHits still open dialog.
+  const resBurstHit2 = evaluateQuickSneakAttack({
+    attacker: sneakAttacker,
+    weapon: smg,
+    target: ordinaryTarget,
+    sourceCheck: burstCheckEligible,
+    viewerIsGM: true,
+    hitIndex: 2
+  });
+  assert.equal(resBurstHit2.include, false);
+  assert.equal(resBurstHit2.openDialog, false);
+
+  const resMultiBonus = evaluateQuickSneakAttack({
+    attacker: sneakAttacker,
+    weapon: smg,
+    target: ordinaryTarget,
+    sourceCheck: burstCheckEligible,
+    attackBonusHits: [{ id: "a" }, { id: "b" }],
+    viewerIsGM: true,
+    hitIndex: 1
+  });
+  assert.equal(resMultiBonus.openDialog, true);
+  assert.equal(resMultiBonus.focusField, "attackDamageSourceUuid");
 });
 
 test("#907: rollDamageBatch passes hitIndex: 1 on Shift-click so an ineligible Burst target stays quick: true", async () => {
