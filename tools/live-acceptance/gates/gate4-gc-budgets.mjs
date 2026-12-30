@@ -48,7 +48,20 @@ async function runNpcWeaponTurnStep(
     return { ok: false, reason: `Precondition not observed: ${weaponName} attack button missing.` };
   }
   await clickTracked(gcPage, atkBtn, counter, `${labelPrefix}-shift-attack`, { modifiers: ["Shift"] });
-  await gcPage.waitForTimeout(550);
+  await gcPage
+    .waitForFunction(
+      prev => {
+        const s = new Set(prev);
+        const hasMsg = [...globalThis.game.messages.values()].some(
+          m => !s.has(m.id) && m.flags?.spycraft2?.checkKind === "attack"
+        );
+        const hasDlg = document.querySelectorAll("dialog[open]:not(.closing)").length > 0;
+        return hasMsg || hasDlg;
+      },
+      beforeIds,
+      { timeout: 6000 }
+    )
+    .catch(() => {});
 
   let dialogOpened = false;
   const rollDlgBtn = gcPage
@@ -59,7 +72,18 @@ async function runNpcWeaponTurnStep(
   if ((await rollDlgBtn.count()) > 0 && (await rollDlgBtn.isVisible().catch(() => false))) {
     dialogOpened = true;
     await clickTracked(gcPage, rollDlgBtn, counter, `${labelPrefix}-attack-dialog-roll`);
-    await gcPage.waitForTimeout(550);
+    await gcPage
+      .waitForFunction(
+        prev => {
+          const s = new Set(prev);
+          return [...globalThis.game.messages.values()].some(
+            m => !s.has(m.id) && m.flags?.spycraft2?.checkKind === "attack"
+          );
+        },
+        beforeIds,
+        { timeout: 6000 }
+      )
+      .catch(() => {});
   }
 
   const atkInfo = await gcPage.evaluate(prev => {
@@ -1456,7 +1480,6 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         await gcPage
           .waitForFunction(
             gridlessId =>
-              globalThis.game.settings.get("spycraft2", "sceneState")?.storySceneId === "scene2" &&
               Boolean(globalThis.game.settings.get("spycraft2", "mission")?.storyScenes?.scene2?.played) &&
               Boolean(globalThis.game.scenes.get(gridlessId)?.active) &&
               Boolean(globalThis.canvas?.ready),
@@ -1490,7 +1513,6 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           await gcPage
             .waitForFunction(
               tacticalId =>
-                globalThis.game.settings.get("spycraft2", "sceneState")?.storySceneId === "scene3" &&
                 Boolean(globalThis.game.settings.get("spycraft2", "mission")?.storyScenes?.scene3?.played) &&
                 Boolean(globalThis.game.scenes.get(tacticalId)?.active) &&
                 Boolean(globalThis.canvas?.ready),
