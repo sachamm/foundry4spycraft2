@@ -2491,7 +2491,7 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           globalThis.canvas?.hud?.token?.clear?.();
           globalThis.canvas?.tokens?.releaseAll?.();
         });
-        await gcPage.evaluate(async fx => {
+        const manSetup = await gcPage.evaluate(async fx => {
           const g = globalThis.game;
           const scene = g.scenes.get(fx.scenes.tactical);
           const a = [...scene.tokens].find(t => t.actorId === fx.p1SampleId);
@@ -2500,9 +2500,14 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
             await a.update({ x: 300, y: 1100, elevation: 0 }, { animate: false, teleport: true });
             await d.update({ x: 400, y: 1100, elevation: 0 }, { animate: false, teleport: true });
           }
+          g.user?.updateTokenTargets?.([]);
           const sheet = await g.actors.get(fx.p1SampleId)?.sheet?.render?.({ force: true });
-          sheet?.setPosition?.({ top: 40, height: "auto" });
+          sheet?.setPosition?.({ left: 40, top: 40, height: "auto" });
+          return { defTokId: d?.id ?? null };
         }, fixtures);
+        if (!manSetup?.defTokId) {
+          return { status: "fail", reason: "Precondition not observed: Bull Rush defender token missing." };
+        }
         await gcPage.waitForTimeout(450);
         // Switch to Skills tab outside count if Athletics isn't pinned on Play tab
         const athOnPlay = gcPage
@@ -2524,6 +2529,10 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         const beforeManIds = await gcPage.evaluate(() => [...globalThis.game.messages.keys()]);
         const manCounter = createInteractionCounter("GC1-opposed-maneuver");
         await startDomAccounting(gcPage);
+        // 1. Real canvas target gesture on the adjacent opponent (pre-fills Bull Rush target in dialog)
+        const manTgt = await targetTokenOnCanvas(gcPage, manSetup.defTokId, manCounter, "target-bull-rush-opponent");
+        if (!manTgt.ok) return { status: "fail", reason: manTgt.reason };
+        // 2. Open Athletics dialog from agent sheet
         const athBtn = gcPage
           .locator('.spycraft2.sheet.agent button[data-action="rollSkill"][data-skill="athletics"]:visible')
           .first();
@@ -2559,11 +2568,14 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           }
           const oppSel = manDlg.locator('select[name="bullRushAttackOpponentUuid"]').first();
           if ((await oppSel.count()) > 0 && (await oppSel.isVisible().catch(() => false))) {
-            const optCount = await oppSel.locator("option").count();
-            if (optCount > 1) {
-              const oppVal = await oppSel.locator("option").nth(1).getAttribute("value");
-              if (oppVal !== null) {
-                await selectTracked(gcPage, oppSel, oppVal, manCounter, "select-bull-rush-opponent");
+            const curOpp = await oppSel.inputValue().catch(() => "");
+            if (!curOpp) {
+              const optCount = await oppSel.locator("option").count();
+              if (optCount > 1) {
+                const oppVal = await oppSel.locator("option").nth(1).getAttribute("value");
+                if (oppVal !== null) {
+                  await selectTracked(gcPage, oppSel, oppVal, manCounter, "select-bull-rush-opponent");
+                }
               }
             }
           }
