@@ -1367,6 +1367,11 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           await storyPlayTab.click({ timeout: 4000 }).catch(() => {});
           await gcPage.waitForTimeout(350);
         }
+        await gcPage.evaluate(() => {
+          for (const el of document.querySelectorAll(".gc-console, .gc-console *")) {
+            if (el.scrollTop) el.scrollTop = 0;
+          }
+        });
         const nextBtn = gcPage.locator('.gc-console button[data-action="nextStoryScene"]:visible').first();
         if ((await nextBtn.count()) === 0) {
           return {
