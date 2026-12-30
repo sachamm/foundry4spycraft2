@@ -278,62 +278,13 @@ export async function dragTokenOnCanvas(page, tokenId, destWorldX, destWorldY, c
 }
 
 /**
- * Advance combat turn via the real visible GC Console Next turn button, verifying that
- * the combat lands on `expectedNextCombatantId` (exact next combatant, not just turn !== turnBefore).
- */
-export async function clickRealNextTurn(gcPage, counter, combatId, turnBefore, expectedNextCombatantId, label) {
-  const nextBtn = gcPage.locator('.spycraft2 button[data-action="nextTurn"] >> visible=true').first();
-  if ((await nextBtn.count()) === 0) {
-    return { ok: false, reason: "Precondition not observed: visible GC Console Next turn button missing." };
-  }
-  await clickTracked(gcPage, nextBtn, counter, label);
-  await gcPage
-    .waitForFunction(
-      ({ cid, before }) =>
-        globalThis.game.combats.get(cid)?.turn !== before ||
-        document.querySelectorAll("dialog[open]:not(.closing)").length > 0,
-      { cid: combatId, before: turnBefore },
-      { timeout: 2500 }
-    )
-    .catch(() => {});
-  const turnAfterFirst = await gcPage.evaluate(cid => globalThis.game.combats.get(cid)?.turn ?? null, combatId);
-  if (turnAfterFirst === turnBefore) {
-    const confirmBtn = gcPage
-      .locator(
-        'dialog[open]:not(.closing) footer button[data-action="ok"], dialog[open]:not(.closing) footer button[type="submit"]:not([data-action="cancel"])'
-      )
-      .last();
-    if ((await confirmBtn.count()) > 0 && (await confirmBtn.isVisible().catch(() => false))) {
-      await clickTracked(gcPage, confirmBtn, counter, `${label}-confirm`);
-    } else {
-      await clickTracked(gcPage, nextBtn, counter, `${label}-second`);
-    }
-    await gcPage.waitForTimeout(450);
-  }
-  const landed = await gcPage.evaluate(cid => {
-    const c = globalThis.game.combats.get(cid);
-    return { turn: c?.turn ?? null, combatantId: c?.combatant?.id ?? null };
-  }, combatId);
-  const exactNext = !expectedNextCombatantId || landed.combatantId === expectedNextCombatantId;
-  return {
-    ok: landed.turn !== turnBefore && exactNext,
-    reason: !exactNext
-      ? `Next turn landed on combatant ${landed.combatantId} instead of expected ${expectedNextCombatantId}.`
-      : landed.turn === turnBefore
-        ? "Combat turn did not advance."
-        : "",
-    landed
-  };
-}
-
-/**
  * Perform an uncounted real setup attack against `priorTargetTokId` with a non-zero situational modifier
  * (e.g. "+2") so `lastTargets` and remembered choices reflect a real prior attack before measuring a
  * fresh-target or same-target pass.
  */
 export async function seedRealPriorAttack(
   page,
-  { actorId, actorUuid = null, weaponId, targetTokId, situationalMod = 2 }
+  { actorId, actorUuid = null, weaponId, targetTokId, situationalMod = 2, gmPage = null }
 ) {
   const beforeIds = await page.evaluate(() => [...globalThis.game.messages.keys()]);
   await page.evaluate(
@@ -382,18 +333,26 @@ export async function seedRealPriorAttack(
   }, beforeIds);
   // Release every targeted token cleanly and delete the uncounted setup attack message so
   // pendingAttackOf(acting) never falsely arms Next on the measured turn (lastTargets stays in client memory).
-  await page.evaluate(async id => {
+  await page.evaluate(() => {
     const g = globalThis.game;
     for (const t of [...(g.user?.targets ?? [])]) {
       t.setTarget?.(false, { user: g.user, releaseOthers: false });
     }
     g.user?.updateTokenTargets?.([]);
-    if (id && g.user?.isGM) {
-      await g.messages
-        .get(id)
-        ?.delete?.()
-        .catch(() => {});
-    }
-  }, postedId);
+  });
+  const deletePage = gmPage ?? page;
+  if (postedId) {
+    await deletePage
+      .evaluate(async id => {
+        const g = globalThis.game;
+        if (g.user?.isGM) {
+          await g.messages
+            .get(id)
+            ?.delete?.()
+            .catch(() => {});
+        }
+      }, postedId)
+      .catch(() => {});
+  }
   return postedId;
 }
