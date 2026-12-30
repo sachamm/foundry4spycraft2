@@ -1496,3 +1496,291 @@ test("#898: standby non-lead GC sees primary Resolve on half-settled card, refus
     await host.close();
   }
 });
+
+test("#898: P2 reviewRecovery with different resolution and completed write receipt overwrites card (hit->miss, miss->hit, changed target)", async () => {
+  const cases = [
+    {
+      name: "hit-to-miss",
+      id: "atk-p2-h2m",
+      resA: { targetUuid: "Actor.agent-1", defense: 14, hit: true, hits: 1, total: 19 },
+      resB: { targetUuid: "Actor.agent-1", defense: 22, hit: false, hits: 0, total: 19 }
+    },
+    {
+      name: "miss-to-hit",
+      id: "atk-p2-m2h",
+      resA: { targetUuid: "Actor.agent-1", defense: 22, hit: false, hits: 0, total: 19 },
+      resB: { targetUuid: "Actor.agent-1", defense: 14, hit: true, hits: 1, total: 19 }
+    },
+    {
+      name: "changed-target",
+      id: "atk-p2-tgt",
+      resA: { targetUuid: "Actor.agent-1", defense: 14, hit: true, hits: 1, total: 19 },
+      resB: { targetUuid: "Actor.agent-2", defense: 16, hit: true, hits: 1, total: 19 }
+    }
+  ];
+  for (const tc of cases) {
+    const host = new SharedWorldHost();
+    try {
+      host.users[0].active = false;
+      host.addActor({ uuid: "Actor.npc-1", name: "Mercenary", type: "npc" });
+      host.addActor({ uuid: "Actor.agent-1", name: "Agent 1", type: "agent" });
+      host.addActor({ uuid: "Actor.agent-2", name: "Agent 2", type: "agent" });
+
+      const clientB = await host.spawnClient("gm-2");
+      host.addMessage(tc.id, {
+        checkKind: "attack",
+        actorUuid: "Actor.npc-1",
+        rawTotal: 19,
+        effectiveTotal: 19,
+        attackContext: { ranged: true },
+        attackResolution: tc.resA,
+        operationRevision: 2
+      });
+      const opId = `ChatMessage.${tc.id}:resolve:rev2:r0`;
+      host.setting.entries[opId] = {
+        operationId: opId,
+        revision: 2,
+        eventId: opId,
+        claimToken: "claim-gc1-ovw",
+        claimOwner: "client-gc1-foreign",
+        leaseExpiresAt: host.now + 15_000,
+        parentId: null,
+        kind: "resolve",
+        writer: "gm-1",
+        state: OPERATION_STATES.NEEDS_REVIEW,
+        dependencies: [],
+        receipts: [{ stepId: "write-attack-resolution", status: "complete", at: host.now }],
+        workStarted: true,
+        workCompleted: false,
+        commitOrder: null,
+        journalOrder: 1,
+        createdAt: host.now,
+        updatedAt: host.now
+      };
+      host.setting.eventIndex[opId] = opId;
+
+      host.now += 16_000;
+      const res = await clientB.call("settleAttackResolution", {
+        messageId: tc.id,
+        attackerUuid: "Actor.npc-1",
+        targetUuid: tc.resB.targetUuid,
+        resolution: tc.resB,
+        options: { reviewRecovery: true }
+      });
+      assert.deepEqual(res.result, tc.resB, `${tc.name}: reviewRecovery must return resolution B`);
+      const cardFlags = host.messages.get(tc.id).flags.spycraft2;
+      assert.deepEqual(
+        cardFlags.attackResolution,
+        tc.resB,
+        `${tc.name}: card attackResolution must be overwritten with B, not left as A`
+      );
+      assert.equal(cardFlags.successConfirmed, tc.resB.hit, `${tc.name}: card successConfirmed must agree with B.hit`);
+      assert.equal(host.setting.entries[opId].state, OPERATION_STATES.COMPLETE);
+    } finally {
+      await host.close();
+    }
+  }
+});
+
+test("#898: interrupted correction flipping hit->miss (old successConfirmed still on card) is recognized and finishable for both same GC and other GC", async () => {
+  for (const mode of ["same-gc", "other-gc"]) {
+    const host = new SharedWorldHost();
+    try {
+      if (mode === "same-gc") {
+        host.users = [{ id: "gm-1", isGM: true, active: true }];
+      } else {
+        host.users[0].active = false;
+      }
+      host.addActor({ uuid: "Actor.npc-1", name: "Mercenary", type: "npc" });
+      host.addActor({ uuid: "Actor.agent-1", name: "Agent", type: "agent" });
+
+      const actorUser = mode === "same-gc" ? "gm-1" : "gm-2";
+      const client = await host.spawnClient(actorUser);
+      const correctedMiss = { targetUuid: "Actor.agent-1", defense: 22, hit: false, hits: 0, total: 19 };
+      // Card has the NEW correction (hit: false, rev3) written, but OLD successConfirmed: true from rev2!
+      host.addMessage(`atk-corr-${mode}`, {
+        checkKind: "attack",
+        actorUuid: "Actor.npc-1",
+        rawTotal: 19,
+        effectiveTotal: 19,
+        attackContext: { ranged: true },
+        attackResolution: correctedMiss,
+        operationRevision: 3,
+        successConfirmed: true
+      });
+      const opId = `ChatMessage.atk-corr-${mode}:resolve:rev3:r0`;
+      host.setting.entries[opId] = {
+        operationId: opId,
+        revision: 2,
+        eventId: opId,
+        claimToken: "claim-corr-old",
+        claimOwner: "client-corr-old",
+        leaseExpiresAt: host.now + 15_000,
+        parentId: null,
+        kind: "resolve",
+        writer: "gm-1",
+        state: OPERATION_STATES.APPLYING,
+        dependencies: [],
+        receipts: [{ stepId: "write-attack-resolution", status: "complete", at: host.now }],
+        workStarted: true,
+        workCompleted: false,
+        commitOrder: null,
+        journalOrder: 1,
+        createdAt: host.now,
+        updatedAt: host.now
+      };
+      host.setting.eventIndex[opId] = opId;
+
+      host.now += 16_000;
+      // 1. reconcileSettledAttackEntry must NOT mark it complete when successConfirmed disagrees with attackResolution.hit.
+      const premature = await client.call("reconcileSettledAttackEntry", { messageId: `atk-corr-${mode}` });
+      assert.equal(premature.result, false, `${mode}: must not falsely reconcile mismatched outcome as complete`);
+      assert.equal(host.setting.entries[opId].state, OPERATION_STATES.APPLYING);
+
+      // 2. Primary Resolve control MUST appear on the card because outcome disagrees with resolution.
+      const controls = await client.call("cardControls", { messageId: `atk-corr-${mode}` });
+      const primaryResolve = controls.result.find(c => c.label === "Resolve" && c.emphasis === "primary");
+      assert.ok(primaryResolve, `${mode}: interrupted correction must render primary Resolve control`);
+
+      // 3. Pressing Resolve finishes confirmCheckOutcome (flipping successConfirmed to false) without repeating message.update.
+      const finished = await client.call("runCardControl", { messageId: `atk-corr-${mode}`, label: "Resolve" });
+      assert.deepEqual(finished.result, correctedMiss);
+      assert.equal(host.setting.entries[opId].state, OPERATION_STATES.COMPLETE);
+      assert.equal(host.messages.get(`atk-corr-${mode}`).flags.spycraft2.successConfirmed, false);
+      assert.equal(host.stats.messageUpdates, 0, `${mode}: must not repeat message.update`);
+      assert.equal(host.stats.confirmCalls, 1, `${mode}: must run confirmCheckOutcome once with miss`);
+    } finally {
+      await host.close();
+    }
+  }
+});
+
+test("#898: player's unjournaled settlement window does not render a transient primary Resolve control for GCs", async () => {
+  const host = new SharedWorldHost();
+  try {
+    host.addActor({ uuid: "Actor.agent-1", name: "Agent", type: "agent" });
+    host.addActor({ uuid: "Actor.npc-1", name: "Target", type: "npc" });
+
+    const lead = await host.spawnClient("gm-1");
+    // Card has attackResolution written by a non-GM player mid-settlement (no successConfirmed yet, NO journal entry).
+    host.addMessage("atk-player-transient", {
+      checkKind: "attack",
+      actorUuid: "Actor.agent-1",
+      rawTotal: 19,
+      effectiveTotal: 19,
+      attackContext: { ranged: true },
+      attackResolution: { targetUuid: "Actor.npc-1", defense: 14, hit: true, hits: 1, total: 19 },
+      operationRevision: 2
+    });
+
+    const controls = await lead.call("cardControls", { messageId: "atk-player-transient" });
+    const primaryResolve = controls.result.find(c => c.label === "Resolve" && c.emphasis === "primary");
+    assert.equal(
+      primaryResolve,
+      undefined,
+      "must not show transient primary Resolve when no unfinished journal entry exists for the card"
+    );
+  } finally {
+    await host.close();
+  }
+});
+
+test("#898: Item 7 three-client failover — A offline, B recovers and hangs online, C must get needsReview rather than auto-replay", async () => {
+  const host = new SharedWorldHost();
+  try {
+    host.users = [
+      { id: "gm-1", isGM: true, active: false },
+      { id: "gm-2", isGM: true, active: true },
+      { id: "gm-3", isGM: true, active: true }
+    ];
+    host.addActor({ uuid: "Actor.npc-1", name: "Mercenary", type: "npc" });
+    host.addActor({ uuid: "Actor.agent-1", name: "Agent", type: "agent" });
+
+    const clientB = await host.spawnClient("gm-2");
+    const clientC = await host.spawnClient("gm-3");
+    const resolution = { targetUuid: "Actor.agent-1", defense: 14, hit: true, hits: 1, total: 19 };
+    host.addMessage("atk-3gc", {
+      checkKind: "attack",
+      actorUuid: "Actor.npc-1",
+      rawTotal: 19,
+      effectiveTotal: 19,
+      attackContext: { ranged: true }
+    });
+    const opId = "ChatMessage.atk-3gc:resolve:rev2:r0";
+    // GC A (gm-1) started applying and went offline before message.update.
+    host.setting.entries[opId] = {
+      operationId: opId,
+      revision: 2,
+      eventId: opId,
+      claimToken: "claim-gc-a",
+      claimOwner: "client-gc-a",
+      leaseExpiresAt: host.now + 15_000,
+      parentId: null,
+      kind: "resolve",
+      writer: "gm-1",
+      state: OPERATION_STATES.APPLYING,
+      dependencies: [],
+      receipts: [],
+      workStarted: true,
+      workCompleted: false,
+      commitOrder: null,
+      journalOrder: 1,
+      createdAt: host.now,
+      updatedAt: host.now
+    };
+    host.setting.eventIndex[opId] = opId;
+
+    // Lease expires; GC B takes over recovery and hangs online inside message.update.
+    host.now += 16_000;
+    let bEnteredUpdate;
+    let releaseB;
+    const bPaused = new Promise(resolve => {
+      bEnteredUpdate = resolve;
+    });
+    const holdB = new Promise(resolve => {
+      releaseB = resolve;
+    });
+    let pausedOnce = false;
+    host.hooks.onMessageUpdate = async ({ id }) => {
+      if (id === "atk-3gc" && !pausedOnce) {
+        pausedOnce = true;
+        bEnteredUpdate();
+        await holdB;
+      }
+    };
+
+    const pB = clientB.call("settleAttackResolution", {
+      messageId: "atk-3gc",
+      attackerUuid: "Actor.npc-1",
+      targetUuid: "Actor.agent-1",
+      resolution
+    });
+    await bPaused;
+
+    // GC B's recovery lease expires while GC B is STILL ONLINE; GC C becomes activeGM and presses Resolve.
+    host.now += 16_000;
+    host.users = [
+      { id: "gm-3", isGM: true, active: true },
+      { id: "gm-2", isGM: true, active: true },
+      { id: "gm-1", isGM: true, active: false }
+    ];
+    const resC = await clientC.call("settleAttackResolution", {
+      messageId: "atk-3gc",
+      attackerUuid: "Actor.npc-1",
+      targetUuid: "Actor.agent-1",
+      resolution
+    });
+    releaseB();
+    await pB;
+
+    assert.equal(resC.result, false, "GC C must refuse and require review while recovering GC B is still online");
+    assert.equal(
+      host.setting.entries[opId].state,
+      OPERATION_STATES.NEEDS_REVIEW,
+      "entry must move to needsReview instead of auto-replaying while GC B is online"
+    );
+    assert.equal(host.stats.confirmCalls, 0, "must not auto-replay confirmCheckOutcome while GC B is hung online");
+  } finally {
+    await host.close();
+  }
+});

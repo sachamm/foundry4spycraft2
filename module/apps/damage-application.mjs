@@ -135,6 +135,7 @@ import {
 import { npcDefenseFinalizedSnapshot } from "../rules/gc/post-hit-defense.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import {
+  OPERATION_JOURNAL_SETTING,
   OPERATION_STATES,
   getOperationJournal,
   isLeadGC,
@@ -1339,6 +1340,8 @@ function receiptStepCompleted(entry, stepId) {
   return latest === "complete";
 }
 
+// Compares mechanical settlement fields (including gcDefenseBoost); targetName/targetNameHidden are display-only
+// visibility projections that can change without altering the mechanical settlement.
 function sameResolution(a, b) {
   if (!a || !b) return false;
   return (
@@ -1350,7 +1353,30 @@ function sameResolution(a, b) {
     Boolean(a.hitsCover) === Boolean(b.hitsCover) &&
     Boolean(a.coverStopped) === Boolean(b.coverStopped) &&
     Number(a.cover?.grade ?? 0) === Number(b.cover?.grade ?? 0) &&
-    Number(a.cover?.bonus ?? 0) === Number(b.cover?.bonus ?? 0)
+    Number(a.cover?.bonus ?? 0) === Number(b.cover?.bonus ?? 0) &&
+    JSON.stringify(a.gcDefenseBoost ?? null) === JSON.stringify(b.gcDefenseBoost ?? null)
+  );
+}
+
+function hasUnfinishedResolveJournalEntry(check, message) {
+  const world = globalThis.game;
+  if (!world?.settings?.get) return false;
+  let data;
+  try {
+    data = world.settings.get("spycraft2", OPERATION_JOURNAL_SETTING);
+  } catch {
+    return false;
+  }
+  const entries = data?.entries;
+  if (!entries || typeof entries !== "object") return false;
+  const rev = Number(check?.operationRevision) || 0;
+  const prefix = `${settlementCardKey(check, message)}:resolve:${rev > 0 ? `rev${rev}:` : ""}`;
+  return Object.values(entries).some(
+    e =>
+      e &&
+      typeof e.operationId === "string" &&
+      e.operationId.startsWith(prefix) &&
+      hasUnfinishedWork(e, { includeNeedsReview: true })
   );
 }
 
@@ -1409,7 +1435,13 @@ export async function reconcileSettledAttackEntry(message) {
   if (!globalThis.game?.user?.isGM || !isLeadGC()) return false;
   const live = (globalThis.game?.messages?.get?.(message?.id) ?? message)?.flags?.spycraft2;
   const currentRev = Number(live?.operationRevision) || 0;
-  if (!live?.attackResolution || typeof live?.successConfirmed !== "boolean" || currentRev < 1) return false;
+  if (
+    !live?.attackResolution ||
+    typeof live?.successConfirmed !== "boolean" ||
+    live.successConfirmed !== Boolean(live.attackResolution.hit) ||
+    currentRev < 1
+  )
+    return false;
   const journal = getOperationJournal();
   const baseOpId = `${settlementCardKey(live, message)}:resolve`;
   const revPrefix = `${baseOpId}:rev${currentRev}:`;
@@ -1419,7 +1451,10 @@ export async function reconcileSettledAttackEntry(message) {
       e &&
       (e.state === OPERATION_STATES.CLAIMED || e.state === OPERATION_STATES.APPLYING) &&
       typeof e.operationId === "string" &&
-      e.operationId.startsWith(revPrefix)
+      e.operationId.startsWith(revPrefix) &&
+      (Boolean(e.workCompleted) ||
+        receiptStepCompleted(e, "write-attack-resolution") ||
+        receiptStepCompleted(e, "confirm-outcome"))
   );
   if (!stale.length) return false;
   const outcomes = await journal.reconcileInterrupted({
@@ -1614,7 +1649,9 @@ export async function settleAttackResolution(
             const needsOutcome = !completingCover;
             const cardHasResolution = Boolean(live?.attackResolution) && Number(live?.operationRevision) >= entryRev;
             const cardMatchesResolution = cardHasResolution && sameResolution(live.attackResolution, resolution);
-            const cardHasOutcome = typeof live?.successConfirmed === "boolean";
+            const cardHasOutcome =
+              typeof live?.successConfirmed === "boolean" &&
+              (!cardHasResolution || live.successConfirmed === Boolean(live.attackResolution.hit));
             const cardMatchesOutcome = !needsOutcome || live?.successConfirmed === outcome.hit;
             const hasWriteReceipt = receiptStepCompleted(entry, "write-attack-resolution");
             const hasConfirmReceipt = receiptStepCompleted(entry, "confirm-outcome");
@@ -1624,7 +1661,10 @@ export async function settleAttackResolution(
                 reconciledMatchingSettlement = true;
                 return { status: "complete" };
               }
-              if (entryRev === currentOperationRevision) {
+              if (
+                entryRev === currentOperationRevision &&
+                (Boolean(entry.workCompleted) || hasWriteReceipt || hasConfirmReceipt)
+              ) {
                 return { status: "complete" };
               }
               return {
@@ -1643,7 +1683,11 @@ export async function settleAttackResolution(
                 if (reviewRecovery) {
                   overwriteReviewedResolution = true;
                   reconciledMatchingSettlement = true;
-                  return { status: "retry", unfinishedSteps: ["write-attack-resolution", "confirm-outcome"] };
+                  return {
+                    status: "retry",
+                    unfinishedSteps: ["write-attack-resolution", "confirm-outcome"],
+                    voidSteps: ["write-attack-resolution"]
+                  };
                 }
                 return {
                   status: "needsReview",
@@ -1687,7 +1731,7 @@ export async function settleAttackResolution(
             }
             if (stepId === "confirm-outcome") {
               const live = readLiveCheck();
-              if (typeof live?.successConfirmed !== "boolean") {
+              if (typeof live?.successConfirmed !== "boolean" || live.successConfirmed !== outcome.hit) {
                 await confirmOutcomeStep({
                   runStep,
                   recordReceipt,
@@ -3235,13 +3279,16 @@ rollPipeline.register({
                 : {})
             })
         });
+      const outcomeIncomplete =
+        Boolean(check.attackResolution) &&
+        (typeof check.successConfirmed !== "boolean" || check.successConfirmed !== Boolean(check.attackResolution.hit));
       const halfSettled =
         isGM &&
-        Boolean(check.attackResolution) &&
-        typeof check.successConfirmed !== "boolean" &&
+        outcomeIncomplete &&
         !check.resolved &&
         !check.coverAwaiting &&
-        !check.npcDefensePending;
+        !check.npcDefensePending &&
+        hasUnfinishedResolveJournalEntry(check, message);
       if (halfSettled) {
         controls.push({
           label: loc`Resolve`,
@@ -3251,7 +3298,10 @@ rollPipeline.register({
           run: async () => {
             const live = message.flags?.spycraft2;
             const prior = live?.attackResolution;
-            if (!prior || typeof live?.successConfirmed === "boolean" || live?.resolved) {
+            const stillIncomplete =
+              Boolean(prior) &&
+              (typeof live?.successConfirmed !== "boolean" || live.successConfirmed !== Boolean(prior.hit));
+            if (!stillIncomplete || live?.resolved) {
               return refuse(loc`This attack has already been resolved. Review the current card.`);
             }
             const target = prior.targetUuid ? await fromUuid(prior.targetUuid) : null;

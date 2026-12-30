@@ -873,20 +873,23 @@ function makeId(prefix = "op") {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-const hasCompletedReceipt = entry => {
+function completedStepIds(receipts) {
   const latestByStep = new Map();
   let anonIndex = 0;
-  for (const r of entry?.receipts ?? []) {
+  for (const r of receipts ?? []) {
     if (!r || typeof r !== "object") continue;
     const rawStepId = String(r.stepId ?? "");
     const key = rawStepId || `__anon:${anonIndex++}`;
     latestByStep.set(key, String(r.status ?? "complete"));
   }
-  for (const status of latestByStep.values()) {
-    if (status === "complete") return true;
+  const done = new Set();
+  for (const [key, status] of latestByStep.entries()) {
+    if (status === "complete") done.add(key);
   }
-  return false;
-};
+  return done;
+}
+
+const hasCompletedReceipt = entry => completedStepIds(entry?.receipts).size > 0;
 const hasPartialOrCompletedWork = entry => Boolean(entry?.workCompleted) || hasCompletedReceipt(entry);
 const requiresReconciliationBeforeRetry = entry =>
   entry?.state === OPERATION_STATES.NEEDS_REVIEW ||
@@ -1724,7 +1727,7 @@ export class OperationJournal {
           (ACTIVE_LEASE_STATES.has(fresh.state) && ownedByOtherClient && (fresh.leaseExpiresAt ?? 0) <= now);
         const canVerifiedRetry = Boolean(
           allowVerifiedRetry &&
-          (includeNeedsReview ||
+          ((includeNeedsReview && fresh.state === OPERATION_STATES.NEEDS_REVIEW) ||
             (ownedByOtherClient && (fresh.leaseExpiresAt ?? 0) <= now && (writerOffline || sameWriter)))
         );
         // Acquire a persisted exclusive recovery claim via CAS before invoking verify() or retryStep().
@@ -1734,6 +1737,7 @@ export class OperationJournal {
           revision: fresh.revision + 1,
           claimToken: recoveryToken,
           claimOwner: this._instanceId,
+          writer: actingWriter,
           expiredForeignLease: expiredForeignActiveLease,
           leaseExpiresAt: now + LEASE_TTL_MS,
           journalOrder: nextJournalOrder(latestData),
@@ -1875,10 +1879,16 @@ export class OperationJournal {
           }
           if (verdict.status === "retry") {
             const isUndo = entry.state === OPERATION_STATES.UNDOING;
-            const priorStepReceipts = isUndo ? (entry.undoReceipts ?? []) : (entry.receipts ?? []);
-            const doneStepIds = new Set(
-              priorStepReceipts.filter(r => r.status === "complete").map(r => String(r.stepId))
-            );
+            const voided = Array.isArray(verdict.voidSteps)
+              ? [...new Set(verdict.voidSteps.map(String).filter(Boolean))].map(stepId => ({
+                  stepId,
+                  status: "superseded",
+                  summary: loc`Superseded by review`,
+                  at: this._clock()
+                }))
+              : [];
+            const priorStepReceipts = [...(isUndo ? (entry.undoReceipts ?? []) : (entry.receipts ?? [])), ...voided];
+            const doneStepIds = completedStepIds(priorStepReceipts);
             const remaining = [...new Set((verdict.unfinishedSteps ?? []).map(String))].filter(
               stepId => !doneStepIds.has(stepId)
             );
@@ -1983,15 +1993,15 @@ export class OperationJournal {
             try {
               let lastResult = current.result;
               for (const stepId of remaining) {
-                // Recheck accumulated completion receipts before each retry in case an earlier step completed it.
-                if (receipts.some(r => String(r.stepId) === stepId && r.status === "complete")) continue;
+                // Recheck accumulated completion receipts (latest status per step) before each retry.
+                if (completedStepIds(receipts).has(stepId)) continue;
                 lastResult = await retryStep(clone(current), stepId, {
                   recordReceipt,
                   assertLease: assertRetryLease,
                   runStep: runRetryStep,
                   signal: retryController?.signal ?? null
                 });
-                if (!receipts.some(r => String(r.stepId) === stepId && r.status === "complete")) {
+                if (!completedStepIds(receipts).has(stepId)) {
                   await recordReceipt({ stepId, status: "complete", summary: loc`Retried ${stepId}` });
                 }
               }
