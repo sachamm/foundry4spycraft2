@@ -92,13 +92,27 @@ async function runNpcWeaponTurnStep(
       }
     }
     const resBtn = gcPage
-      .locator(`#chat .chat-log .chat-message[data-message-id="${atkInfo.id}"] .sc2-primary-action`)
+      .locator(`#chat .chat-log .chat-message[data-message-id="${atkInfo.id}"] button.sc2-primary-action`)
+      .filter({ hasText: /Resolve/i })
       .first();
-    if ((await resBtn.count()) === 0) {
-      return { ok: false, reason: `Precondition not observed: Resolve button missing on ${atkInfo.id}.` };
+    if ((await resBtn.count()) > 0 && (await resBtn.isVisible().catch(() => false))) {
+      await clickTracked(gcPage, resBtn, counter, `${labelPrefix}-resolve`);
+      await gcPage
+        .waitForFunction(
+          id => Boolean(globalThis.game.messages.get(id)?.flags?.spycraft2?.attackResolution),
+          atkInfo.id,
+          { timeout: 8000 }
+        )
+        .catch(() => {});
+    } else {
+      const nowResolved = await gcPage.evaluate(
+        id => Boolean(globalThis.game.messages.get(id)?.flags?.spycraft2?.attackResolution),
+        atkInfo.id
+      );
+      if (!nowResolved) {
+        return { ok: false, reason: `Precondition not observed: Resolve button missing on ${atkInfo.id}.` };
+      }
     }
-    await clickTracked(gcPage, resBtn, counter, `${labelPrefix}-resolve`);
-    await gcPage.waitForTimeout(700);
   }
   return { ok: true, atkInfo, dialogOpened };
 }
@@ -1427,6 +1441,7 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           .waitForFunction(
             gridlessId =>
               globalThis.game.settings.get("spycraft2", "sceneState")?.storySceneId === "scene2" &&
+              Boolean(globalThis.game.settings.get("spycraft2", "mission")?.storyScenes?.scene2?.played) &&
               Boolean(globalThis.game.scenes.get(gridlessId)?.active) &&
               Boolean(globalThis.canvas?.ready),
             fixtures.scenes.gridless,
@@ -1458,11 +1473,13 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           }
           await gcPage
             .waitForFunction(
-              () =>
+              tacticalId =>
                 globalThis.game.settings.get("spycraft2", "sceneState")?.storySceneId === "scene3" &&
+                Boolean(globalThis.game.settings.get("spycraft2", "mission")?.storyScenes?.scene3?.played) &&
+                Boolean(globalThis.game.scenes.get(tacticalId)?.active) &&
                 Boolean(globalThis.canvas?.ready),
-              null,
-              { timeout: 15000 }
+              fixtures.scenes.tactical,
+              { timeout: 20000 }
             )
             .catch(() => {});
         }
