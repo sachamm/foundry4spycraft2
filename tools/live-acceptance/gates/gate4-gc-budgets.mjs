@@ -80,6 +80,22 @@ async function runNpcWeaponTurnStep(
   if (!atkInfo) return { ok: false, reason: `Precondition not observed: ${mode} attack card did not post.` };
   createdIds.push(atkInfo.id);
 
+  // Give quick auto-resolve a bounded window to land before deciding whether a manual Resolve click is needed,
+  // so clicking Resolve never races a mid-flight auto-resolve that detaches the button from the DOM.
+  if (!atkInfo.resolved) {
+    await gcPage
+      .waitForFunction(
+        id => Boolean(globalThis.game.messages.get(id)?.flags?.spycraft2?.attackResolution),
+        atkInfo.id,
+        { timeout: 2500 }
+      )
+      .catch(() => {});
+    atkInfo.resolved = await gcPage.evaluate(
+      id => Boolean(globalThis.game.messages.get(id)?.flags?.spycraft2?.attackResolution),
+      atkInfo.id
+    );
+  }
+
   if (!atkInfo.resolved) {
     // Clear-map fixture must have measured cover; fail if an unmeasured inline cover select is still needed!
     const coverSel = gcPage

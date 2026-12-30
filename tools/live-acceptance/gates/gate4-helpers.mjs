@@ -144,9 +144,15 @@ export async function selectTracked(page, locator, value, counter, label) {
   }, value);
   if (!plan.ok) throw new Error(`selectTracked(${label}): ${plan.reason}`);
   await locator.focus({ timeout: 5000 });
-  const key = plan.targetPos >= plan.currentPos ? "ArrowDown" : "ArrowUp";
-  for (let i = 0; i < plan.maxSteps && (await locator.inputValue()) !== value; i++) {
-    await page.keyboard.press(key);
+  for (let i = 0; i < plan.maxSteps + 4; i++) {
+    const curPos = await locator.evaluate((el, targetVal) => {
+      if (el.value === targetVal) return -1;
+      const enabled = [...el.options].filter(o => !o.disabled && !o.hidden);
+      return enabled.findIndex(o => o.value === el.value);
+    }, value);
+    if (curPos === -1) break;
+    await page.keyboard.press(plan.targetPos >= curPos ? "ArrowDown" : "ArrowUp");
+    await page.waitForTimeout(30);
   }
   const actual = await locator.inputValue();
   if (actual !== value) {
