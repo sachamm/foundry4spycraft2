@@ -1457,6 +1457,13 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
             { timeout: 6000 }
           )
           .catch(() => {});
+        await player1Page.bringToFront();
+        await player1Page.mouse.click(400, 120);
+        await player1Page.evaluate(tid => {
+          globalThis.canvas?.tokens?.activate?.();
+          globalThis.canvas?.tokens?.placeables?.find(p => p.id === tid)?.control?.({ releaseOthers: true });
+        }, setup.tokId);
+        await player1Page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
         await player1Page.waitForTimeout(450);
 
         // Part A: Free 5-ft step (1 square = gridSize px) via REAL mouse drag as Player1!
@@ -1503,6 +1510,21 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
           },
           { fx: fixtures, tid: setup.tokId, cId: setup.combatantId }
         );
+        await player1Page
+          .waitForFunction(
+            tid => {
+              const t = globalThis.canvas?.scene?.tokens?.get(tid);
+              return t?.x === 300 && t?.y === 1100;
+            },
+            setup.tokId,
+            { timeout: 5000 }
+          )
+          .catch(() => {});
+        await player1Page.mouse.click(400, 120);
+        await player1Page.evaluate(tid => {
+          globalThis.canvas?.tokens?.activate?.();
+          globalThis.canvas?.tokens?.placeables?.find(p => p.id === tid)?.control?.({ releaseOthers: true });
+        }, setup.tokId);
         await player1Page.waitForTimeout(350);
 
         // Part B: Ordinary 10-ft move (2 squares = 2*gridSize px) via REAL mouse drag as Player1!

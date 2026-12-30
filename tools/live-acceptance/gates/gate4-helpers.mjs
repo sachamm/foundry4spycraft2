@@ -247,8 +247,8 @@ export async function dragTokenOnCanvas(page, tokenId, destWorldX, destWorldY, c
     async ({ tid, dx, dy }) => {
       const tok = globalThis.canvas?.tokens?.placeables?.find(p => p.id === tid);
       if (!tok) return null;
-      const midX = (tok.center.x + dx) / 2;
-      const midY = (tok.center.y + dy) / 2;
+      const midX = Math.round((tok.center.x + dx) / 2);
+      const midY = Math.round((tok.center.y + dy) / 2);
       await globalThis.canvas?.animatePan?.({ x: midX, y: midY, scale: 1, duration: 0 });
       // Ensure token layer is active so canvas mouse drag moves tokens
       globalThis.canvas?.tokens?.activate?.();
@@ -291,8 +291,13 @@ export async function dragTokenOnCanvas(page, tokenId, destWorldX, destWorldY, c
     { sx: from.x, sy: from.y }
   );
   await page.mouse.down({ button: "left" });
+  await page.waitForTimeout(150);
+  // Initiate drag inside the token's hitArea (>25px dragResistance, <50px half-width) so PIXI enters DRAG before leaving the token.
+  const initX = from.x + Math.sign(to.x - from.x) * Math.min(35, Math.abs(to.x - from.x));
+  const initY = from.y + Math.sign(to.y - from.y) * Math.min(35, Math.abs(to.y - from.y));
+  await page.mouse.move(initX, initY, { steps: 2 });
   await page.waitForTimeout(120);
-  await page.mouse.move(to.x, to.y, { steps: 16 });
+  await page.mouse.move(to.x, to.y, { steps: 10 });
   await page.waitForTimeout(180);
   await page.mouse.up({ button: "left" });
   counter.recordDrag(label);
