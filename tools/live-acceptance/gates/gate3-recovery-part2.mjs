@@ -2825,6 +2825,7 @@ export async function runGate3Part2Checks({
         const afterExpiry = await lead.page.evaluate(
           async ({ cid, rUuid, cId, expRound, expTurn }) => {
             const g = globalThis.game;
+            const { fluidRoundSettled } = await import("/systems/spycraft2/module/apps/gc/combat.mjs");
             const combat = g.combats.get(cid);
             const tokUuid = g.messages.get(cId)?.flags?.spycraft2?.suppression?.tokenUuid ?? null;
             const shooterTurn = tokUuid ? combat.turns.findIndex(t => t.token?.uuid === tokUuid) : -1;
@@ -2835,6 +2836,7 @@ export async function runGate3Part2Checks({
             if (targetTurn === 0) {
               if (combat.round !== expRound - 1 || combat.turn !== combat.turns.length - 1) {
                 await combat.update({ round: expRound - 1, turn: combat.turns.length - 1 });
+                await fluidRoundSettled();
                 await new Promise(r => setTimeout(r, 350));
               }
               regionPresentOneTurnBefore = Boolean(await globalThis.fromUuid(rUuid));
@@ -2843,6 +2845,7 @@ export async function runGate3Part2Checks({
             } else {
               if (combat.round < expRound) {
                 await combat.update({ round: expRound, turn: targetTurn - 1 });
+                await fluidRoundSettled();
                 await new Promise(r => setTimeout(r, 350));
               } else if (combat.turn !== targetTurn - 1) {
                 await combat.update({ turn: targetTurn - 1 });

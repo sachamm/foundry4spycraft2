@@ -291,11 +291,13 @@ export async function dragTokenOnCanvas(page, tokenId, destWorldX, destWorldY, c
     { sx: from.x, sy: from.y }
   );
   await page.mouse.down({ button: "left" });
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
   await page.waitForTimeout(150);
   // Initiate drag inside the token's hitArea (>25px dragResistance, <50px half-width) so PIXI enters DRAG before leaving the token.
   const initX = from.x + Math.sign(to.x - from.x) * Math.min(35, Math.abs(to.x - from.x));
   const initY = from.y + Math.sign(to.y - from.y) * Math.min(35, Math.abs(to.y - from.y));
   await page.mouse.move(initX, initY, { steps: 2 });
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
   await page.waitForTimeout(120);
   await page.mouse.move(to.x, to.y, { steps: 10 });
   await page.waitForTimeout(180);
