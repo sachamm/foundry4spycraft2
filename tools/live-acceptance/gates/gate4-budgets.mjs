@@ -2041,6 +2041,7 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
       };
 
       try {
+        await resetFixtureHealth(gcPage, fixtures, { extraPages: [player1Page] });
         const sameOrNone = await runHitPass("sameOrNone");
         await resetFixtureHealth(gcPage, fixtures, { extraPages: [player1Page] });
         const freshTarget = await runHitPass("freshTarget");
@@ -2673,6 +2674,7 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
             .catch(() => {});
           await gcPage.waitForTimeout(250);
           const confirmBtn = gcPage.locator('dialog[open] button[data-action="ok"]').last();
+          await confirmBtn.waitFor({ state: "visible", timeout: 4000 }).catch(() => {});
           if ((await confirmBtn.count()) > 0) {
             await clickTracked(gcPage, confirmBtn, altCounter, "alternative-confirm-story-scene");
           }
@@ -2734,6 +2736,13 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
             )
             .catch(() => null);
           if (restoredCombatId) fixtures.combatId = restoredCombatId;
+          await gcPage
+            .waitForFunction(
+              id => Boolean(globalThis.game.scenes.get(id)?.active && globalThis.canvas?.ready),
+              fixtures.scenes.tactical,
+              { timeout: 10000 }
+            )
+            .catch(() => {});
         }
         await readDomAccounting(gcPage).catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});

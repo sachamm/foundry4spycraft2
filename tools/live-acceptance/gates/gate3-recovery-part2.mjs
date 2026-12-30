@@ -1615,15 +1615,18 @@ export async function runGate3Part2Checks({
     async () => {
       let closedLeadMeta = null;
       const captureClosedLeadMeta = async () => {
-        const [leadUid, gc1Uid] = await Promise.all([
-          lead.page.evaluate(() => globalThis.game.user?.id ?? null),
+        const [leadInfo, gc1Uid] = await Promise.all([
+          lead.page.evaluate(() => ({
+            id: globalThis.game.user?.id ?? null,
+            name: globalThis.game.user?.name ?? null
+          })),
           gc1.page.evaluate(() => globalThis.game.user?.id ?? null)
         ]);
-        const wasGc1 = Boolean(leadUid && gc1Uid && leadUid === gc1Uid);
+        const wasGc1 = Boolean(leadInfo.id && gc1Uid && leadInfo.id === gc1Uid);
         const origHandle = wasGc1 ? gc1 : gc2;
         return {
           wasGc1,
-          username: origHandle.username ?? (wasGc1 ? "Gamemaster" : FIXTURE_NAMES.gc2),
+          username: leadInfo.name ?? origHandle.username ?? (wasGc1 ? FIXTURE_NAMES.gc1 : FIXTURE_NAMES.gc2),
           clientName: origHandle.clientName ?? (wasGc1 ? FIXTURE_NAMES.gc1 : FIXTURE_NAMES.gc2)
         };
       };
@@ -1913,7 +1916,13 @@ export async function runGate3Part2Checks({
               );
               if (!btn) return { ok: false, reason: "Resolve button missing before lease expiry." };
               btn.click();
-              await new Promise(r => setTimeout(r, 650));
+              for (let i = 0; i < 30; i++) {
+                await new Promise(r => setTimeout(r, 120));
+                const fb = [...(card?.querySelectorAll(".sc2-action-feedback") ?? [])]
+                  .map(el => (el.textContent ?? "").replace(/\s+/g, " ").trim())
+                  .filter(Boolean);
+                if (warns.length > 0 || fb.some(t => !/^Working/i.test(t))) break;
+              }
               const feedback = [...(card?.querySelectorAll(".sc2-action-feedback") ?? [])]
                 .map(el => (el.textContent ?? "").replace(/\s+/g, " ").trim())
                 .filter(Boolean);
@@ -2829,7 +2838,7 @@ export async function runGate3Part2Checks({
                 await new Promise(r => setTimeout(r, 350));
               }
               regionPresentOneTurnBefore = Boolean(await globalThis.fromUuid(rUuid));
-              await combat.nextTurn();
+              await combat.nextTurn({ spycraft2Checked: true });
               await new Promise(r => setTimeout(r, 500));
             } else {
               if (combat.round < expRound) {
@@ -2840,7 +2849,7 @@ export async function runGate3Part2Checks({
                 await new Promise(r => setTimeout(r, 350));
               }
               regionPresentOneTurnBefore = Boolean(await globalThis.fromUuid(rUuid));
-              await combat.nextTurn();
+              await combat.nextTurn({ spycraft2Checked: true });
               await new Promise(r => setTimeout(r, 500));
             }
             const landedRound = combat.round;
