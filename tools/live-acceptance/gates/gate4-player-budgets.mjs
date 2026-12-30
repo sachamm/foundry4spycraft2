@@ -912,7 +912,7 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
           return {
             msgId: m?.id ?? null,
             beforeDice,
-            origTotal: Number(m?.flags?.spycraft2?.total ?? m?.rolls?.[0]?.total ?? 0)
+            origTotal: Number(m?.flags?.spycraft2?.effectiveTotal ?? m?.rolls?.[0]?.total ?? 0)
           };
         }, fixtures);
         msgId = setup.msgId;
@@ -960,8 +960,10 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
               diceAfter: Number(globalThis.game.actors.get(fx.p1SampleId)?.system?.actionDice?.value ?? -1),
               paymentId: f.lastBoostPayment?.id ?? null,
               paymentCount: Number(f.lastBoostPayment?.count ?? 0),
+              boostSpent: Number(f.boostSpent ?? 0),
+              boostTotal: Number(f.boostTotal ?? 0),
               boostDice: Array.isArray(f.lastBoostDice) ? [...f.lastBoostDice] : [],
-              totalAfter: Number(f.total ?? 0)
+              effectiveTotal: Number(f.effectiveTotal ?? 0)
             };
           },
           { fx: fixtures, mId: msgId }
@@ -969,8 +971,10 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
         const cardUpdated =
           Boolean(boostResult.paymentId) &&
           boostResult.paymentCount === 1 &&
+          boostResult.boostSpent === 1 &&
+          boostResult.boostTotal > 0 &&
           boostResult.boostDice.length >= 1 &&
-          boostResult.totalAfter > origTotal;
+          boostResult.effectiveTotal > origTotal;
         const ok = boostResult.diceAfter === origDice - 1 && cardUpdated && evalRes.pass;
         return {
           status: ok ? "pass" : "fail",
@@ -978,7 +982,7 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
             boostResult.diceAfter !== origDice - 1
               ? `Expected action dice ${origDice - 1}, got ${boostResult.diceAfter}.`
               : !cardUpdated
-                ? `Boost card update did not complete (paymentId=${boostResult.paymentId}, dice=${JSON.stringify(boostResult.boostDice)}, total=${origTotal}->${boostResult.totalAfter}).`
+                ? `Boost card update did not complete (paymentId=${boostResult.paymentId}, dice=${JSON.stringify(boostResult.boostDice)}, boostTotal=${boostResult.boostTotal}, total=${origTotal}->${boostResult.effectiveTotal}).`
                 : evalRes.violations.join("; "),
           evidence: { msgId, origDice, origTotal, ...boostResult, ...evalRes }
         };
@@ -1577,7 +1581,9 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
         await clickTracked(gcPage, condBtn, commonCounter, "open-conditions");
         await gcPage.waitForTimeout(400);
         const pickBtn = gcPage
-          .locator(".sc2-conditions button[data-condition-id]:visible, .sc2-conditions button[data-condition]:visible")
+          .locator(
+            "[popover]:popover-open button[data-condition-id]:visible, .sc2-conditions button[data-condition-id]:visible"
+          )
           .first();
         if ((await pickBtn.count()) === 0) {
           return {
