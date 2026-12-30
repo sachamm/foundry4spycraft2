@@ -1155,24 +1155,26 @@ export async function runGate3Part2Checks({
           deliverClick(gc1.page, rolled.msgId, "Resolve"),
           deliverClick(gc2.page, rolled.msgId, "Resolve")
         ]);
-        await lead.page
-          .waitForFunction(
-            async ({ mId, prevKeys }) => {
-              const { getOperationJournal } = await import("/systems/spycraft2/module/services/operation-journal.mjs");
+        await lead.page.evaluate(
+          async ({ mId, prevKeys }) => {
+            const { getOperationJournal } = await import("/systems/spycraft2/module/services/operation-journal.mjs");
+            const prev = new Set(prevKeys);
+            for (let i = 0; i < 40; i++) {
               const entries = ((await getOperationJournal().readAll()) ?? {}).entries ?? {};
-              const prev = new Set(prevKeys);
               const added = Object.keys(entries).filter(k => !prev.has(k));
-              return (
+              if (
                 Boolean(globalThis.game.messages.get(mId)?.flags?.spycraft2?.attackResolution) &&
                 added.length > 0 &&
                 added.every(k => entries[k]?.state === "complete")
-              );
-            },
-            { mId: rolled.msgId, prevKeys: preSettle.journalKeys },
-            { timeout: 6000 }
-          )
-          .catch(() => {});
-        await gc1.page.waitForTimeout(300);
+              ) {
+                return;
+              }
+              await new Promise(r => setTimeout(r, 150));
+            }
+          },
+          { mId: rolled.msgId, prevKeys: preSettle.journalKeys }
+        );
+        await gc1.page.waitForTimeout(200);
 
         const postSettle = await lead.page.evaluate(
           async ({ fx, mId, tId, prevKeys, prevMsgIds }) => {
@@ -1390,15 +1392,15 @@ export async function runGate3Part2Checks({
         await lead.context.close();
         closedLead = true;
 
-        // Wait for standby GC to promote to active lead GM
-        await standby.page.waitForFunction(
-          async () => {
-            const { isLeadGM } = await import("/systems/spycraft2/module/writers.mjs");
-            return isLeadGM() === true;
-          },
-          null,
-          { timeout: 15000 }
-        );
+        // Wait for standby GC to promote to active lead GM (bounded async poll inside evaluate)
+        await standby.page.evaluate(async () => {
+          const { isLeadGM } = await import("/systems/spycraft2/module/writers.mjs");
+          for (let i = 0; i < 100; i++) {
+            if (isLeadGM() === true) return;
+            await new Promise(r => setTimeout(r, 150));
+          }
+          throw new Error("Standby GC did not promote to active lead GM within 15s.");
+        });
         await standby.page.waitForTimeout(500);
 
         // If the interrupted mid-write did not finish settling, standby completes settlement once.
