@@ -1552,15 +1552,16 @@ export async function settleAttackResolution(
           allowVerifiedRetry: true,
           verify: async entry => {
             const live = readLiveCheck();
+            const needsOutcome = !completingCover;
             const cardHasResolution = Boolean(live?.attackResolution) && Number(live?.operationRevision) >= entryRev;
             const cardMatchesResolution =
               cardHasResolution && JSON.stringify(live.attackResolution) === JSON.stringify(resolution);
-            const cardHasOutcome = completingCover || typeof live?.successConfirmed === "boolean";
-            const cardMatchesOutcome = completingCover || live?.successConfirmed === outcome.hit;
+            const cardHasOutcome = typeof live?.successConfirmed === "boolean";
+            const cardMatchesOutcome = !needsOutcome || live?.successConfirmed === outcome.hit;
             const hasWriteReceipt = receiptStepCompleted(entry, "write-attack-resolution");
             const hasConfirmReceipt = receiptStepCompleted(entry, "confirm-outcome");
 
-            if (cardHasResolution && cardHasOutcome) {
+            if (cardHasResolution && (!needsOutcome || cardHasOutcome)) {
               if (cardMatchesResolution && cardMatchesOutcome) {
                 reconciledMatchingSettlement = true;
                 return { status: "complete" };
@@ -1573,7 +1574,7 @@ export async function settleAttackResolution(
                 reason: loc`This attack card already holds a different settlement. Review the card before trying again.`
               };
             }
-            if (cardHasResolution && !cardHasOutcome) {
+            if (cardHasResolution && needsOutcome && !cardHasOutcome) {
               if (hasConfirmReceipt) {
                 return {
                   status: "needsReview",
@@ -1589,7 +1590,7 @@ export async function settleAttackResolution(
               reconciledMatchingSettlement = true;
               return { status: "retry", unfinishedSteps: ["confirm-outcome"] };
             }
-            if (!cardHasResolution && !cardHasOutcome) {
+            if (!cardHasResolution && (!needsOutcome || !cardHasOutcome)) {
               if (hasWriteReceipt || hasConfirmReceipt) {
                 return {
                   status: "needsReview",
@@ -1611,17 +1612,25 @@ export async function settleAttackResolution(
           },
           retryStep: async (_entry, stepId, { recordReceipt, runStep, signal }) => {
             if (stepId === "write-attack-resolution") {
-              await writeResolutionCard(entryRev, runStep);
+              const live = readLiveCheck();
+              if (!(Boolean(live?.attackResolution) && Number(live?.operationRevision) >= entryRev)) {
+                await writeResolutionCard(entryRev, runStep);
+              }
               await recordReceipt({ stepId: "write-attack-resolution", summary: loc`Attack settled` });
               return true;
             }
             if (stepId === "confirm-outcome") {
-              await confirmOutcomeStep({
-                runStep,
-                recordReceipt,
-                signal,
-                rollbackOnFailure: entryRev !== currentOperationRevision
-              });
+              const live = readLiveCheck();
+              if (typeof live?.successConfirmed !== "boolean") {
+                await confirmOutcomeStep({
+                  runStep,
+                  recordReceipt,
+                  signal,
+                  rollbackOnFailure: entryRev !== currentOperationRevision
+                });
+              } else {
+                await recordReceipt({ stepId: "confirm-outcome", summary: loc`Outcome confirmed` });
+              }
               return true;
             }
             return true;

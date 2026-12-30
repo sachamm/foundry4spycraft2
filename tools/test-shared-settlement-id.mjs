@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { Worker } from "node:worker_threads";
 
 import { OPERATION_STATES } from "../module/services/operation-journal.mjs";
+import { coverInterceptionBasis, coverInterceptionPlan } from "../module/rules/cover-interception.mjs";
 
 const WORKER_URL = new URL("./lib/two-client-worker.mjs", import.meta.url);
 
@@ -60,7 +61,13 @@ class SharedWorldHost {
       } else if (k.startsWith("flags.spycraft2.")) {
         const prop = k.slice("flags.spycraft2.".length);
         if (prop.includes(".-=")) continue;
-        msg.flags.spycraft2[prop] = structuredClone(v);
+        const parts = prop.split(".");
+        let cursor = msg.flags.spycraft2;
+        for (let i = 0; i < parts.length - 1; i++) {
+          if (!cursor[parts[i]] || typeof cursor[parts[i]] !== "object") cursor[parts[i]] = {};
+          cursor = cursor[parts[i]];
+        }
+        cursor[parts[parts.length - 1]] = structuredClone(v);
       }
     }
     return msg;
@@ -446,7 +453,7 @@ test("#898: disconnect BEFORE final journal COMPLETE write — new lead reconcil
   }
 });
 
-test("#898: expired lease with hung GC1 tab (still online) — GC2 finishes cleanly after 15s", async () => {
+test("#898: expired lease with hung GC1 tab (still online) — moves to needsReview instead of auto-replaying side effects", async () => {
   const host = new SharedWorldHost();
   try {
     host.users.reverse(); // gm-2 activeGM while gm-1 is still marked active
@@ -485,15 +492,17 @@ test("#898: expired lease with hung GC1 tab (still online) — GC2 finishes clea
     host.setting.eventIndex[opId] = opId;
 
     host.now += 16_000;
-    const finished = await clientB.call("settleAttackResolution", {
+    const res = await clientB.call("settleAttackResolution", {
       messageId: "atk-exp",
       attackerUuid: "Actor.npc-1",
       targetUuid: "Actor.agent-1",
       resolution
     });
-    assert.deepEqual(finished.result, resolution);
-    assert.equal(host.setting.entries[opId].state, OPERATION_STATES.COMPLETE);
-    assert.equal(Object.keys(host.setting.entries).filter(k => k.includes("atk-exp")).length, 1);
+    assert.equal(res.result, false, "must not auto-replay side effects while previous writer is still online");
+    assert.equal(host.setting.entries[opId].state, OPERATION_STATES.NEEDS_REVIEW);
+    assert.equal(host.stats.messageUpdates, 0);
+    assert.equal(host.stats.confirmCalls, 0);
+    assert.ok(res.warnings.length > 0, "GC must receive a clear review notice");
   } finally {
     await host.close();
   }
@@ -763,7 +772,7 @@ test("#898: reportIncomingDefense uses deterministic shared ID across two client
       effectiveTotal: 18,
       attackContext: { ranged: true }
     });
-    const opId = "ChatMessage.atk-def-1:defense:seq1";
+    const opId = "atk-def-1:defense:seq1";
     host.setting.entries[opId] = {
       operationId: opId,
       revision: 2,
@@ -795,11 +804,203 @@ test("#898: reportIncomingDefense uses deterministic shared ID across two client
     });
     assert.equal(plan.result.cardStatusBad, undefined);
     assert.deepEqual(
-      Object.keys(host.setting.entries).filter(k => k.startsWith("ChatMessage.atk-def-1:")),
+      Object.keys(host.setting.entries).filter(k => k.startsWith("atk-def-1:")),
       [opId]
     );
     assert.equal(host.setting.entries[opId].state, OPERATION_STATES.COMPLETE);
     assert.equal(host.messages.get("atk-def-1").flags.spycraft2.incomingDefense?.total, 17);
+  } finally {
+    await host.close();
+  }
+});
+
+test("#898: reportIncomingDefense marks needsReview when send-defense receipt exists but card was not updated", async () => {
+  const host = new SharedWorldHost();
+  try {
+    host.users[0].active = false;
+    host.addActor({ uuid: "Actor.agent-1", name: "Agent", type: "agent" });
+    const clientB = await host.spawnClient("gm-2");
+
+    host.addMessage("atk-def-mismatch", {
+      checkKind: "attack",
+      actorUuid: "Actor.npc-1",
+      effectiveTotal: 18,
+      attackContext: { ranged: true }
+    });
+    const opId = "atk-def-mismatch:defense:seq1";
+    host.setting.entries[opId] = {
+      operationId: opId,
+      revision: 2,
+      eventId: opId,
+      claimToken: "claim-gc1-def-m",
+      claimOwner: "client-gc1-foreign",
+      leaseExpiresAt: host.now + 15_000,
+      parentId: null,
+      kind: "defense",
+      writer: "gm-1",
+      state: OPERATION_STATES.APPLYING,
+      dependencies: [],
+      receipts: [{ stepId: "send-defense", status: "complete", at: host.now }],
+      workStarted: true,
+      workCompleted: false,
+      commitOrder: null,
+      journalOrder: 1,
+      createdAt: host.now,
+      updatedAt: host.now
+    };
+    host.setting.eventIndex[opId] = opId;
+
+    const plan = await clientB.call("reportIncomingDefense", {
+      messageId: "atk-def-mismatch",
+      targetUuid: "Actor.agent-1",
+      plan: { total: 17, cover: { grade: 0 } }
+    });
+    assert.equal(plan.result.cardStatusBad, true);
+    assert.equal(host.setting.entries[opId].state, OPERATION_STATES.NEEDS_REVIEW);
+    assert.equal(host.messages.get("atk-def-mismatch").flags.spycraft2.incomingDefense, undefined);
+  } finally {
+    await host.close();
+  }
+});
+
+test("#898: interrupted cover-completion settlement before card write retries and completes cleanly on failover", async () => {
+  const host = new SharedWorldHost();
+  try {
+    host.users[0].active = false;
+    host.addActor({ uuid: "Actor.npc-1", name: "Mercenary", type: "npc" });
+    host.addActor({ uuid: "Actor.agent-1", name: "Agent", type: "agent" });
+
+    const clientB = await host.spawnClient("gm-2");
+    const coverReviewId = "cov-rev-1";
+    const attackCheck = {
+      checkKind: "attack",
+      actorUuid: "Actor.npc-1",
+      weaponUuid: "Item.rifle-1",
+      rawTotal: 15,
+      effectiveTotal: 15,
+      naturalDie: 10,
+      threat: 20,
+      error: 1,
+      attackContext: { ranged: true }
+    };
+    const basis = coverInterceptionBasis(attackCheck, {
+      attackUuid: "ChatMessage.atk-cov-1",
+      targetUuid: "Actor.agent-1",
+      baseDefense: 14,
+      grade: 2
+    });
+    const coverRecord = coverInterceptionPlan(
+      basis,
+      [
+        {
+          damageUuid: "ChatMessage.dmg-cov-1",
+          originalDamage: 10,
+          result: "penetrated",
+          remainingDamage: 4,
+          note: "Cover penetrated"
+        }
+      ],
+      { id: coverReviewId, confirmed: true }
+    );
+    host.addMessage("atk-cov-1", {
+      ...attackCheck,
+      coverAwaiting: { id: coverReviewId, basis },
+      coverInterception: { state: "reviewed", record: coverRecord }
+    });
+    const resolution = {
+      targetUuid: "Actor.agent-1",
+      defense: 14,
+      hit: true,
+      hits: 1,
+      total: 15,
+      cover: null,
+      hitsCover: true
+    };
+    const opId = `ChatMessage.atk-cov-1:resolve:rev2:r0:cover:${coverReviewId}`;
+    host.setting.entries[opId] = {
+      operationId: opId,
+      revision: 2,
+      eventId: opId,
+      claimToken: "claim-gc1-cov",
+      claimOwner: "client-gc1-foreign",
+      leaseExpiresAt: host.now + 15_000,
+      parentId: null,
+      kind: "resolve",
+      writer: "gm-1",
+      state: OPERATION_STATES.APPLYING,
+      dependencies: [],
+      receipts: [],
+      workStarted: true,
+      workCompleted: false,
+      commitOrder: null,
+      journalOrder: 1,
+      createdAt: host.now,
+      updatedAt: host.now
+    };
+    host.setting.eventIndex[opId] = opId;
+
+    const finished = await clientB.call("settleAttackResolution", {
+      messageId: "atk-cov-1",
+      attackerUuid: "Actor.npc-1",
+      targetUuid: "Actor.agent-1",
+      resolution,
+      options: { coverReviewId }
+    });
+    assert.deepEqual(finished.result, resolution);
+    assert.equal(host.setting.entries[opId].state, OPERATION_STATES.COMPLETE);
+    assert.equal(host.messages.get("atk-cov-1").flags.spycraft2.operationRevision, 2);
+    assert.equal(host.messages.get("atk-cov-1").flags.spycraft2.coverInterception?.state, "complete");
+    assert.equal(host.stats.confirmCalls, 0, "cover completion does not re-run confirmCheckOutcome");
+  } finally {
+    await host.close();
+  }
+});
+
+test("#898: confirmCheckOutcome refusal rolls back message.update, marks DECLINED, and allows clean retry on :attempt:2", async () => {
+  const host = new SharedWorldHost();
+  try {
+    host.addActor({ uuid: "Actor.npc-1", name: "Mercenary", type: "npc" });
+    host.addActor({ uuid: "Actor.agent-1", name: "Agent", type: "agent" });
+
+    const clientA = await host.spawnClient("gm-1");
+    host.addMessage("atk-rollback", {
+      checkKind: "attack",
+      actorUuid: "Actor.npc-1",
+      effectiveTotal: 19,
+      attackContext: { ranged: true }
+    });
+    const resolution = { targetUuid: "Actor.agent-1", defense: 14, hit: true, hits: 1, total: 19 };
+
+    let failOnce = true;
+    host.hooks.onConfirm = async () => {
+      if (failOnce) {
+        failOnce = false;
+        throw new Error("Simulated confirm refusal");
+      }
+    };
+
+    const first = await clientA.call("settleAttackResolution", {
+      messageId: "atk-rollback",
+      attackerUuid: "Actor.npc-1",
+      targetUuid: "Actor.agent-1",
+      resolution
+    });
+    assert.equal(first.result, false);
+    const firstOpId = "ChatMessage.atk-rollback:resolve:rev2:r0";
+    assert.equal(host.setting.entries[firstOpId]?.state, OPERATION_STATES.DECLINED);
+    assert.equal(host.messages.get("atk-rollback").flags.spycraft2.operationRevision, undefined);
+
+    const second = await clientA.call("settleAttackResolution", {
+      messageId: "atk-rollback",
+      attackerUuid: "Actor.npc-1",
+      targetUuid: "Actor.agent-1",
+      resolution
+    });
+    assert.deepEqual(second.result, resolution);
+    assert.equal(
+      host.setting.entries["ChatMessage.atk-rollback:resolve:rev2:r0:attempt:2"]?.state,
+      OPERATION_STATES.COMPLETE
+    );
   } finally {
     await host.close();
   }

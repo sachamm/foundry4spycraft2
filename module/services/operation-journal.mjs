@@ -875,11 +875,12 @@ function makeId(prefix = "op") {
 
 const hasCompletedReceipt = entry => {
   const latestByStep = new Map();
+  let anonIndex = 0;
   for (const r of entry?.receipts ?? []) {
     if (!r || typeof r !== "object") continue;
-    const stepId = String(r.stepId ?? "");
-    if (!stepId) continue;
-    latestByStep.set(stepId, String(r.status ?? "complete"));
+    const rawStepId = String(r.stepId ?? "");
+    const key = rawStepId || `__anon:${anonIndex++}`;
+    latestByStep.set(key, String(r.status ?? "complete"));
   }
   for (const status of latestByStep.values()) {
     if (status === "complete") return true;
@@ -1729,6 +1730,7 @@ export class OperationJournal {
           (ACTIVE_LEASE_STATES.has(fresh.state) &&
             ownedByOtherClient &&
             (writerOffline || (fresh.leaseExpiresAt ?? 0) <= now));
+        const foreignWriterDisconnected = Boolean(ownedByOtherClient && writerOffline);
         // Acquire a persisted exclusive recovery claim via CAS before invoking verify() or retryStep().
         const recoveryToken = makeId("rec");
         const claimedForRecovery = {
@@ -1753,12 +1755,12 @@ export class OperationJournal {
           return null;
         }
         this._coord.inFlightOps.add(opId);
-        return { entry: claimedForRecovery, recoveryToken, expiredForeignActiveLease };
+        return { entry: claimedForRecovery, recoveryToken, expiredForeignActiveLease, foreignWriterDisconnected };
       });
       if (!reserved) continue;
 
       try {
-        const { entry, recoveryToken, expiredForeignActiveLease } = reserved;
+        const { entry, recoveryToken, expiredForeignActiveLease, foreignWriterDisconnected } = reserved;
         const stepToApplying = async cur => {
           let current = cur;
           if (current.state === OPERATION_STATES.DECLINED) {
@@ -1902,7 +1904,7 @@ export class OperationJournal {
               });
               return;
             }
-            if (expiredForeignActiveLease && !allowVerifiedRetry) {
+            if (expiredForeignActiveLease && !(allowVerifiedRetry && foreignWriterDisconnected)) {
               // Never automatically replay side effects for an active operation whose previous owner's
               // lease expired while its callback could still be suspended; require explicit GC review.
               const res = await this.transition(opId, OPERATION_STATES.NEEDS_REVIEW, {

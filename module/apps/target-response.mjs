@@ -135,10 +135,17 @@ export async function reportIncomingDefense(
   try {
     if (globalThis.game?.user?.isGM) {
       const journal = getOperationJournal();
-      const baseOpId = `${message.flags?.spycraft2?.attackContext?.operationId || message.uuid || message.id || "msg"}:defense:seq${submissionSeq}`;
+      const baseOpId = `${message.flags?.spycraft2?.attackContext?.operationId || message.id || message.uuid || "msg"}:defense:seq${submissionSeq}`;
       const liveMsg = () => globalThis.game?.messages?.get?.(message.id) ?? message;
       const isRecordedOnCard = () =>
         Number(liveMsg()?.flags?.spycraft2?.incomingDefense?.submissionSeq) >= submissionSeq;
+      const defenseStepCompleted = entry => {
+        let latest = null;
+        for (const r of entry?.receipts ?? []) {
+          if (String(r?.stepId ?? "") === "send-defense") latest = String(r?.status ?? "complete");
+        }
+        return latest === "complete";
+      };
       const entries = (await journal.readAll())?.entries ?? {};
       const evtId = selectCardOperationId(entries, baseOpId, { isRecordedOnCard: isRecordedOnCard() });
       const existing = entries[evtId];
@@ -147,19 +154,15 @@ export async function reportIncomingDefense(
         existing &&
         (existing.state === OPERATION_STATES.CLAIMED ||
           existing.state === OPERATION_STATES.APPLYING ||
-          (existing.state === OPERATION_STATES.INTERRUPTED &&
-            (Boolean(existing.workCompleted) ||
-              (existing.receipts ?? []).some(r => String(r?.status ?? "complete") === "complete"))))
+          ((existing.state === OPERATION_STATES.INTERRUPTED || existing.state === OPERATION_STATES.DECLINED) &&
+            (Boolean(existing.workCompleted) || defenseStepCompleted(existing))))
       ) {
         const outcomes = await journal.reconcileInterrupted({
           operationIds: [existing.operationId],
           allowVerifiedRetry: true,
           verify: async entry => {
             if (isRecordedOnCard()) return { status: "complete" };
-            const sentReceipt = (entry?.receipts ?? []).some(
-              r => String(r?.stepId ?? "") === "send-defense" && String(r?.status ?? "complete") === "complete"
-            );
-            if (sentReceipt) {
+            if (defenseStepCompleted(entry)) {
               return {
                 status: "needsReview",
                 reason: loc`This Defense report is out of sync with the card. Review the card before trying again.`
@@ -168,7 +171,9 @@ export async function reportIncomingDefense(
             return { status: "retry", unfinishedSteps: ["send-defense"] };
           },
           retryStep: async (_entry, _stepId, { recordReceipt, runStep }) => {
-            await runStep(() => askGC("markCard", { messageId: message.id, key: "incomingDefense", value }));
+            if (!isRecordedOnCard()) {
+              await runStep(() => askGC("markCard", { messageId: message.id, key: "incomingDefense", value }));
+            }
             await recordReceipt({ stepId: "send-defense", summary: loc`Defense sent` });
             return true;
           }
