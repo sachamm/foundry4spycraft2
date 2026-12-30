@@ -3,7 +3,7 @@ import { Refusal } from "../error-notices.mjs";
 import { sortedWeapons } from "../rules/item-order.mjs";
 import { weaponErrorState } from "../rules/weapon-use.mjs";
 import { cqbRangedWeapon } from "../rules/cqb.mjs";
-import { aimActionCost } from "../rules/combat-actions.mjs";
+import { aimActionCost, SUPPRESSIVE_FIRE, steelRainWeapon } from "../rules/combat-actions.mjs";
 import { standUpPlan } from "../rules/combat-movement.mjs";
 import { actorUnableToAct } from "../rules/condition-context.mjs";
 import { npcIsSpecial } from "../rules/gc/npc-state.mjs";
@@ -34,7 +34,9 @@ import {
 import { combatStamp, resolveCombatant, endTurnArmed, giveUpLabel } from "./turn-guard.mjs";
 import { actingCombatantFor, triggeredReadied } from "../rules/action-budget.mjs";
 import { pressActorCard } from "./keybindings.mjs";
-import { weaponAmmunition } from "./ammunition-use.mjs";
+import { weaponAmmunition, weaponHasUnlimitedAmmunition } from "./ammunition-use.mjs";
+import { finalWeaponReady } from "./final-attack.mjs";
+import { gcAvailable } from "./gc-relay.mjs";
 import { withUndo } from "./undo.mjs";
 import { askNpcDamageSaveInput, damageSaveState } from "./gc/npc-damage-save.mjs";
 import { npcDamageSaveWithUndo, rollNpcSkill } from "./gc/npc-play.mjs";
@@ -270,10 +272,46 @@ function renderHud(app, root, handlers, current, redraw, palette) {
     if (w) b.dataset.itemId = w.id;
   }
   weaponButton(box, best, true);
+  const suppressiveWeapons = weapons.filter(
+    w => w.system.equipped === true && (actor.weaponAttack(w)?.firearm || steelRainWeapon(actor.system, w.system))
+  );
+  const suppressiveReason = w =>
+    unavailable ||
+    (!stamp ? loc`Enter combat first.` : "") ||
+    short("full") ||
+    (!gcAvailable() ? loc`A GC must be connected to place Suppressive Fire.` : "") ||
+    weaponErrorState(w.system)?.reason ||
+    (!finalWeaponReady(w) ? loc`Weapon must be ready (not in reserve).` : "") ||
+    (!weaponHasUnlimitedAmmunition(w) && !((weaponAmmunition(w)?.loaded ?? 0) >= SUPPRESSIVE_FIRE.shots)
+      ? loc`Needs at least ${SUPPRESSIVE_FIRE.shots} shots loaded.`
+      : "");
+  function suppressiveButton(parent, w) {
+    const label = suppressiveWeapons.length > 1 ? loc`Suppressive Fire — ${w.name}` : loc`Suppressive Fire`;
+    const b = control(
+      parent,
+      label,
+      async (e, b) => {
+        if (actor.items.get(w.id) !== w) throw new Refusal(loc`The weapon changed. Choose again.`);
+        const reason = suppressiveReason(w);
+        if (reason) throw new Refusal(reason);
+        parent.hidePopover?.();
+        await app.close?.();
+        return run("suppressiveFire", e, b);
+      },
+      suppressiveReason(w),
+      "full"
+    );
+    b.dataset.hudAction = "suppressiveFire";
+    b.dataset.itemId = w.id;
+  }
   const more = control(
     box,
     "▾",
-    (_, b) => drawer(b, p => weapons.forEach(w => weaponButton(p, w))),
+    (_, b) =>
+      drawer(b, p => {
+        weapons.forEach(w => weaponButton(p, w));
+        suppressiveWeapons.forEach(w => suppressiveButton(p, w));
+      }),
     weapons.length ? "" : loc`No weapon carried.`
   );
   more.setAttribute("aria-label", loc`Choose a weapon`);
