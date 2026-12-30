@@ -966,6 +966,44 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           };
         }
 
+        const collectPartyReqs = prev =>
+          gcPage.evaluate(
+            ({ p, fx }) => {
+              const s = new Set(p);
+              const expectedUuids = [fx.p1SampleId, fx.p2SampleId, fx.layoutStressAgentId]
+                .map(id => globalThis.game.actors.get(id)?.uuid)
+                .filter(Boolean);
+              const p1Uuid = globalThis.game.actors.get(fx.p1SampleId)?.uuid ?? null;
+              return [...globalThis.game.messages.values()]
+                .filter(m => !s.has(m.id) && m.flags?.spycraft2?.checkRequest)
+                .map(m => {
+                  const req = m.flags?.spycraft2?.checkRequest ?? {};
+                  const uuids = Array.isArray(req.actorUuids) ? req.actorUuids : [];
+                  const exactParty =
+                    expectedUuids.length === 3 &&
+                    uuids.length === 3 &&
+                    new Set(uuids).size === 3 &&
+                    expectedUuids.every(u => uuids.includes(u));
+                  const requestId = typeof req.id === "string" && req.id.trim() ? req.id : null;
+                  return { id: m.id, requestId, p1Uuid, actorUuids: uuids, expectedUuids, exactParty };
+                });
+            },
+            { p: prev, fx: fixtures }
+          );
+        const waitForReq = prev =>
+          gcPage
+            .waitForFunction(
+              p => {
+                const s = new Set(p);
+                return [...globalThis.game.messages.values()].some(
+                  m => !s.has(m.id) && m.flags?.spycraft2?.checkRequest
+                );
+              },
+              prev,
+              { timeout: 6000 }
+            )
+            .catch(() => {});
+
         // Part A: First Party check request (<= 3)
         const before1 = await gcPage.evaluate(() => [...globalThis.game.messages.keys()]);
         const gcCounter1 = createInteractionCounter("GC1-party-req-first");
@@ -977,49 +1015,19 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         if ((await partyPresetSel.count()) > 0 && (await partyPresetSel.inputValue()) !== "party") {
           await selectTracked(gcPage, partyPresetSel, "party", gcCounter1, "select-preset-party");
         }
-        const submit1 = dlg1.locator(DIALOG_OK_SEL).last();
-        await clickTracked(gcPage, submit1, gcCounter1, "submit-party-request");
-        await gcPage
-          .waitForFunction(
-            prev => {
-              const s = new Set(prev);
-              return [...globalThis.game.messages.values()].some(m => !s.has(m.id) && m.flags?.spycraft2?.checkRequest);
-            },
-            before1,
-            { timeout: 6000 }
-          )
-          .catch(() => {});
+        await clickTracked(gcPage, dlg1.locator(DIALOG_OK_SEL).last(), gcCounter1, "submit-party-request");
+        await waitForReq(before1);
         const gcEval1 = evaluateInteractionBudget(mergeDomIntoCounter(gcCounter1, await readDomAccounting(gcPage)), {
           maxActivations: 3,
           requireNoMandatoryScroll: true
         });
-        const reqMsgs1Info = await gcPage.evaluate(
-          ({ prev, fx }) => {
-            const s = new Set(prev);
-            const p1Uuid = globalThis.game.actors.get(fx.p1SampleId)?.uuid ?? null;
-            const p2Uuid = globalThis.game.actors.get(fx.p2SampleId)?.uuid ?? null;
-            return [...globalThis.game.messages.values()]
-              .filter(m => !s.has(m.id) && m.flags?.spycraft2?.checkRequest)
-              .map(m => {
-                const req = m.flags?.spycraft2?.checkRequest ?? {};
-                const uuids = req.actorUuids ?? [];
-                return {
-                  id: m.id,
-                  requestId: req.id ?? null,
-                  p1Uuid,
-                  actorUuids: uuids,
-                  includesParty: Boolean(p1Uuid && p2Uuid && uuids.includes(p1Uuid) && uuids.includes(p2Uuid))
-                };
-              });
-          },
-          { prev: before1, fx: fixtures }
-        );
+        const reqMsgs1Info = await collectPartyReqs(before1);
         const reqMsgs1 = reqMsgs1Info.map(r => r.id);
         createdIds.push(...reqMsgs1);
-        if (reqMsgs1.length !== 1 || !reqMsgs1Info[0].includesParty || !reqMsgs1Info[0].requestId) {
+        if (reqMsgs1.length !== 1 || !reqMsgs1Info[0].exactParty || !reqMsgs1Info[0].requestId) {
           return {
             status: "fail",
-            reason: `Expected 1 Party check request naming both party agents, got ${JSON.stringify(reqMsgs1Info)}.`
+            reason: `Expected 1 Party request matching full 3-agent team with non-empty id, got ${JSON.stringify(reqMsgs1Info)}.`
           };
         }
 
@@ -1047,35 +1055,23 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         await clickTracked(gcPage, reqBtn, gcCounter2, "open-repeat-request");
         const dlg2 = gcPage.locator("dialog[open]:not(.closing)").last();
         await dlg2.waitFor({ state: "visible", timeout: 5000 });
-        const submit2 = dlg2.locator(DIALOG_OK_SEL).last();
-        await clickTracked(gcPage, submit2, gcCounter2, "submit-repeat-request");
-        await gcPage
-          .waitForFunction(
-            prev => {
-              const s = new Set(prev);
-              return [...globalThis.game.messages.values()].some(m => !s.has(m.id) && m.flags?.spycraft2?.checkRequest);
-            },
-            before2,
-            { timeout: 6000 }
-          )
-          .catch(() => {});
+        await clickTracked(gcPage, dlg2.locator(DIALOG_OK_SEL).last(), gcCounter2, "submit-repeat-request");
+        await waitForReq(before2);
         const gcEval2 = evaluateInteractionBudget(mergeDomIntoCounter(gcCounter2, await readDomAccounting(gcPage)), {
           maxActivations: 2,
           requireNoMandatoryScroll: true
         });
-        const reqMsgs2 = await gcPage.evaluate(prev => {
-          const s = new Set(prev);
-          return [...globalThis.game.messages.values()]
-            .filter(m => !s.has(m.id) && m.flags?.spycraft2?.checkRequest)
-            .map(m => m.id);
-        }, before2);
+        const reqMsgs2Info = await collectPartyReqs(before2);
+        const reqMsgs2 = reqMsgs2Info.map(r => r.id);
         createdIds.push(...reqMsgs2);
 
+        const repeatValid =
+          reqMsgs2.length === 1 && Boolean(reqMsgs2Info[0].exactParty) && Boolean(reqMsgs2Info[0].requestId);
         const ok =
           reqMsgs1.length === 1 &&
           replies.length === 1 &&
           p1Reply.p1Rolled &&
-          reqMsgs2.length === 1 &&
+          repeatValid &&
           gcEval1.pass &&
           p1Eval.pass &&
           gcEval2.pass;
@@ -1083,8 +1079,8 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           status: ok ? "pass" : "fail",
           reason: ok
             ? ""
-            : `Party request failed (req1=${reqMsgs1.length} [${gcEval1.measured.activations}/3], reply=${replies.length} p1Rolled=${p1Reply.p1Rolled} [${p1Eval.measured.activations}/2], repeat=${reqMsgs2.length} [${gcEval2.measured.activations}/2]).`,
-          evidence: { reqMsgs1, replies, p1Rolled: p1Reply.p1Rolled, reqMsgs2, gcEval1, p1Eval, gcEval2 }
+            : `Party request failed (req1=${reqMsgs1.length} [${gcEval1.measured.activations}/3], reply=${replies.length} p1Rolled=${p1Reply.p1Rolled} [${p1Eval.measured.activations}/2], repeatValid=${repeatValid} [${gcEval2.measured.activations}/2]).`,
+          evidence: { reqMsgs1Info, replies, p1Rolled: p1Reply.p1Rolled, reqMsgs2Info, gcEval1, p1Eval, gcEval2 }
         };
       } finally {
         await readDomAccounting(gcPage).catch(() => {});
