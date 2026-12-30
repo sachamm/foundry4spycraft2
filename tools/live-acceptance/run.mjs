@@ -477,9 +477,28 @@ async function main() {
       }
 
       if (runLiveGate4) {
+        if (gc2Client) {
+          await gc2Client.context.close().catch(() => {});
+          gc2Client = null;
+        }
+        if (player2Client) {
+          await player2Client.context.close().catch(() => {});
+          player2Client = null;
+        }
+        let becameLead = false;
+        for (let i = 0; i < 50; i++) {
+          becameLead = await gcClient.page.evaluate(async () => {
+            const { isLeadGM } = await import("/systems/spycraft2/module/writers.mjs");
+            return isLeadGM() === true;
+          });
+          if (becameLead) break;
+          await gcClient.page.waitForTimeout(200);
+        }
+        if (!becameLead) {
+          throw new Error("GC1 did not become lead GM after closing GC2 before Gate 4.");
+        }
         if (runLiveGate1 || runLiveGate2 || runLiveGate3) {
-          const extra = [player1Client.page, player2Client?.page, gc2Client?.page].filter(Boolean);
-          await resetFixtureHealth(gcClient.page, fixtures, { extraPages: extra });
+          await resetFixtureHealth(gcClient.page, fixtures, { extraPages: [player1Client.page] });
         }
         console.log("Running Gate 4 interaction accounting checks...");
         await runGate4BudgetChecks({
