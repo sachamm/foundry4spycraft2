@@ -494,7 +494,8 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           )
           .catch(() => {});
 
-        // 6. Real Next turn click verifying exact next combatant
+        // 6. Real Next turn click verifying exact next combatant (brief settle after Apply so pendingDamageTarget clears)
+        await gcPage.waitForTimeout(350);
         const nextRes = await clickRealNextTurn(
           gcPage,
           counter,
@@ -1369,6 +1370,7 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         }, fixtures);
 
         // Part B: Alternative transition (scene2 -> scene3 via Choose… review dialog): <= 2 activations
+        await gcPage.waitForTimeout(500);
         const altBtn = gcPage.locator('.gc-console button[data-action="chooseNextStoryScene"]:visible').first();
         const altCounter = createInteractionCounter("GC1-scene-alternative");
         await startDomAccounting(gcPage);
@@ -2205,6 +2207,16 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           placedTokIds = placedNew;
         }
 
+        if (placedTokIds.length) {
+          await gcPage
+            .evaluate(
+              ({ fx, ids }) => globalThis.game.scenes.get(fx.scenes.tactical)?.deleteEmbeddedDocuments("Token", ids),
+              { fx: fixtures, ids: placedTokIds }
+            )
+            .catch(() => {});
+          placedTokIds = [];
+          await gcPage.waitForTimeout(300);
+        }
         if (origPlaceState) {
           const restoredCombatId = await gcPage
             .evaluate(

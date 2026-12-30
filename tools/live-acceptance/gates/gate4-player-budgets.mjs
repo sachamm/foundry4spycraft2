@@ -1415,7 +1415,7 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
         const stepDrag = await dragTokenOnCanvas(
           player1Page,
           setup.tokId,
-          300 + setup.gridSize * 1.5 + 25,
+          300 + setup.gridSize * 1.5 + 35,
           1100 + setup.gridSize * 0.5,
           stepCounter,
           "real-5ft-step-drag"
