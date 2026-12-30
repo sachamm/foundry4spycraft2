@@ -124,6 +124,7 @@ export async function clickTracked(page, locator, counter, label, { modifiers } 
  * count 1 activation, and verify `game.user.targets` contains `tokenId`.
  */
 export async function targetTokenOnCanvas(page, tokenId, counter, label = "canvas-target-token") {
+  await page.bringToFront();
   const center = await page.evaluate(tid => {
     const tok = globalThis.canvas?.tokens?.placeables?.find(p => p.id === tid);
     if (!tok) return null;
@@ -195,6 +196,7 @@ export async function targetTokenOnCanvas(page, tokenId, counter, label = "canva
  * count 1 real drag, and wait for the Token document's x/y to commit.
  */
 export async function dragTokenOnCanvas(page, tokenId, destWorldX, destWorldY, counter, label = "canvas-drag-token") {
+  await page.bringToFront();
   const start = await page.evaluate(
     async ({ tid, dx, dy }) => {
       const tok = globalThis.canvas?.tokens?.placeables?.find(p => p.id === tid);
