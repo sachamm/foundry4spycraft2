@@ -318,10 +318,11 @@ export const ActorAttackRolls = Base =>
       const initialCQB = cqbRangePlan(this.system, item.system, options);
       if (
         options.askContext ||
-        (gameHunterAttack(this.system).earned && typeof options.targetAnimal !== "boolean") ||
-        (initialCQB.active &&
-          (!initialCQB.known ||
-            (initialCQB.mastery && initialCQB.within && typeof options.targetOpponentConfirmed !== "boolean")))
+        (options.fireAction !== "suppressiveFire" &&
+          ((gameHunterAttack(this.system).earned && typeof options.targetAnimal !== "boolean") ||
+            (initialCQB.active &&
+              (!initialCQB.known ||
+                (initialCQB.mastery && initialCQB.within && typeof options.targetOpponentConfirmed !== "boolean")))))
       ) {
         quickNewTargetCommitted = false;
         const needsCQB = cqbRangePlan(this.system, item.system, options).active;

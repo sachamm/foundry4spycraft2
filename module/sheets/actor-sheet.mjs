@@ -1705,6 +1705,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         return resupplyWeapon(this._item(target));
       },
       rollAttack: costsAction(attackActionCost, SpycraftAgentSheet.#onRollAttack, () => loc`Attack`),
+      suppressiveFire: costsAction("full", SpycraftAgentSheet.#onSuppressiveFire, () => loc`Suppressive Fire`),
       rollRangedAttack: costsAction(
         attackActionCost,
         function (event, target) {
@@ -3945,6 +3946,17 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     );
     // The action-cost wrapper consumes a triggered Ready instead of spending this turn a second time.
     return rolled;
+  }
+  static async #onSuppressiveFire(_event, target) {
+    const item = this._item(target);
+    if (!item) return null;
+    const combat = this.actor.participatingCombat;
+    const turn = triggeredReadied(this._roundCombatant(), combat)
+      ? { turnHalfActionsLeft: 1 }
+      : !game.user?.isGM && combat?.started && combat.combatant?.actor?.uuid === this.actor.uuid
+        ? { turnHalfActionsLeft: halfActionsLeft(combat.combatant) }
+        : {};
+    return this.actor.rollAttack(item, { fireAction: "suppressiveFire", ...turn }, this.commitHudAttack);
   }
   static async #onRollDamage(event, target) {
     return rollAgentWeaponDamage(this.actor, this._item(target), event);
