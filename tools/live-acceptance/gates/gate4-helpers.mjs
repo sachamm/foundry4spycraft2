@@ -94,12 +94,8 @@ export function mergeDomIntoCounter(counter, dom) {
   return snap;
 }
 
-/**
- * Click a locator with real Playwright input and detect whether clicking requires scrolling
- * its container (including `#chat .chat-log`). Never calls `scrollIntoViewIfNeeded()`.
- */
-export async function clickTracked(page, locator, counter, label, { modifiers } = {}) {
-  const needsScroll = await locator.evaluate(el => {
+async function locatorNeedsScroll(locator) {
+  return locator.evaluate(el => {
     const r = el.getBoundingClientRect();
     let node = el.parentElement;
     while (node && node !== document.body) {
@@ -114,8 +110,44 @@ export async function clickTracked(page, locator, counter, label, { modifiers } 
     }
     return false;
   });
+}
+
+/**
+ * Click a locator with real Playwright input and detect whether clicking requires scrolling
+ * its container (including `#chat .chat-log`). Never calls `scrollIntoViewIfNeeded()`.
+ */
+export async function clickTracked(page, locator, counter, label, { modifiers } = {}) {
+  const needsScroll = await locatorNeedsScroll(locator);
   if (needsScroll) counter.recordScroll(`mandatory-scroll:${label}`);
   await locator.click(modifiers ? { modifiers, timeout: 5000 } : { timeout: 5000 });
+  counter.recordClick(label);
+}
+
+/**
+ * Select an option in a `<select>` via real user input (focus + keyboard navigation),
+ * checking scrollable ancestors for mandatory scroll without calling `scrollIntoViewIfNeeded()`.
+ */
+export async function selectTracked(page, locator, value, counter, label) {
+  const needsScroll = await locatorNeedsScroll(locator);
+  if (needsScroll) counter.recordScroll(`mandatory-scroll:${label}`);
+  const plan = await locator.evaluate((el, targetVal) => {
+    if (!(el instanceof HTMLSelectElement)) return { ok: false, reason: "Element is not a <select>." };
+    const opts = [...el.options];
+    const targetIdx = opts.findIndex(o => o.value === targetVal && !o.disabled);
+    if (targetIdx < 0) return { ok: false, reason: `Option value "${targetVal}" not found or disabled.` };
+    return { ok: true, currentIdx: el.selectedIndex, targetIdx };
+  }, value);
+  if (!plan.ok) throw new Error(`selectTracked(${label}): ${plan.reason}`);
+  await locator.focus({ timeout: 5000 });
+  const delta = plan.targetIdx - plan.currentIdx;
+  const key = delta >= 0 ? "ArrowDown" : "ArrowUp";
+  for (let i = 0; i < Math.abs(delta); i++) {
+    await page.keyboard.press(key);
+  }
+  const actual = await locator.inputValue();
+  if (actual !== value) {
+    throw new Error(`selectTracked(${label}): expected value "${value}" after real keyboard input, got "${actual}".`);
+  }
   counter.recordClick(label);
 }
 
@@ -137,8 +169,8 @@ export async function targetTokenOnCanvas(page, tokenId, counter, label = "canva
     const view = globalThis.canvas?.app?.canvas ?? globalThis.canvas?.app?.view;
     const r = view?.getBoundingClientRect?.() ?? { width: 1366, height: 768 };
     const candidates = [];
-    for (const sy of [180, 340, 500, 620]) {
-      for (const sx of [240, 380, 520, 660, 800]) {
+    for (const sy of [100, 180, 340, 500, 620, 690]) {
+      for (const sx of [120, 240, 380, 520, 660, 800, 920, 1000]) {
         candidates.push({ sx, sy });
       }
     }
@@ -166,6 +198,11 @@ export async function targetTokenOnCanvas(page, tokenId, counter, label = "canva
   await page.waitForTimeout(60);
   await page.mouse.move(screen.x, screen.y, { steps: 4 });
   await page.waitForTimeout(150);
+  await page.evaluate(() => {
+    if (document.activeElement && document.activeElement !== document.body) {
+      document.activeElement.blur?.();
+    }
+  });
   await page.keyboard.press("t");
   counter.recordKeyAction(label);
   await page.waitForTimeout(250);
@@ -333,7 +370,7 @@ export async function clickRealNextTurn(gcPage, counter, combatId, turnBefore, e
  */
 export async function seedRealPriorAttack(
   page,
-  { actorId, actorUuid = null, weaponId, targetTokId, situationalMod = 2 }
+  { actorId, actorUuid = null, weaponId, targetTokId, situationalMod = 2, gmPage = null }
 ) {
   const beforeIds = await page.evaluate(() => [...globalThis.game.messages.keys()]);
   await page.evaluate(
@@ -382,18 +419,26 @@ export async function seedRealPriorAttack(
   }, beforeIds);
   // Release every targeted token cleanly and delete the uncounted setup attack message so
   // pendingAttackOf(acting) never falsely arms Next on the measured turn (lastTargets stays in client memory).
-  await page.evaluate(async id => {
+  await page.evaluate(() => {
     const g = globalThis.game;
     for (const t of [...(g.user?.targets ?? [])]) {
       t.setTarget?.(false, { user: g.user, releaseOthers: false });
     }
     g.user?.updateTokenTargets?.([]);
-    if (id && g.user?.isGM) {
-      await g.messages
-        .get(id)
-        ?.delete?.()
-        .catch(() => {});
-    }
-  }, postedId);
+  });
+  const deletePage = gmPage ?? page;
+  if (postedId) {
+    await deletePage
+      .evaluate(async id => {
+        const g = globalThis.game;
+        if (g.user?.isGM) {
+          await g.messages
+            .get(id)
+            ?.delete?.()
+            .catch(() => {});
+        }
+      }, postedId)
+      .catch(() => {});
+  }
   return postedId;
 }
