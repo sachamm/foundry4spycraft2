@@ -1582,7 +1582,7 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
         await gcPage.waitForTimeout(400);
         const pickBtn = gcPage
           .locator(
-            "[popover]:popover-open button[data-condition-id]:visible, .sc2-conditions button[data-condition-id]:visible"
+            '[popover]:popover-open button[data-condition-id]:not([aria-pressed="true"]):visible, .sc2-conditions button[data-condition-id]:not([aria-pressed="true"]):visible'
           )
           .first();
         if ((await pickBtn.count()) === 0) {

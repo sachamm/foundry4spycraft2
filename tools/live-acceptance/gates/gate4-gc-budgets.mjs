@@ -1001,16 +1001,16 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         const dlg = gcPage.locator("dialog[open]:not(.closing)").last();
         await dlg.waitFor({ state: "visible", timeout: 5000 });
 
-        // 2. Choose "Selected" audience via real scroll-tracked keyboard input (counted!)
-        const audSel = dlg.locator('select[name="audience"], select[name="who"]').first();
+        // 2. Choose "Selected" preset via real scroll-tracked keyboard input (counted!)
+        const audSel = dlg.locator('select[name="preset"]').first();
         if ((await audSel.count()) === 0) {
           await readDomAccounting(gcPage);
           return {
             status: "fail",
-            reason: "Precondition not observed: audience <select> missing in Selected check request dialog."
+            reason: 'Precondition not observed: select[name="preset"] missing in Selected check request dialog.'
           };
         }
-        await selectTracked(gcPage, audSel, "selected", gcCounter, "select-audience-selected");
+        await selectTracked(gcPage, audSel, "selected", gcCounter, "select-preset-selected");
 
         // 3. Submit request
         const submitBtn = dlg
@@ -1391,7 +1391,8 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           await g.settings.set("spycraft2", "mission", mission);
           await setSceneState({ ...(origSceneState ?? {}), storySceneId: "scene1" });
           const { openGCConsole } = await import("/systems/spycraft2/module/apps/gc/console.mjs");
-          await openGCConsole({ window: true });
+          const pop = await openGCConsole({ window: true });
+          pop?.setPosition?.({ top: 40, height: "auto" });
           return { origMission, origSceneState, origActiveId, savedCombat };
         }, fixtures);
         switchedScene = true;
@@ -1455,9 +1456,11 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           }
           await gcPage
             .waitForFunction(
-              () => globalThis.game.settings.get("spycraft2", "sceneState")?.storySceneId === "scene3",
+              () =>
+                globalThis.game.settings.get("spycraft2", "sceneState")?.storySceneId === "scene3" &&
+                Boolean(globalThis.canvas?.ready),
               null,
-              { timeout: 8000 }
+              { timeout: 15000 }
             )
             .catch(() => {});
         }
