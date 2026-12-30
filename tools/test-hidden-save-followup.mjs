@@ -418,7 +418,9 @@ test("flat-footed end Undo notes mask hidden targets on both direct and queued d
       name: "Patrol",
       isOwner: true,
       system: { activeFeatNames: [], classLevels: {} },
-      confirmCheckOutcome: async () => {}
+      confirmCheckOutcome: async (msg, { succeeded } = {}) => {
+        msg.flags.spycraft2.successConfirmed = succeeded;
+      }
     });
     const attackMsg = {
       id: "atk-msg-1",

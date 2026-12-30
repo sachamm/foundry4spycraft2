@@ -96,6 +96,10 @@ function makeActorProxy(snapshot) {
         messageId: message.id,
         opts
       });
+      if (updated?.refused) {
+        if (updated.message) refuseStep(updated.message);
+        return null;
+      }
       if (updated?.flags?.spycraft2) {
         message.flags = { spycraft2: structuredClone(updated.flags.spycraft2) };
         cachedMessages.set(message.id, message);
@@ -211,6 +215,7 @@ globalThis.game.spycraft2 = {
 
 const { settleAttackResolution, reconcileSettledAttackEntry } =
   await import("../../module/apps/damage-application.mjs");
+const { refuseStep } = await import("../../module/error-notices.mjs");
 const { rollPipeline } = await import("../../module/rules/roll-pipeline.mjs");
 const { reportIncomingDefense } = await import("../../module/apps/target-response.mjs");
 const { registerRelay } = await import("../../module/apps/gc-relay.mjs");

@@ -148,7 +148,8 @@ class SharedWorldHost {
     if (op === "actor.confirmCheckOutcome") {
       this.stats.confirmCalls += 1;
       if (typeof this.hooks.onConfirm === "function") {
-        await this.hooks.onConfirm({ userId, ...payload });
+        const hookRes = await this.hooks.onConfirm({ userId, ...payload });
+        if (hookRes?.refused) return hookRes;
       }
       const updated = this.applyPatch(payload.messageId, {
         "flags.spycraft2.successConfirmed": payload.opts.succeeded,
@@ -1846,6 +1847,214 @@ test("#898: correction rev2->rev3 interrupted BEFORE message.update recovers cle
     assert.deepEqual(host.messages.get("atk-corr-p1").flags.spycraft2.attackResolution, rev3Miss);
     assert.equal(host.messages.get("atk-corr-p1").flags.spycraft2.operationRevision, 3);
     assert.equal(host.messages.get("atk-corr-p1").flags.spycraft2.successConfirmed, false);
+  } finally {
+    await host.close();
+  }
+});
+
+test("#900: held resource lock returning null on first settlement rolls back cleanly, warns once, and succeeds once lock clears", async () => {
+  const host = new SharedWorldHost();
+  try {
+    host.addActor({ uuid: "Actor.npc-1", name: "Mercenary", type: "npc" });
+    host.addActor({ uuid: "Actor.agent-1", name: "Agent", type: "agent" });
+
+    const clientA = await host.spawnClient("gm-1");
+    const resolution = { targetUuid: "Actor.agent-1", defense: 14, hit: true, hits: 1, total: 19 };
+    host.addMessage("atk-900-lock", {
+      checkKind: "attack",
+      actorUuid: "Actor.npc-1",
+      rawTotal: 19,
+      effectiveTotal: 19,
+      attackContext: { ranged: true }
+    });
+
+    let locked = true;
+    host.hooks.onConfirm = async () => {
+      if (locked) {
+        return { refused: true, message: "Mercenary is busy with another action. Try again." };
+      }
+      return null;
+    };
+
+    const first = await clientA.call("settleAttackResolution", {
+      messageId: "atk-900-lock",
+      attackerUuid: "Actor.npc-1",
+      targetUuid: "Actor.agent-1",
+      resolution
+    });
+    assert.equal(first.result, false, "must not succeed when confirmCheckOutcome returns null due to held lock");
+    assert.equal(first.warnings.length, 1, `expected exactly one warning, got: ${JSON.stringify(first.warnings)}`);
+    assert.match(first.warnings[0], /Mercenary is busy/);
+
+    const opId = "ChatMessage.atk-900-lock:resolve:rev2:r0";
+    assert.equal(host.setting.entries[opId]?.state, OPERATION_STATES.DECLINED);
+    assert.equal(
+      (host.setting.entries[opId]?.receipts ?? []).some(r => r.stepId === "confirm-outcome"),
+      false,
+      "must not record confirm-outcome receipt"
+    );
+    assert.equal(host.messages.get("atk-900-lock").flags.spycraft2.attackResolution, undefined);
+    assert.equal(host.messages.get("atk-900-lock").flags.spycraft2.operationRevision, undefined);
+
+    // Lock clears -> Resolve settles cleanly.
+    locked = false;
+    const second = await clientA.call("settleAttackResolution", {
+      messageId: "atk-900-lock",
+      attackerUuid: "Actor.npc-1",
+      targetUuid: "Actor.agent-1",
+      resolution
+    });
+    assert.deepEqual(second.result, resolution);
+    assert.equal(host.messages.get("atk-900-lock").flags.spycraft2.successConfirmed, true);
+    assert.equal(
+      host.setting.entries["ChatMessage.atk-900-lock:resolve:rev2:r0:attempt:2"]?.state,
+      OPERATION_STATES.COMPLETE
+    );
+  } finally {
+    await host.close();
+  }
+});
+
+test("#900: clean refusal returning null on first settlement rolls back cleanly with one message", async () => {
+  const host = new SharedWorldHost();
+  try {
+    host.addActor({ uuid: "Actor.npc-1", name: "Mercenary", type: "npc" });
+    host.addActor({ uuid: "Actor.agent-1", name: "Agent", type: "agent" });
+
+    const clientA = await host.spawnClient("gm-1");
+    const resolution = { targetUuid: "Actor.agent-1", defense: 14, hit: true, hits: 1, total: 19 };
+    host.addMessage("atk-900-refuse", {
+      checkKind: "attack",
+      actorUuid: "Actor.npc-1",
+      rawTotal: 19,
+      effectiveTotal: 19,
+      attackContext: { ranged: true }
+    });
+
+    host.hooks.onConfirm = async () => ({
+      refused: true,
+      message: "This roll changed while its outcome was being confirmed. Review the current result."
+    });
+
+    const first = await clientA.call("settleAttackResolution", {
+      messageId: "atk-900-refuse",
+      attackerUuid: "Actor.npc-1",
+      targetUuid: "Actor.agent-1",
+      resolution
+    });
+    assert.equal(first.result, false);
+    assert.equal(first.warnings.length, 1, `expected one clear refusal notice, got: ${JSON.stringify(first.warnings)}`);
+    assert.match(first.warnings[0], /This roll changed/);
+
+    const opId = "ChatMessage.atk-900-refuse:resolve:rev2:r0";
+    assert.equal(host.setting.entries[opId]?.state, OPERATION_STATES.DECLINED);
+    assert.equal(host.messages.get("atk-900-refuse").flags.spycraft2.attackResolution, undefined);
+    assert.equal(host.messages.get("atk-900-refuse").flags.spycraft2.operationRevision, undefined);
+  } finally {
+    await host.close();
+  }
+});
+
+test("#900: recovery of another GC's half-settled entry with held lock keeps resolution, avoids needsReview dead end, and finishes same entry once lock clears", async () => {
+  const host = new SharedWorldHost();
+  try {
+    host.users[0].active = false; // gm-1 disconnected holding the attacker's resource lock
+    host.addActor({ uuid: "Actor.npc-1", name: "Mercenary", type: "npc" });
+    host.addActor({ uuid: "Actor.agent-1", name: "Agent", type: "agent", statuses: ["flat-footed"] });
+
+    const clientB = await host.spawnClient("gm-2");
+    const resolution = { targetUuid: "Actor.agent-1", defense: 14, hit: true, hits: 1, total: 19 };
+    host.addMessage("atk-900-rec-lock", {
+      checkKind: "attack",
+      actorUuid: "Actor.npc-1",
+      rawTotal: 19,
+      effectiveTotal: 19,
+      attackContext: { ranged: true },
+      attackResolution: resolution,
+      operationRevision: 2
+    });
+    const opId = "ChatMessage.atk-900-rec-lock:resolve:rev2:r0";
+    host.setting.entries[opId] = {
+      operationId: opId,
+      revision: 2,
+      eventId: opId,
+      claimToken: "claim-gc1-900",
+      claimOwner: "client-gc1-900",
+      leaseExpiresAt: host.now + 15_000,
+      parentId: null,
+      kind: "resolve",
+      writer: "gm-1",
+      state: OPERATION_STATES.APPLYING,
+      dependencies: [],
+      receipts: [{ stepId: "write-attack-resolution", status: "complete", at: host.now }],
+      workStarted: true,
+      workCompleted: false,
+      commitOrder: null,
+      journalOrder: 1,
+      createdAt: host.now,
+      updatedAt: host.now
+    };
+    host.setting.eventIndex[opId] = opId;
+
+    host.now += 16_000;
+    let locked = true;
+    host.hooks.onConfirm = async () => {
+      if (locked) {
+        return { refused: true, message: "Mercenary is busy with another action. Try again." };
+      }
+      return null;
+    };
+
+    // 1. GC2 presses Resolve while attacker's lock is still held.
+    const whileLocked = await clientB.call("runCardControl", { messageId: "atk-900-rec-lock", label: "Resolve" });
+    assert.equal(whileLocked.result, false, "must refuse when confirmCheckOutcome returns null under held lock");
+    assert.equal(
+      whileLocked.warnings.length,
+      1,
+      `expected exactly one warning, got: ${JSON.stringify(whileLocked.warnings)}`
+    );
+    assert.match(whileLocked.warnings[0], /Mercenary is busy/);
+
+    const entryWhileLocked = host.setting.entries[opId];
+    assert.equal(
+      entryWhileLocked.state,
+      OPERATION_STATES.INTERRUPTED,
+      "must stay interrupted (finishable), not complete or needsReview"
+    );
+    assert.equal(
+      (entryWhileLocked.receipts ?? []).some(r => r.stepId === "confirm-outcome"),
+      false,
+      "must not record confirm-outcome receipt"
+    );
+    // GC1's already-written attackResolution must NOT be rolled back!
+    assert.deepEqual(
+      host.messages.get("atk-900-rec-lock").flags.spycraft2.attackResolution,
+      resolution,
+      "must not roll back another writer's already-written resolution during recovery"
+    );
+    assert.equal(host.messages.get("atk-900-rec-lock").flags.spycraft2.operationRevision, 2);
+    assert.equal(host.messages.get("atk-900-rec-lock").flags.spycraft2.successConfirmed, undefined);
+
+    // Primary Resolve control must STILL be rendered on the card!
+    const controls = await clientB.call("cardControls", { messageId: "atk-900-rec-lock" });
+    assert.ok(
+      controls.result.find(c => c.label === "Resolve" && c.emphasis === "primary"),
+      "primary Resolve control must remain available while waiting for lock to clear"
+    );
+
+    // 2. Lock clears -> pressing Resolve on the same card finishes the EXACT SAME entry!
+    locked = false;
+    const finished = await clientB.call("runCardControl", { messageId: "atk-900-rec-lock", label: "Resolve" });
+    assert.deepEqual(finished.result, resolution);
+    assert.deepEqual(
+      Object.keys(host.setting.entries).filter(k => k.startsWith("ChatMessage.atk-900-rec-lock:")),
+      [opId],
+      "must complete the original entry without creating a second entry"
+    );
+    assert.equal(host.setting.entries[opId].state, OPERATION_STATES.COMPLETE);
+    assert.equal(host.messages.get("atk-900-rec-lock").flags.spycraft2.successConfirmed, true);
+    assert.equal(host.stats.messageUpdates, 0, "must not repeat message.update");
+    assert.equal(host.stats.flatFootedClears, 1);
   } finally {
     await host.close();
   }

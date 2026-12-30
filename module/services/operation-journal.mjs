@@ -1728,6 +1728,7 @@ export class OperationJournal {
         const canVerifiedRetry = Boolean(
           allowVerifiedRetry &&
           ((includeNeedsReview && fresh.state === OPERATION_STATES.NEEDS_REVIEW) ||
+            (!ownedByOtherClient && fresh.state === OPERATION_STATES.INTERRUPTED) ||
             (ownedByOtherClient && (fresh.leaseExpiresAt ?? 0) <= now && (writerOffline || sameWriter)))
         );
         // Acquire a persisted exclusive recovery claim via CAS before invoking verify() or retryStep().
@@ -2018,7 +2019,11 @@ export class OperationJournal {
                 entry: done.entry
               });
             } catch (error) {
-              const review = await this.transition(opId, OPERATION_STATES.NEEDS_REVIEW, {
+              const targetState =
+                !isUndo && error instanceof Refusal && error.retryable === true
+                  ? OPERATION_STATES.INTERRUPTED
+                  : OPERATION_STATES.NEEDS_REVIEW;
+              const failed = await this.transition(opId, targetState, {
                 expectedRevision: current.revision,
                 expectedClaimToken: recoveryToken,
                 patch: isUndo ? { undoReceipts: clone(receipts) } : { receipts: clone(receipts) },
@@ -2028,9 +2033,10 @@ export class OperationJournal {
               });
               outcomes.push({
                 operationId: opId,
-                status: review.status === "ok" ? "needsReview" : review.status,
+                status: failed.status === "ok" ? targetState : failed.status,
                 reason: String(error?.message ?? error),
-                entry: review.entry
+                error,
+                entry: failed.entry
               });
             } finally {
               stopRetryHeartbeat();
