@@ -18,7 +18,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { formatUsage, isHarnessSmokeMode, parseAcceptArgs } from "./lib/cli.mjs";
+import { formatUsage, isHarnessSmokeMode, parseAcceptArgs, validateAcceptMode } from "./lib/cli.mjs";
 import { createShutdownCoordinator } from "./lib/cleanup.mjs";
 import { addCheck, createReport, writeReportFiles } from "./lib/report.mjs";
 import { FIXTURE_NAMES, seedAcceptanceFixtures } from "./fixtures.mjs";
@@ -30,6 +30,7 @@ import {
 } from "./gates/gate1-layouts.mjs";
 import { GATE2_EXPECTED_CHECK_IDS, attachRawWireCapture, runGate2PrivacyChecks } from "./gates/gate2-privacy.mjs";
 import { GATE3_EXPECTED_CHECK_IDS, runGate3ConcurrencyChecks } from "./gates/gate3-concurrency.mjs";
+import { GATE4_EXPECTED_CHECK_IDS, runGate4BudgetChecks } from "./gates/gate4-budgets.mjs";
 import {
   launchAcceptBrowser,
   openClient,
@@ -38,11 +39,12 @@ import {
   startDisposableFoundry
 } from "./session.mjs";
 
-const AVAILABLE_GATES = [1, 2, 3];
+const AVAILABLE_GATES = [1, 2, 3, 4];
 const EXPECTED_CHECK_IDS_BY_GATE = Object.freeze({
   1: GATE1_EXPECTED_CHECK_IDS,
   2: GATE2_EXPECTED_CHECK_IDS,
-  3: GATE3_EXPECTED_CHECK_IDS
+  3: GATE3_EXPECTED_CHECK_IDS,
+  4: GATE4_EXPECTED_CHECK_IDS
 });
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -133,20 +135,8 @@ async function main() {
   process.once("SIGINT", onSignal);
   process.once("SIGTERM", onSignal);
 
-  const missingGates = harnessSmoke ? [] : opts.gates.filter(g => !AVAILABLE_GATES.includes(g));
-
   try {
-    if (harnessSmoke && opts.explicitGates) {
-      throw new Error(
-        `Cannot combine --only=harness-smoke with explicit --gate=${opts.gates.join(",")}; harness-smoke does not execute gates 1–4.`
-      );
-    }
-    if (missingGates.length > 0) {
-      const avail = AVAILABLE_GATES.length ? AVAILABLE_GATES.join(", ") : "none";
-      throw new Error(
-        `Requested gate(s) [${missingGates.join(", ")}] are not wired in this branch yet (available gates: ${avail}). Use --only=harness-smoke to verify harness startup, core-only control, and fixtures.`
-      );
-    }
+    validateAcceptMode(opts, AVAILABLE_GATES);
     if (isFullUnfilteredRun && gitMeta.gitDirty === true) {
       throw new Error(
         "Refusing full unfiltered acceptance run on a dirty working tree. Commit or stash changes before recording full acceptance evidence."
@@ -154,11 +144,6 @@ async function main() {
     }
 
     if (harnessSmoke) {
-      if (opts.explicitGates || opts.gates.includes(3)) {
-        throw new Error(
-          "Cannot run Gate 3 (or any explicit --gate) in --only=harness-smoke mode; run --gate=3 without --only=harness-smoke."
-        );
-      }
       const t0 = Date.now();
       browser = await launchAcceptBrowser({ headed: opts.headed });
 
@@ -335,6 +320,7 @@ async function main() {
       const runLiveGate1 = opts.gates.includes(1);
       const runLiveGate2 = opts.gates.includes(2);
       const runLiveGate3 = opts.gates.includes(3);
+      const runLiveGate4 = opts.gates.includes(4);
       browser = await launchAcceptBrowser({ headed: opts.headed });
 
       // Step 1: Run minimal synthetic core-only Foundry control world for Gate 1 and Gate 2 baseline.
@@ -488,6 +474,21 @@ async function main() {
         });
         gcClient = updatedGcs.gcClient;
         gc2Client = updatedGcs.gc2Client;
+      }
+
+      if (runLiveGate4) {
+        if (runLiveGate1 || runLiveGate2 || runLiveGate3) {
+          const extra = [player1Client.page, player2Client?.page, gc2Client?.page].filter(Boolean);
+          await resetFixtureHealth(gcClient.page, fixtures, { extraPages: extra });
+        }
+        console.log("Running Gate 4 interaction accounting checks...");
+        await runGate4BudgetChecks({
+          gcPage: gcClient.page,
+          player1Page: player1Client.page,
+          fixtures,
+          report,
+          only: opts.only
+        });
       }
 
       if (gc2Client) await gc2Client.context.close().catch(() => {});

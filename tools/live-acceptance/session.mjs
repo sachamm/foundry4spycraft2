@@ -122,7 +122,7 @@ export async function openClient(
       .waitForFunction(() => Boolean(globalThis.canvas?.ready), null, { timeout: 25000 })
       .catch(() => {});
   }
-  return { ...client, ...consoleTracker };
+  return { ...client, ...consoleTracker, username, clientName };
 }
 
 /** Unpause the Foundry game (Foundry starts paused on boot). */
