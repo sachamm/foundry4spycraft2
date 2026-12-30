@@ -2304,13 +2304,13 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
     }
   );
 
-  // 11. GC: Suppressive Fire via real sheet click & real selectOption (<= 3) + ordinary opposed maneuver (<= 4)
+  // 11. GC: Suppressive Fire via Token HUD Weapons menu (#912, <= 3) + ordinary opposed maneuver (<= 4)
   await runGate4Check(
     report,
     only,
     {
       id: "g4-gc-suppressive-fire-and-maneuver",
-      title: "GC Suppressive Fire via real sheet & select (<= 3) + ordinary opposed maneuver (<= 4)"
+      title: "GC Suppressive Fire via Token HUD Weapons menu (<= 3) + ordinary opposed maneuver (<= 4)"
     },
     async () => {
       let tempWeaponId = null;
@@ -2324,7 +2324,7 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         });
         await resetFixtureHealth(gcPage, fixtures, { extraPages: [player1Page] });
 
-        // Part A: Suppressive Fire via real weapon attack button on sheet + real Playwright selectOption (<= 3)
+        // Part A: Suppressive Fire via Token HUD Weapons menu (#912, <= 3 activations, 0 dialogs)
         const supSetup = await gcPage.evaluate(async fx => {
           const g = globalThis.game;
           const attacker = g.actors.get(fx.p1SampleId);
@@ -2344,7 +2344,10 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           wObj.system.carried = true;
           wObj.system.shotsLoaded = 30;
           const [w] = await attacker.createEmbeddedDocuments("Item", [wObj]);
-          await attacker.sheet.render({ force: true });
+          const tok = globalThis.canvas?.tokens?.placeables?.find(p => p.document.actorId === fx.p1SampleId);
+          globalThis.canvas?.tokens?.activate?.();
+          tok?.control?.({ releaseOthers: true });
+          if (tok) await globalThis.canvas?.hud?.token?.bind?.(tok);
           return { weaponId: w.id, beforeIds: [...g.messages.keys()] };
         }, fixtures);
         if (!supSetup)
@@ -2354,42 +2357,28 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
 
         const supCounter = createInteractionCounter("GC1-suppressive-fire");
         await startDomAccounting(gcPage);
-        // 1. Real click (non-Shift, opens attack dialog) on weapon row
-        const supAtkBtn = gcPage
-          .locator(
-            `.spycraft2.sheet.agent .dashboard-weapons [data-item-id="${supSetup.weaponId}"] [data-action="rollAttack"]`
-          )
+        // 1. Open Token HUD Weapons menu (#912)
+        const weaponsMenuBtn = gcPage.locator('#token-hud button[data-hud-menu="weapons"]:visible').first();
+        if ((await weaponsMenuBtn.count()) === 0) {
+          return {
+            status: "fail",
+            reason: "Precondition not observed: Token HUD Weapons menu button missing."
+          };
+        }
+        await clickTracked(gcPage, weaponsMenuBtn, supCounter, "open-hud-weapons-menu");
+        // 2. Click direct Suppressive Fire action for the seeded weapon (0 dialogs!)
+        const supHudBtn = gcPage
+          .locator(`button[data-hud-action="suppressiveFire"][data-item-id="${supSetup.weaponId}"]:visible`)
           .first();
-        if ((await supAtkBtn.count()) === 0) {
+        await supHudBtn.waitFor({ state: "visible", timeout: 4000 }).catch(() => {});
+        if ((await supHudBtn.count()) === 0) {
           return {
             status: "fail",
-            reason: "Precondition not observed: Suppressive Fire weapon button missing on sheet."
+            reason: "Precondition not observed: Token HUD Suppressive Fire button missing for seeded weapon."
           };
         }
-        await clickTracked(gcPage, supAtkBtn, supCounter, "open-suppressive-dialog");
-        const supDlg = gcPage.locator("dialog[open]:not(.closing)").last();
-        await supDlg.waitFor({ state: "visible", timeout: 5000 });
-        // 2. Real Playwright selectOption on the unified 9-action picker (counted!)
-        const unifiedSel = supDlg.locator('select[data-sc2-unified-action="true"]').first();
-        if ((await unifiedSel.count()) > 0) {
-          await unifiedSel.selectOption("fire:suppressiveFire");
-          supCounter.recordClick("select-suppressive-fire");
-        } else {
-          return {
-            status: "fail",
-            reason: "Precondition not observed: unified action picker missing in Suppressive Fire dialog."
-          };
-        }
-        // 3. Submit dialog + keyboard square pick
-        const supSubmit = supDlg
-          .locator('footer button[type="submit"]:not([data-action="cancel"]), footer button[data-action="ok"]')
-          .last();
-        await clickTracked(gcPage, supSubmit, supCounter, "submit-suppressive-dialog");
-        await gcPage
-          .waitForFunction(() => document.querySelectorAll("dialog[open]:not(.closing)").length === 0, null, {
-            timeout: 4000
-          })
-          .catch(() => {});
+        await clickTracked(gcPage, supHudBtn, supCounter, "hud-suppressive-fire");
+        // 3. Keyboard square pick (no dialog!)
         await gcPage.waitForTimeout(500);
         await gcPage.evaluate(() => {
           if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur?.();
