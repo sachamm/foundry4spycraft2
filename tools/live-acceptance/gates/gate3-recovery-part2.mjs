@@ -186,7 +186,7 @@ export async function runGate3Part2Checks({
           const [w] = await attacker.createEmbeddedDocuments("Item", [wObj]);
 
           // With 3/4 cover (+6), coveredDefense = baseDef (12) + 6 = 18.
-          // Aim for total = baseDef + 5 (= 17): beats uncovered Defense 12 by +5 (2 Burst hits!), both intercepted by 3/4 cover (18)!
+          // Aim for total = baseDef + 5 (= 17): beats uncovered Defense 12 by +5 (2 Burst hits: 1 direct hit + 1 intercepted by 3/4 cover at 18).
           const preview = attacker.weaponAttack(w, { fireAction: "burst" });
           const atkBonus = Number(preview?.bonus ?? 0);
           const baseDef = Number(tgtTok.actor?.system?.defense?.total ?? 12);
@@ -465,10 +465,15 @@ export async function runGate3Part2Checks({
           { fx: fixtures, mId: atkMsgId, tId: setup.targetTokId }
         );
 
-        // Hit 1 (direct) applies full dmgCards[0].total; Hit 2 (penetrating cover) applies reviewed remaining damage (1 < dmgCards[1].total)
-        const expectedLost = dmgCards[0].total + 1;
+        // Identify direct vs intercepted damage cards explicitly by hitIndex (not collection insertion order).
+        const sortedDmgCards = [...dmgCards].sort((a, b) => Number(a.hitIndex ?? 0) - Number(b.hitIndex ?? 0));
+        const directCard = sortedDmgCards.find(c => Number(c.hitIndex) === 1) ?? sortedDmgCards[0];
+        const interceptedCard = sortedDmgCards.find(c => Number(c.hitIndex) === 2) ?? sortedDmgCards[1];
+        // Hit 1 (direct) applies full directCard.total; Hit 2 (penetrating cover) applies reviewed remaining damage (1 < interceptedCard.total)
+        const expectedLost = directCard.total + 1;
         const totalLost = setup.vitBefore - after.vitAfter + (setup.wndBefore - after.wndAfter);
-        const reductionProven = dmgCards[1].total > 1;
+        const reductionProven =
+          Number(directCard.hitIndex) === 1 && Number(interceptedCard.hitIndex) === 2 && interceptedCard.total > 1;
         const everyHitApplied = after.actorAppCount === 2 && after.hits === 2 && dmgCards.length === 2;
         const coverMatches = after.coverGrade === 3 && after.coverBonus === 6;
         const coverReviewed =
@@ -808,6 +813,18 @@ export async function runGate3Part2Checks({
           evidence: { ...res, ...post }
         };
       } finally {
+        await lead.page
+          .evaluate(() => {
+            globalThis.__sc2StopBlastRefusals?.();
+            delete globalThis.__sc2StopBlastRefusals;
+            if (globalThis.__sc2BlastRejHandler) {
+              window.removeEventListener("unhandledrejection", globalThis.__sc2BlastRejHandler);
+              delete globalThis.__sc2BlastRejHandler;
+            }
+            delete globalThis.__sc2BlastRefusals;
+            delete globalThis.__sc2BlastRejects;
+          })
+          .catch(() => {});
         await closeOpenWindows(lead.page).catch(() => {});
         await lead.page
           .evaluate(
@@ -1143,6 +1160,9 @@ export async function runGate3Part2Checks({
     async () => {
       let origGcDice = null;
       let origTurn = null;
+      let origRound = null;
+      let origActingCombatant = null;
+      let origP1ActionDice = null;
       try {
         await closeOpenWindows(gc1.page);
         await closeOpenWindows(gc2.page);
@@ -1150,15 +1170,26 @@ export async function runGate3Part2Checks({
         const singleLead = Boolean(leadCheck.leadMeta.isLead && !leadCheck.standbyMeta.isLead);
 
         // --- A. Turn-advance race: click real Next control on BOTH GCs simultaneously -> exact delta === 1 ---
-        const beforeTurn = await gc1.page.evaluate(async cid => {
-          const c = globalThis.game.combats.get(cid);
-          // Mark current combatant's 2 half-actions used so real Next advances cleanly without unacted prompt
-          const cur = c.combatant;
-          if (cur) await cur.setFlag("spycraft2", "actions", { round: c.round, used: 2 });
-          const { openGCConsole } = await import("/systems/spycraft2/module/apps/gc/console.mjs");
-          await openGCConsole({ window: true });
-          return { round: c.round, turn: c.turn, len: c.turns.length };
-        }, fixtures.combatId);
+        const beforeTurn = await gc1.page.evaluate(
+          async ({ cid, p1Id }) => {
+            const g = globalThis.game;
+            const c = g.combats.get(cid);
+            const cur = c.combatant;
+            const savedCur = cur
+              ? { id: cur.id, actions: structuredClone(cur.getFlag?.("spycraft2", "actions") ?? null) }
+              : null;
+            const p1Dice = Number(g.actors.get(p1Id)?.system?.actionDice?.value ?? null);
+            // Mark current combatant's 2 half-actions used so real Next advances cleanly without unacted prompt
+            if (cur) await cur.setFlag("spycraft2", "actions", { round: c.round, used: 2 });
+            const { openGCConsole } = await import("/systems/spycraft2/module/apps/gc/console.mjs");
+            await openGCConsole({ window: true });
+            return { round: c.round, turn: c.turn, len: c.turns.length, savedCur, p1Dice };
+          },
+          { cid: fixtures.combatId, p1Id: fixtures.p1SampleId }
+        );
+        origRound = beforeTurn.round;
+        origActingCombatant = beforeTurn.savedCur;
+        origP1ActionDice = beforeTurn.p1Dice;
         await gc2.page.evaluate(async () => {
           const { openGCConsole } = await import("/systems/spycraft2/module/apps/gc/console.mjs");
           await openGCConsole({ window: true });
@@ -1528,14 +1559,41 @@ export async function runGate3Part2Checks({
             .evaluate(prev => globalThis.game.settings.set("spycraft2", "gcActionDice", prev), origGcDice)
             .catch(() => {});
         }
-        if (Number.isInteger(origTurn)) {
-          await lead.page
-            .evaluate(({ cid, t }) => globalThis.game.combats.get(cid)?.update({ turn: t }), {
+        await lead.page
+          .evaluate(
+            async ({ cid, r, t, savedCur, p1Id, p1Dice }) => {
+              const g = globalThis.game;
+              const combat = g.combats.get(cid);
+              if (combat && (Number.isInteger(r) || Number.isInteger(t))) {
+                const patch = {};
+                if (Number.isInteger(r)) patch.round = r;
+                if (Number.isInteger(t)) patch.turn = t;
+                await combat.update(patch);
+              }
+              if (combat && savedCur?.id) {
+                const c = combat.combatants.get(savedCur.id);
+                if (c) {
+                  if (savedCur.actions === null) await c.unsetFlag("spycraft2", "actions");
+                  else await c.setFlag("spycraft2", "actions", savedCur.actions);
+                }
+              }
+              if (Number.isFinite(p1Dice)) {
+                const a = g.actors.get(p1Id);
+                if (a && Number(a.system?.actionDice?.value) !== p1Dice) {
+                  await a.update({ "system.actionDice.value": p1Dice });
+                }
+              }
+            },
+            {
               cid: fixtures.combatId,
-              t: origTurn
-            })
-            .catch(() => {});
-        }
+              r: origRound,
+              t: origTurn,
+              savedCur: origActingCombatant,
+              p1Id: fixtures.p1SampleId,
+              p1Dice: origP1ActionDice
+            }
+          )
+          .catch(() => {});
       }
     }
   );
@@ -1556,6 +1614,22 @@ export async function runGate3Part2Checks({
     },
     async () => {
       let closedLeadMeta = null;
+      const captureClosedLeadMeta = async () => {
+        const [leadInfo, gc1Uid] = await Promise.all([
+          lead.page.evaluate(() => ({
+            id: globalThis.game.user?.id ?? null,
+            name: globalThis.game.user?.name ?? null
+          })),
+          gc1.page.evaluate(() => globalThis.game.user?.id ?? null)
+        ]);
+        const wasGc1 = Boolean(leadInfo.id && gc1Uid && leadInfo.id === gc1Uid);
+        const origHandle = wasGc1 ? gc1 : gc2;
+        return {
+          wasGc1,
+          username: leadInfo.name ?? origHandle.username ?? (wasGc1 ? FIXTURE_NAMES.gc1 : FIXTURE_NAMES.gc2),
+          clientName: origHandle.clientName ?? (wasGc1 ? FIXTURE_NAMES.gc1 : FIXTURE_NAMES.gc2)
+        };
+      };
       const reopenDisconnectedLead = async () => {
         if (!closedLeadMeta) return;
         const { wasGc1, username, clientName } = closedLeadMeta;
@@ -1818,12 +1892,7 @@ export async function runGate3Part2Checks({
         }
 
         // Disconnect lead GC mid-write!
-        const wasGc1Case1 = lead === gc1;
-        closedLeadMeta = {
-          wasGc1: wasGc1Case1,
-          username: wasGc1Case1 ? FIXTURE_NAMES.gc1 : FIXTURE_NAMES.gc2,
-          clientName: wasGc1Case1 ? FIXTURE_NAMES.gc1 : FIXTURE_NAMES.gc2
-        };
+        closedLeadMeta = await captureClosedLeadMeta();
         await lead.context.close();
         await waitStandbyLead(standby.page);
 
@@ -1847,7 +1916,13 @@ export async function runGate3Part2Checks({
               );
               if (!btn) return { ok: false, reason: "Resolve button missing before lease expiry." };
               btn.click();
-              await new Promise(r => setTimeout(r, 650));
+              for (let i = 0; i < 30; i++) {
+                await new Promise(r => setTimeout(r, 120));
+                const fb = [...(card?.querySelectorAll(".sc2-action-feedback") ?? [])]
+                  .map(el => (el.textContent ?? "").replace(/\s+/g, " ").trim())
+                  .filter(Boolean);
+                if (warns.length > 0 || fb.some(t => !/^Working/i.test(t))) break;
+              }
               const feedback = [...(card?.querySelectorAll(".sc2-action-feedback") ?? [])]
                 .map(el => (el.textContent ?? "").replace(/\s+/g, " ").trim())
                 .filter(Boolean);
@@ -2032,12 +2107,7 @@ export async function runGate3Part2Checks({
         }
 
         // Disconnect lead GC and let standby take over after leaseExpiresAt!
-        const wasGc1Case2a = lead === gc1;
-        closedLeadMeta = {
-          wasGc1: wasGc1Case2a,
-          username: wasGc1Case2a ? FIXTURE_NAMES.gc1 : FIXTURE_NAMES.gc2,
-          clientName: wasGc1Case2a ? FIXTURE_NAMES.gc1 : FIXTURE_NAMES.gc2
-        };
+        closedLeadMeta = await captureClosedLeadMeta();
         await lead.context.close();
         await waitStandbyLead(standby.page);
         await waitLeaseExpired(standby.page, intermediate2a.leaseExpiresAt);
@@ -2311,7 +2381,10 @@ export async function runGate3Part2Checks({
         // once `mobAttack.cards.length === holdAtCount`, then pauses before the next pair starts.
         const installMobHold = (page, holdAtCount) =>
           page.evaluate(targetCount => {
-            const origUpdate = globalThis.Combat.prototype.update;
+            if (!globalThis.__sc2OrigCombatUpdate) {
+              globalThis.__sc2OrigCombatUpdate = globalThis.Combat.prototype.update;
+            }
+            const origUpdate = globalThis.__sc2OrigCombatUpdate;
             globalThis.__sc2MobHeldAt = null;
             globalThis.Combat.prototype.update = async function (data, ...rest) {
               const res = await origUpdate.call(this, data, ...rest);
@@ -2520,6 +2593,15 @@ export async function runGate3Part2Checks({
           }
         };
       } finally {
+        await lead.page
+          .evaluate(() => {
+            if (globalThis.__sc2OrigCombatUpdate) {
+              globalThis.Combat.prototype.update = globalThis.__sc2OrigCombatUpdate;
+              delete globalThis.__sc2OrigCombatUpdate;
+            }
+            delete globalThis.__sc2MobHeldAt;
+          })
+          .catch(() => {});
         await closeOpenWindows(lead.page).catch(() => {});
         await lead.page
           .evaluate(
@@ -2756,7 +2838,7 @@ export async function runGate3Part2Checks({
                 await new Promise(r => setTimeout(r, 350));
               }
               regionPresentOneTurnBefore = Boolean(await globalThis.fromUuid(rUuid));
-              await combat.nextTurn();
+              await combat.nextTurn({ spycraft2Checked: true });
               await new Promise(r => setTimeout(r, 500));
             } else {
               if (combat.round < expRound) {
@@ -2767,30 +2849,34 @@ export async function runGate3Part2Checks({
                 await new Promise(r => setTimeout(r, 350));
               }
               regionPresentOneTurnBefore = Boolean(await globalThis.fromUuid(rUuid));
-              await combat.nextTurn();
+              await combat.nextTurn({ spycraft2Checked: true });
               await new Promise(r => setTimeout(r, 500));
             }
-            if (combat.turn !== targetTurn) {
-              await combat.update({ turn: targetTurn });
-            }
+            const landedRound = combat.round;
+            const landedTurn = combat.turn;
+            const landedOnExpiryTurn = landedRound === expRound && landedTurn === targetTurn;
             for (let i = 0; i < 25; i++) {
               await new Promise(r => setTimeout(r, 150));
               const reg = await globalThis.fromUuid(rUuid);
               if (!reg) {
                 return {
                   regionPresentOneTurnBefore,
+                  landedOnExpiryTurn,
                   regionRemoved: true,
-                  round: combat.round,
-                  turn: combat.turn,
+                  round: landedRound,
+                  turn: landedTurn,
+                  expRound,
                   targetTurn
                 };
               }
             }
             return {
               regionPresentOneTurnBefore,
+              landedOnExpiryTurn,
               regionRemoved: false,
-              round: combat.round,
-              turn: combat.turn,
+              round: landedRound,
+              turn: landedTurn,
+              expRound,
               targetTurn
             };
           },
@@ -2810,12 +2896,13 @@ export async function runGate3Part2Checks({
           crosserMatchesMover &&
           afterCross.regionStillPresent &&
           afterExpiry.regionPresentOneTurnBefore &&
+          afterExpiry.landedOnExpiryTurn &&
           afterExpiry.regionRemoved;
         return {
           status: ok ? "pass" : "fail",
           reason: ok
             ? ""
-            : `Real Suppressive Fire failed (missCrossers=${afterMiss.crossers.length}, hitCrossers=${afterCross.crossers.length}, crosserMatchesMover=${crosserMatchesMover}, activeBeforeExpiry=${afterCross.regionStillPresent}, oneTurnBefore=${afterExpiry.regionPresentOneTurnBefore}, regionRemoved=${afterExpiry.regionRemoved}).`,
+            : `Real Suppressive Fire failed (missCrossers=${afterMiss.crossers.length}, hitCrossers=${afterCross.crossers.length}, crosserMatchesMover=${crosserMatchesMover}, activeBeforeExpiry=${afterCross.regionStillPresent}, oneTurnBefore=${afterExpiry.regionPresentOneTurnBefore}, landedOnExpiryTurn=${afterExpiry.landedOnExpiryTurn} [${afterExpiry.round}:${afterExpiry.turn} vs ${afterExpiry.expRound}:${afterExpiry.targetTurn}], regionRemoved=${afterExpiry.regionRemoved}).`,
           evidence: { setup, afterMiss, afterCross, afterExpiry, crosserMatchesMover }
         };
       } finally {

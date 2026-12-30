@@ -122,7 +122,7 @@ export async function openClient(
       .waitForFunction(() => Boolean(globalThis.canvas?.ready), null, { timeout: 25000 })
       .catch(() => {});
   }
-  return { ...client, ...consoleTracker };
+  return { ...client, ...consoleTracker, username, clientName };
 }
 
 /** Unpause the Foundry game (Foundry starts paused on boot). */
@@ -267,7 +267,10 @@ export async function resetFixtureHealth(page, fixtures, { extraPages = [] } = {
 
       const waitForResourceLockClear = async actor => {
         for (let i = 0; i < 40; i++) {
-          if (!actor?.items?.get?.("sc2ResourceLock1")) return;
+          const hasLock = [...(actor?.items ?? [])].some(
+            item => item.id === "sc2ResourceLock1" || item.flags?.spycraft2?.resourceLock || /^sc2Dm/.test(item.id)
+          );
+          if (!hasLock) return;
           await new Promise(r => setTimeout(r, 50));
         }
       };

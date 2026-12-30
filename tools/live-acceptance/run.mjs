@@ -18,7 +18,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { formatUsage, isHarnessSmokeMode, parseAcceptArgs } from "./lib/cli.mjs";
+import { formatUsage, isHarnessSmokeMode, parseAcceptArgs, validateAcceptMode } from "./lib/cli.mjs";
 import { createShutdownCoordinator } from "./lib/cleanup.mjs";
 import { addCheck, createReport, writeReportFiles } from "./lib/report.mjs";
 import { FIXTURE_NAMES, seedAcceptanceFixtures } from "./fixtures.mjs";
@@ -133,20 +133,8 @@ async function main() {
   process.once("SIGINT", onSignal);
   process.once("SIGTERM", onSignal);
 
-  const missingGates = harnessSmoke ? [] : opts.gates.filter(g => !AVAILABLE_GATES.includes(g));
-
   try {
-    if (harnessSmoke && opts.explicitGates) {
-      throw new Error(
-        `Cannot combine --only=harness-smoke with explicit --gate=${opts.gates.join(",")}; harness-smoke does not execute gates 1–4.`
-      );
-    }
-    if (missingGates.length > 0) {
-      const avail = AVAILABLE_GATES.length ? AVAILABLE_GATES.join(", ") : "none";
-      throw new Error(
-        `Requested gate(s) [${missingGates.join(", ")}] are not wired in this branch yet (available gates: ${avail}). Use --only=harness-smoke to verify harness startup, core-only control, and fixtures.`
-      );
-    }
+    validateAcceptMode(opts, AVAILABLE_GATES);
     if (isFullUnfilteredRun && gitMeta.gitDirty === true) {
       throw new Error(
         "Refusing full unfiltered acceptance run on a dirty working tree. Commit or stash changes before recording full acceptance evidence."
@@ -154,11 +142,6 @@ async function main() {
     }
 
     if (harnessSmoke) {
-      if (opts.explicitGates || opts.gates.includes(3)) {
-        throw new Error(
-          "Cannot run Gate 3 (or any explicit --gate) in --only=harness-smoke mode; run --gate=3 without --only=harness-smoke."
-        );
-      }
       const t0 = Date.now();
       browser = await launchAcceptBrowser({ headed: opts.headed });
 
