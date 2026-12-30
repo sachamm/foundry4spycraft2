@@ -2383,7 +2383,8 @@ export function evaluateQuickSneakAttack({
   vitalsConfirmed = undefined,
   braced = undefined,
   sideStanceDie = false,
-  trickSneak = null
+  trickSneak = null,
+  hitIndex = null
 } = {}) {
   const system = attacker?.system ?? {};
   const weaponSystem = weapon?.system ?? weapon ?? {};
@@ -2422,15 +2423,6 @@ export function evaluateQuickSneakAttack({
   if (!target || !["agent", "npc"].includes(target.type)) {
     const reason = loc`target is not a character`;
     return { include: false, openDialog: false, reason, cardLabel: loc`Sneak not included: ${reason}` };
-  }
-  if ((Number(resolution.hits) || 1) > 1 || attackBonusHits.length > 1 || sideHits.length > 1) {
-    return {
-      include: false,
-      openDialog: true,
-      focusField: "attackDamageSourceUuid",
-      reason: loc`Multiple qualifying hits — confirm sneak attack in the damage dialog.`,
-      cardLabel: ""
-    };
   }
   const canReadTarget =
     viewerIsGM === true ||
@@ -2524,6 +2516,19 @@ export function evaluateQuickSneakAttack({
       const reason = loc`target beyond sneak attack range`;
       return { include: false, openDialog: false, reason, cardLabel: loc`Sneak not included: ${reason}` };
     }
+  }
+  if (Number(hitIndex) > 1 && ["burst", "twoShotBurst"].includes(fireAction)) {
+    const reason = loc`only the first hit of a Burst can include sneak attack`;
+    return { include: false, openDialog: false, reason, cardLabel: loc`Sneak not included: ${reason}` };
+  }
+  if ((Number(resolution.hits) || 1) > 1 && !(hitIndex === 1 && ["burst", "twoShotBurst"].includes(fireAction))) {
+    return {
+      include: false,
+      openDialog: true,
+      focusField: "attackDamageSourceUuid",
+      reason: loc`Multiple qualifying hits — confirm sneak attack in the damage dialog.`,
+      cardLabel: ""
+    };
   }
   const vitals = vitalsConfirmed ?? ctx.targetVitalsConfirmed;
   if (vitals !== true) {
@@ -5565,7 +5570,8 @@ export async function rollDamageBatch(
                   sourceCheck: check,
                   attackBonusHits,
                   sideHits,
-                  viewerIsGM
+                  viewerIsGM,
+                  hitIndex: hit.hitIndex
                 });
                 if (evalSneak.openDialog || evalSneak.gcReview) {
                   rollOptions = {
@@ -5970,7 +5976,7 @@ rollPipeline.register({
   id: "applyDamageControl",
   kinds: ["damage"],
   order: 9772,
-  chatControls({ message, check }) {
+  chatControls({ message, check, user }) {
     if (!check.stagedBlast && (check.superseded || closedDamageTarget(check))) return null;
     if (usesStagedBlast(message, check)) {
       return game.user?.isGM
@@ -6061,6 +6067,24 @@ rollPipeline.register({
         });
       return controls;
     }
+    const totalHits = Math.max(1, Number(attack?.attackResolution?.hits) || 1);
+    const batchHits =
+      attackMessage && totalHits > 1 && (!attack.coverAwaiting || attack.coverInterception?.state === "complete")
+        ? batchDamageHits(attackMessage, attack, globalThis.game?.messages ?? [])
+        : [];
+    const isLatestBatchCard =
+      batchHits.length > 1 &&
+      (attack?.coverInterception?.state === "complete" || batchHits.length >= totalHits) &&
+      batchHits.at(-1)?.card?.id === message.id;
+    const batchTarget =
+      isLatestBatchCard && attack?.attackResolution?.targetUuid
+        ? fromUuidSync(attack.attackResolution.targetUuid)
+        : null;
+    const latestBatchControls = isLatestBatchCard
+      ? batchDamageControls(attackMessage, attack, batchTarget, user ?? game.user)
+      : [];
+    const hasBatchPrimary = latestBatchControls.some(c => c.emphasis === "primary");
+    if (latestBatchControls.length) controls.push(...latestBatchControls);
     // The target the attack was resolved against comes first; the map's current targets only stand in without one.
     const resolved = damageCardTarget(check),
       // Map targets stand in only for whoever rolled the card: another viewer's targets say nothing about this shot.
@@ -6088,7 +6112,7 @@ rollPipeline.register({
         label: applyDamageLabel(amount, loc`${recipients.length} targets`),
         key: "applyEach",
         hint: `${loc`Apply ${amount} damage to each of: ${recipients.map(targetLabel).join(", ")}.`} ${assumes}`,
-        emphasis: "primary",
+        ...(!hasBatchPrimary ? { emphasis: "primary" } : {}),
         run: () => applyDamageToEach(message, recipients)
       });
     } else if (
@@ -6103,7 +6127,7 @@ rollPipeline.register({
       controls.push({
         label: applyDamageLabel(amount, targetLabel(named), { request: !named.isOwner }),
         hint: assumes,
-        emphasis: "primary",
+        ...(!hasBatchPrimary ? { emphasis: "primary" } : {}),
         // Its own key, so a decline of this one-press step leaves the full dialog offered.
         key: "applyNamed",
         run: () => applyDamage(message, quickApplyInput(message, named.uuid))
@@ -6112,7 +6136,7 @@ rollPipeline.register({
       controls.push({
         label: applyDamageLabel(amount, loc`the attack's target`, { request: true }),
         hint: assumes,
-        emphasis: "primary",
+        ...(!hasBatchPrimary ? { emphasis: "primary" } : {}),
         run: () =>
           applyDamage(message, {
             ...quickApplyInput(message, recordedDamageTargetUuid(check)),
@@ -6316,6 +6340,13 @@ export function redrawAttackForDamageCard(message, changed = null) {
     queuedAttackRedraws.delete(id);
     const live = globalThis.game?.messages?.get?.(id) ?? attack;
     redrawDrawnCard(live);
+    const liveCheck = live?.flags?.spycraft2;
+    if (Number(liveCheck?.attackResolution?.hits) > 1) {
+      const batchHits = batchDamageHits(live, liveCheck, globalThis.game?.messages ?? []);
+      for (const hit of batchHits.slice(-2)) {
+        if (hit.card?.id && hit.card.id !== message.id) redrawDrawnCard(hit.card);
+      }
+    }
   });
   return true;
 }
