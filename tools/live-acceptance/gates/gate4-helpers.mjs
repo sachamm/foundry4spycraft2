@@ -94,12 +94,8 @@ export function mergeDomIntoCounter(counter, dom) {
   return snap;
 }
 
-/**
- * Click a locator with real Playwright input and detect whether clicking requires scrolling
- * its container (including `#chat .chat-log`). Never calls `scrollIntoViewIfNeeded()`.
- */
-export async function clickTracked(page, locator, counter, label, { modifiers } = {}) {
-  const needsScroll = await locator.evaluate(el => {
+async function locatorNeedsScroll(locator) {
+  return locator.evaluate(el => {
     const r = el.getBoundingClientRect();
     let node = el.parentElement;
     while (node && node !== document.body) {
@@ -114,8 +110,44 @@ export async function clickTracked(page, locator, counter, label, { modifiers } 
     }
     return false;
   });
+}
+
+/**
+ * Click a locator with real Playwright input and detect whether clicking requires scrolling
+ * its container (including `#chat .chat-log`). Never calls `scrollIntoViewIfNeeded()`.
+ */
+export async function clickTracked(page, locator, counter, label, { modifiers } = {}) {
+  const needsScroll = await locatorNeedsScroll(locator);
   if (needsScroll) counter.recordScroll(`mandatory-scroll:${label}`);
   await locator.click(modifiers ? { modifiers, timeout: 5000 } : { timeout: 5000 });
+  counter.recordClick(label);
+}
+
+/**
+ * Select an option in a `<select>` via real user input (focus + keyboard navigation),
+ * checking scrollable ancestors for mandatory scroll without calling `scrollIntoViewIfNeeded()`.
+ */
+export async function selectTracked(page, locator, value, counter, label) {
+  const needsScroll = await locatorNeedsScroll(locator);
+  if (needsScroll) counter.recordScroll(`mandatory-scroll:${label}`);
+  const plan = await locator.evaluate((el, targetVal) => {
+    if (!(el instanceof HTMLSelectElement)) return { ok: false, reason: "Element is not a <select>." };
+    const opts = [...el.options];
+    const targetIdx = opts.findIndex(o => o.value === targetVal && !o.disabled);
+    if (targetIdx < 0) return { ok: false, reason: `Option value "${targetVal}" not found or disabled.` };
+    return { ok: true, currentIdx: el.selectedIndex, targetIdx };
+  }, value);
+  if (!plan.ok) throw new Error(`selectTracked(${label}): ${plan.reason}`);
+  await locator.focus({ timeout: 5000 });
+  const delta = plan.targetIdx - plan.currentIdx;
+  const key = delta >= 0 ? "ArrowDown" : "ArrowUp";
+  for (let i = 0; i < Math.abs(delta); i++) {
+    await page.keyboard.press(key);
+  }
+  const actual = await locator.inputValue();
+  if (actual !== value) {
+    throw new Error(`selectTracked(${label}): expected value "${value}" after real keyboard input, got "${actual}".`);
+  }
   counter.recordClick(label);
 }
 
