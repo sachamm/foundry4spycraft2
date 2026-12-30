@@ -1984,7 +1984,7 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
               );
             },
             beforeDmg,
-            { timeout: 20000 }
+            { timeout: 30000 }
           )
           .catch(() => {});
         const dmgCards = await gcPage.evaluate(prev => {

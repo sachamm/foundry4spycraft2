@@ -151,8 +151,8 @@ export async function selectTracked(page, locator, value, counter, label) {
       return enabled.findIndex(o => o.value === el.value);
     }, value);
     if (curPos === -1) break;
-    await page.keyboard.press(plan.targetPos >= curPos ? "ArrowDown" : "ArrowUp");
-    await page.waitForTimeout(30);
+    await locator.press(plan.targetPos >= curPos ? "ArrowDown" : "ArrowUp", { timeout: 5000 });
+    await page.waitForTimeout(40);
   }
   const actual = await locator.inputValue();
   if (actual !== value) {
