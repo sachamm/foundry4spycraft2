@@ -31,7 +31,7 @@ import { coverBetween, coverCheck, adjacentBetween } from "./map.mjs";
 import { askGC, gcAvailable } from "./gc-relay.mjs";
 import { appliedDamageEntries, applyDamageLabel, attackResolutionNote } from "../rules/damage-application.mjs";
 import { rollEvidence } from "../rules/outcomes.mjs";
-import { getOperationJournal, selectCardOperationId } from "../services/operation-journal.mjs";
+import { OPERATION_STATES, getOperationJournal, selectCardOperationId } from "../services/operation-journal.mjs";
 
 /** Whether a player who owns this agent is connected: the GC then leaves the response to that player. */
 const playerPresent = actor =>
@@ -135,24 +135,77 @@ export async function reportIncomingDefense(
   try {
     if (globalThis.game?.user?.isGM) {
       const journal = getOperationJournal();
-      const baseOpId = `${message.flags?.spycraft2?.attackContext?.operationId || message.id || message.uuid}:defense:seq${submissionSeq}`;
-      const liveMsg = globalThis.game?.messages?.get?.(message.id) ?? message;
-      const isRecordedOnCard = Number(liveMsg?.flags?.spycraft2?.incomingDefense?.submissionSeq) >= submissionSeq;
-      const evtId = selectCardOperationId((await journal.readAll())?.entries, baseOpId, { isRecordedOnCard });
-      const exec = await journal.execute({
-        operationId: evtId,
-        eventId: evtId,
-        parentId: message.flags?.spycraft2?.attackContext?.operationId || null,
-        kind: "defense",
-        requireLeadGC: true,
-        work: async ({ recordReceipt }) => {
-          await askGC("markCard", { messageId: message.id, key: "incomingDefense", value });
-          await recordReceipt({ stepId: "send-defense", summary: loc`Defense sent` });
-          return true;
+      const baseOpId = `${message.flags?.spycraft2?.attackContext?.operationId || message.id || message.uuid || "msg"}:defense:seq${submissionSeq}`;
+      const liveMsg = () => globalThis.game?.messages?.get?.(message.id) ?? message;
+      const isRecordedOnCard = () =>
+        Number(liveMsg()?.flags?.spycraft2?.incomingDefense?.submissionSeq) >= submissionSeq;
+      const defenseStepCompleted = entry => {
+        let latest = null;
+        for (const r of entry?.receipts ?? []) {
+          if (String(r?.stepId ?? "") === "send-defense") latest = String(r?.status ?? "complete");
         }
-      });
-      if (exec.status !== "complete" && exec.status !== "deduplicated") {
-        throw exec.error ?? new Refusal(exec.reason || loc`Could not send Defense to this card.`);
+        return latest === "complete";
+      };
+      const entries = (await journal.readAll())?.entries ?? {};
+      const evtId = selectCardOperationId(entries, baseOpId, { isRecordedOnCard: isRecordedOnCard() });
+      const existing = entries[evtId];
+      let handledByRecovery = false;
+      if (
+        existing &&
+        (existing.state === OPERATION_STATES.CLAIMED ||
+          existing.state === OPERATION_STATES.APPLYING ||
+          ((existing.state === OPERATION_STATES.INTERRUPTED || existing.state === OPERATION_STATES.DECLINED) &&
+            (Boolean(existing.workCompleted) || defenseStepCompleted(existing))))
+      ) {
+        const outcomes = await journal.reconcileInterrupted({
+          operationIds: [existing.operationId],
+          allowVerifiedRetry: true,
+          verify: async entry => {
+            if (isRecordedOnCard()) return { status: "complete" };
+            if (defenseStepCompleted(entry)) {
+              return {
+                status: "needsReview",
+                reason: loc`This Defense report is out of sync with the card. Review the card before trying again.`
+              };
+            }
+            return { status: "retry", unfinishedSteps: ["send-defense"] };
+          },
+          retryStep: async (_entry, _stepId, { recordReceipt, runStep }) => {
+            if (!isRecordedOnCard()) {
+              const doStep = fn => (typeof runStep === "function" ? runStep(fn) : fn());
+              await doStep(() => askGC("markCard", { messageId: message.id, key: "incomingDefense", value }));
+            }
+            await recordReceipt({ stepId: "send-defense", summary: loc`Defense sent` });
+            return true;
+          }
+        });
+        if (!outcomes.length) {
+          throw new Refusal(loc`Another user is already running this operation.`);
+        }
+        const rec = outcomes[0];
+        if (rec.status === "reconciled-complete" || rec.status === "retried-complete") {
+          handledByRecovery = true;
+        } else {
+          throw new Refusal(rec.reason || loc`Could not send Defense to this card.`);
+        }
+      }
+      if (!handledByRecovery) {
+        const exec = await journal.execute({
+          operationId: evtId,
+          eventId: evtId,
+          parentId: message.flags?.spycraft2?.attackContext?.operationId || null,
+          kind: "defense",
+          requireLeadGC: true,
+          work: async ({ recordReceipt, runStep }) => {
+            const doStep = fn => (typeof runStep === "function" ? runStep(fn) : fn());
+            await doStep(() => askGC("markCard", { messageId: message.id, key: "incomingDefense", value }));
+            await recordReceipt({ stepId: "send-defense", summary: loc`Defense sent` });
+            return true;
+          }
+        });
+        if (exec.status !== "complete" && exec.status !== "deduplicated") {
+          throw exec.error ?? new Refusal(exec.reason || loc`Could not send Defense to this card.`);
+        }
       }
     } else {
       // Non-GM players relay the authoritative card update directly to the GC via askGC("markCard", ...).
