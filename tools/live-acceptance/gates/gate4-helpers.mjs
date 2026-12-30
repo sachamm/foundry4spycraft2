@@ -132,26 +132,25 @@ export async function selectTracked(page, locator, value, counter, label) {
   if (needsScroll) counter.recordScroll(`mandatory-scroll:${label}`);
   const plan = await locator.evaluate((el, targetVal) => {
     if (!(el instanceof HTMLSelectElement)) return { ok: false, reason: "Element is not a <select>." };
-    const enabled = [...el.options].filter(o => !o.disabled && !o.hidden);
+    const allOpts = [...el.options];
+    const targetRawIdx = allOpts.findIndex(o => o.value === targetVal && !o.disabled && !o.hidden);
+    if (targetRawIdx < 0) return { ok: false, reason: `Option value "${targetVal}" not found or disabled.` };
+    const enabled = allOpts.filter(o => !o.disabled && !o.hidden);
     const targetPos = enabled.findIndex(o => o.value === targetVal);
-    if (targetPos < 0) return { ok: false, reason: `Option value "${targetVal}" not found or disabled.` };
-    const curVal = el.value;
-    const currentPos = Math.max(
-      0,
-      enabled.findIndex(o => o.value === curVal)
-    );
-    return { ok: true, currentPos, targetPos, maxSteps: enabled.length };
+    return { ok: true, targetPos, targetRawIdx, maxSteps: enabled.length };
   }, value);
   if (!plan.ok) throw new Error(`selectTracked(${label}): ${plan.reason}`);
   await locator.focus({ timeout: 5000 });
   for (let i = 0; i < plan.maxSteps + 4; i++) {
-    const curPos = await locator.evaluate((el, targetVal) => {
-      if (el.value === targetVal) return null;
+    const step = await locator.evaluate((el, targetVal) => {
+      if (el.value === targetVal) return { matched: true };
       const enabled = [...el.options].filter(o => !o.disabled && !o.hidden);
-      return enabled.findIndex(o => o.value === el.value);
+      const curPos = enabled.findIndex(o => o.value === el.value);
+      return { matched: false, curPos, rawIdx: el.selectedIndex };
     }, value);
-    if (curPos === null) break;
-    await locator.press(plan.targetPos >= curPos ? "ArrowDown" : "ArrowUp", { timeout: 5000 });
+    if (step.matched) break;
+    const goDown = step.curPos === -1 ? plan.targetRawIdx >= step.rawIdx : plan.targetPos >= step.curPos;
+    await locator.press(goDown ? "ArrowDown" : "ArrowUp", { timeout: 5000 });
     await page.waitForTimeout(40);
   }
   const actual = await locator.inputValue();
@@ -329,7 +328,7 @@ export async function dragTokenOnCanvas(page, tokenId, destWorldX, destWorldY, c
  * the combat lands on `expectedNextCombatantId` (exact next combatant, not just turn !== turnBefore).
  */
 export async function clickRealNextTurn(gcPage, counter, combatId, turnBefore, expectedNextCombatantId, label) {
-  const nextBtn = gcPage.locator('.spycraft2 button[data-action="nextTurn"] >> visible=true').first();
+  const nextBtn = gcPage.locator('.gc-console button[data-action="nextTurn"] >> visible=true').first();
   if ((await nextBtn.count()) === 0) {
     return { ok: false, reason: "Precondition not observed: visible GC Console Next turn button missing." };
   }
@@ -355,7 +354,13 @@ export async function clickRealNextTurn(gcPage, counter, combatId, turnBefore, e
     } else {
       await clickTracked(gcPage, nextBtn, counter, `${label}-second`);
     }
-    await gcPage.waitForTimeout(450);
+    await gcPage
+      .waitForFunction(
+        ({ cid, before }) => globalThis.game.combats.get(cid)?.turn !== before,
+        { cid: combatId, before: turnBefore },
+        { timeout: 4000 }
+      )
+      .catch(() => {});
   }
   const landed = await gcPage.evaluate(cid => {
     const c = globalThis.game.combats.get(cid);

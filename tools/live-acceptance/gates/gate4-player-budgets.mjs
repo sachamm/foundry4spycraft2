@@ -1506,6 +1506,13 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
         await player1Page.waitForTimeout(350);
 
         // Part B: Ordinary 10-ft move (2 squares = 2*gridSize px) via REAL mouse drag as Player1!
+        const beforeMoveFlag = await gcPage.evaluate(
+          ({ cid, cId }) =>
+            JSON.stringify(
+              globalThis.game.combats.get(cid)?.combatants.get(cId)?.getFlag?.("spycraft2", "movement") ?? null
+            ),
+          { cid: fixtures.combatId, cId: setup.combatantId }
+        );
         const moveCounter = createInteractionCounter("Player1-ordinary-move");
         await startDomAccounting(player1Page);
         const moveDrag = await dragTokenOnCanvas(
@@ -1522,9 +1529,12 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
         );
         await gcPage
           .waitForFunction(
-            ({ cid, cId }) =>
-              Boolean(globalThis.game.combats.get(cid)?.combatants.get(cId)?.getFlag?.("spycraft2", "movement")),
-            { cid: fixtures.combatId, cId: setup.combatantId },
+            ({ cid, cId, before }) => {
+              const cur =
+                globalThis.game.combats.get(cid)?.combatants.get(cId)?.getFlag?.("spycraft2", "movement") ?? null;
+              return cur !== null && JSON.stringify(cur) !== before;
+            },
+            { cid: fixtures.combatId, cId: setup.combatantId, before: beforeMoveFlag },
             { timeout: 5000 }
           )
           .catch(() => {});
