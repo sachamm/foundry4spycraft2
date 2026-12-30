@@ -464,6 +464,15 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
           evidence: { prep, atkMsg, dmgCheck, ...evalRes }
         };
       } finally {
+        await player1Page
+          .evaluate(() => {
+            const backend = globalThis.CONFIG?.Canvas?.polygonBackends?.sight;
+            if (backend && globalThis.__sc2OrigSightCollision) {
+              backend.testCollision = globalThis.__sc2OrigSightCollision;
+              delete globalThis.__sc2OrigSightCollision;
+            }
+          })
+          .catch(() => {});
         await clearForcedD20(player1Page).catch(() => {});
         await readDomAccounting(player1Page).catch(() => {});
         await closeOpenWindows(player1Page).catch(() => {});
@@ -500,11 +509,12 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
             i => i.type === "weapon" && /\d+d\d+/i.test(String(i.system?.damage ?? "")) && !/stun/i.test(i.name)
           );
           if (!p1Tok || !tgtA || !tgtB || !weapon) return null;
-          await p1Tok.update({ x: 100, y: 100, elevation: 0 }, { animate: false, teleport: true });
-          await tgtA.update({ x: 300, y: 300, elevation: 0 }, { animate: false, teleport: true });
-          await tgtB.update({ x: 300, y: 100, elevation: 0 }, { animate: false, teleport: true });
+          await p1Tok.update({ x: 300, y: 1100, elevation: 0 }, { animate: false, teleport: true });
+          await tgtA.update({ x: 500, y: 1300, elevation: 0 }, { animate: false, teleport: true });
+          await tgtB.update({ x: 500, y: 1100, elevation: 0 }, { animate: false, teleport: true });
           await tgtB.actor.update({ "system.defense.misc": -20 });
           return {
+            p1TokId: p1Tok.id,
             weaponId: weapon.id,
             weaponName: weapon.name,
             tgtAId: tgtA.id,
@@ -609,12 +619,19 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
             .catch(() => {});
         }
 
-        // 3. Shift-click damage on named weapon
+        // 3. Shift-click Roll damage on the resolved attack card (order-independent, never depends on prior sheet damage roll!)
+        await player1Page.bringToFront();
         const dmgBtn = player1Page
-          .locator(
-            `.spycraft2.sheet.agent .dashboard-weapons [data-item-id="${prep.weaponId}"] [data-action="rollDamage"]`
-          )
+          .locator(`#chat .chat-log .chat-message[data-message-id="${atkMsg.id}"] button`)
+          .filter({ hasText: /Roll.*damage|Roll \d/i })
           .first();
+        await dmgBtn.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+        if ((await dmgBtn.count()) === 0) {
+          return {
+            status: "fail",
+            reason: "Precondition not observed: Roll damage button missing on resolved fresh-target attack card."
+          };
+        }
         await clickTracked(player1Page, dmgBtn, counter, "fresh-shift-damage", { modifiers: ["Shift"] });
         await player1Page
           .waitForFunction(
@@ -652,33 +669,69 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
         );
         if (dmgCheck.id) createdIds.push(dmgCheck.id);
 
-        // Uncounted control (#902): when map info is conflicting/missing for a new target (Bright+Smoke Region),
+        // Uncounted control (#902): when map cover is unmeasured for a NEW target (wallCheck returns status="unknown" -> quickBlockedByUnknown),
         // Shift-click MUST still open the review dialog!
         await closeOpenWindows(player1Page);
-        await gcPage.evaluate(
+        await player1Page.evaluate(
           async ({ fx, tid }) => {
-            const tok = globalThis.game.scenes.get(fx.scenes.tactical)?.tokens.get(tid);
-            if (tok) await tok.update({ x: 800, y: 700, elevation: 0 }, { animate: false, teleport: true });
+            const g = globalThis.game;
+            const t = globalThis.canvas?.tokens?.placeables?.find(p => p.id === tid);
+            if (t) t.setTarget(true, { user: g.user, releaseOthers: true });
+            const backend = globalThis.CONFIG?.Canvas?.polygonBackends?.sight;
+            if (backend && !globalThis.__sc2OrigSightCollision) {
+              globalThis.__sc2OrigSightCollision = backend.testCollision;
+              backend.testCollision = () => {
+                throw new Error("unmeasured-cover-control");
+              };
+            }
+            await g.actors.get(fx.p1SampleId)?.sheet?.render?.({ force: true });
           },
-          { fx: fixtures, tid: prep.tgtBId }
+          { fx: fixtures, tid: prep.tgtAId }
         );
-        await player1Page.evaluate(async fx => {
-          await globalThis.game.actors.get(fx.p1SampleId)?.sheet?.render?.({ force: true });
-        }, fixtures);
-        await player1Page.waitForTimeout(350);
+        await player1Page.waitForTimeout(450);
         const missBtn = player1Page
           .locator(
             `.spycraft2.sheet.agent .dashboard-weapons [data-item-id="${prep.weaponId}"] [data-action="rollAttack"]`
           )
           .first();
+        const missingInfoDiag = await player1Page.evaluate(async fx => {
+          const { measureAttack } = await import("/systems/spycraft2/module/apps/map.mjs");
+          const a = globalThis.game.actors.get(fx.p1SampleId);
+          const m = measureAttack(a, { melee: false });
+          return {
+            targets: [...(globalThis.game.user?.targets ?? [])].map(t => ({
+              id: t.id,
+              x: t.document.x,
+              y: t.document.y
+            })),
+            measured: m ? { cover: m.cover, coverStatus: m.coverStatus, distanceFeet: m.distanceFeet } : null
+          };
+        }, fixtures);
         await missBtn.click({ modifiers: ["Shift"], timeout: 5000 });
-        await player1Page.waitForTimeout(500);
+        await player1Page
+          .locator("dialog[open]:not(.closing)")
+          .last()
+          .waitFor({ state: "visible", timeout: 2500 })
+          .catch(() => {});
         const missingInfoDlgOpened = await player1Page
           .locator("dialog[open]:not(.closing)")
           .last()
           .isVisible()
           .catch(() => false);
         await closeOpenWindows(player1Page);
+        await player1Page.evaluate(() => {
+          const backend = globalThis.CONFIG?.Canvas?.polygonBackends?.sight;
+          if (backend && globalThis.__sc2OrigSightCollision) {
+            backend.testCollision = globalThis.__sc2OrigSightCollision;
+            delete globalThis.__sc2OrigSightCollision;
+          }
+        });
+        // Track any message created during the uncounted control so finally sweeps it cleanly
+        const extraMsgs = await gcPage.evaluate(prev => {
+          const s = new Set(prev);
+          return [...globalThis.game.messages.keys()].filter(id => !s.has(id));
+        }, beforeIds);
+        createdIds.push(...extraMsgs);
 
         const ok =
           atkMsg.targetsNewTarget &&
@@ -700,9 +753,18 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
                 : !missingInfoDlgOpened
                   ? "Review dialog did not open for a new target with conflicting map lighting/smoke."
                   : evalRes.violations.join("; "),
-          evidence: { freshDlgInfo, missingInfoDlgOpened, atkMsg, dmgCheck, ...evalRes }
+          evidence: { freshDlgInfo, missingInfoDlgOpened, missingInfoDiag, atkMsg, dmgCheck, ...evalRes }
         };
       } finally {
+        await player1Page
+          .evaluate(() => {
+            const backend = globalThis.CONFIG?.Canvas?.polygonBackends?.sight;
+            if (backend && globalThis.__sc2OrigSightCollision) {
+              backend.testCollision = globalThis.__sc2OrigSightCollision;
+              delete globalThis.__sc2OrigSightCollision;
+            }
+          })
+          .catch(() => {});
         await clearForcedD20(player1Page).catch(() => {});
         await readDomAccounting(player1Page).catch(() => {});
         await closeOpenWindows(player1Page).catch(() => {});
@@ -876,6 +938,15 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
           evidence: { msgId, origDice, diceAfter, ...evalRes }
         };
       } finally {
+        await player1Page
+          .evaluate(() => {
+            const backend = globalThis.CONFIG?.Canvas?.polygonBackends?.sight;
+            if (backend && globalThis.__sc2OrigSightCollision) {
+              backend.testCollision = globalThis.__sc2OrigSightCollision;
+              delete globalThis.__sc2OrigSightCollision;
+            }
+          })
+          .catch(() => {});
         await clearForcedD20(player1Page).catch(() => {});
         await readDomAccounting(player1Page).catch(() => {});
         await resetFixtureHealth(gcPage, fixtures, { extraPages: [player1Page] }).catch(() => {});
@@ -1199,6 +1270,15 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
           evidence: { critState, critEval, applyState, applyEval, savePosted, saveEval }
         };
       } finally {
+        await player1Page
+          .evaluate(() => {
+            const backend = globalThis.CONFIG?.Canvas?.polygonBackends?.sight;
+            if (backend && globalThis.__sc2OrigSightCollision) {
+              backend.testCollision = globalThis.__sc2OrigSightCollision;
+              delete globalThis.__sc2OrigSightCollision;
+            }
+          })
+          .catch(() => {});
         await clearForcedD20(player1Page).catch(() => {});
         await readDomAccounting(player1Page).catch(() => {});
         await readDomAccounting(gcPage).catch(() => {});

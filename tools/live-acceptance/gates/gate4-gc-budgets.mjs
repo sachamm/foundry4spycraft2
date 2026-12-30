@@ -604,8 +604,14 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           }
           const { markActionSpent } = await import("/systems/spycraft2/module/apps/gc/combat.mjs");
           const combat = g.combats.get(fx.combatId);
+          // Ensure a clean, single-token combatant (different from Special NPC attacker) is acting with full actions spent
+          const p1Idx = combat.turns.findIndex(c => c.actorId === fx.p1SampleId);
+          if (p1Idx >= 0 && combat.turn !== p1Idx) await combat.update({ turn: p1Idx });
           const cur = combat.combatant;
-          if (cur?.actor) await markActionSpent(cur.actor, "full");
+          if (cur?.actor) {
+            await markActionSpent(cur.actor, "full");
+            await cur.setFlag("spycraft2", "actions", { round: combat.round, used: 2 });
+          }
           const expectedNextId = combat.turns[(combat.turn + 1) % combat.turns.length]?.id ?? null;
           const { openGCConsole } = await import("/systems/spycraft2/module/apps/gc/console.mjs");
           await openGCConsole({ window: true });
@@ -643,10 +649,8 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           Number(globalThis.game.settings.get("spycraft2", "gcActionDice")?.value ?? -1)
         );
 
-        // Part B: Settled Next (<= 1) — remove the open attack card first so the turn is genuinely settled
-        await gcPage.evaluate(id => globalThis.game.messages.get(id)?.delete?.(), atkMsgId).catch(() => {});
-        atkMsgId = null;
-        await gcPage.waitForTimeout(250);
+        // Part B: Settled Next (<= 1) — wait for GC boost update to finish (never delete atkMsgId mid-update!)
+        await gcPage.waitForTimeout(450);
         const nextCounter = createInteractionCounter("GC1-settled-next");
         await startDomAccounting(gcPage);
         const nextRes = await clickRealNextTurn(
@@ -1298,7 +1302,6 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           const mission = structuredClone(origMission);
           mission.status = "active";
           mission.storyScenes = {
-            ...(origMission.storyScenes ?? {}),
             scene1: {
               id: "scene1",
               kind: "scene",
