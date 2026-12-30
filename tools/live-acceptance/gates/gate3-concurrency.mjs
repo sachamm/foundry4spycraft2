@@ -264,6 +264,15 @@ export async function runGate3ConcurrencyChecks({
     runCheckWithSweep(rep, onlyFilter, meta, fn, getLiveGcPage, async () => {
       const p = getLiveGcPage();
       if (p && !p.isClosed?.()) {
+        await p
+          .evaluate(async cid => {
+            const c = globalThis.game?.combats?.get?.(cid);
+            if (!c) return;
+            for (const key of ["late", "groupPass", "mobAttack"]) {
+              if (c.flags?.spycraft2?.[key] !== undefined) await c.unsetFlag("spycraft2", key);
+            }
+          }, fixtures.combatId)
+          .catch(() => {});
         const extras = [handles.gc1?.page, handles.gc2?.page, p1Page, p2Page].filter(
           ep => ep && ep !== p && !ep.isClosed?.()
         );

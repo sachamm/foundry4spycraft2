@@ -255,9 +255,9 @@ export async function runGate3Part2Checks({
                   .filter({ hasText: /Review cover|Finish cover|Penetration/i })
                   .first();
           if ((await nextCardBtn.count()) > 0) {
-            await lead.page.waitForTimeout(250);
+            await nextCardBtn.waitFor({ state: "visible", timeout: 5000 });
             const label = (await nextCardBtn.textContent())?.trim() ?? "";
-            await nextCardBtn.click({ timeout: 8000 });
+            await nextCardBtn.evaluate(btn => btn.click());
             stepsTaken.push(`card:${label}`);
             await lead.page.waitForTimeout(800);
           } else {
