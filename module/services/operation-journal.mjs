@@ -1701,6 +1701,16 @@ export class OperationJournal {
 
     const outcomes = [];
     for (const opId of candidateIds) {
+      const candidate = data.entries[opId];
+      if (
+        candidate &&
+        ACTIVE_LEASE_STATES.has(candidate.state) &&
+        candidate.claimOwner &&
+        candidate.claimOwner !== this._instanceId &&
+        (candidate.leaseExpiresAt ?? 0) > this._clock()
+      ) {
+        continue;
+      }
       const reserved = await this._serialize(async () => {
         if (this._coord.inFlightOps.has(opId)) return null;
         const latestData = await this._store.read();

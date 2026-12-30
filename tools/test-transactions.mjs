@@ -14,6 +14,7 @@ import {
   queueResources,
   payLockedActionDice,
   runNativeResourceTransaction,
+  abandonedLock,
   abandonedBackgroundLock,
   BACKGROUND_LOCK_STALE_MS,
   recoverResourceTransaction,
@@ -25,10 +26,15 @@ import {
   LOCK_OFFLINE_QUIET_MS,
   LOCK_FRESH_MS,
   LOCK_BEAT_MS,
+  JOURNAL_LOCK_QUIET_MS,
+  JOURNAL_LOCK_BEAT_MS,
+  JOURNAL_LOCK_FRESH_MS,
   LOCK_WRITE,
   installLockFence,
   lockClock,
-  clearOwnLeftLocks
+  noteLock,
+  clearOwnLeftLocks,
+  queueResourceScope
 } from "../module/services/transactions.mjs";
 const records = new Map(),
   warnings = [];
@@ -1154,4 +1160,128 @@ test("recoverGCBookkeeping clears a stuck journal lock on the previous controlle
   await recoverGCBookkeeping({ confirmed: true });
   assert.equal(records.get(a.uuid).items.length, 0);
   reset();
+});
+
+test("#918: JOURNAL_RESOURCE_LOCK_ID uses shorter quiet/beat/fresh timeouts while other lock scopes keep 30s/10s/15s", async () => {
+  reset();
+  assert.equal(JOURNAL_LOCK_QUIET_MS, 8_000);
+  assert.equal(JOURNAL_LOCK_BEAT_MS, 2_500);
+  assert.equal(JOURNAL_LOCK_FRESH_MS, 4_000);
+  assert.equal(LOCK_QUIET_MS, 30_000);
+  assert.equal(LOCK_BEAT_MS, 10_000);
+  assert.equal(LOCK_FRESH_MS, 15_000);
+
+  const priorUsers = game.users;
+  const clock = lockClock.now;
+  let now = 5_000_000;
+  lockClock.now = () => now;
+  const users = {
+    offline: { id: "offline", active: false },
+    reloaded: { id: "reloaded", active: true, query: async () => false }
+  };
+  try {
+    game.users = { get: id => users[id] };
+    const seed = (actor, scope, userId) => {
+      const item = {
+        ...lock("old"),
+        _id: scope,
+        id: scope,
+        parent: actor,
+        flags: { spycraft2: { resourceLock: { token: `tok-${scope}-${userId}`, userId, started: now } } }
+      };
+      records.get(actor.uuid).items.push(copy(item));
+      actor.updateSource(records.get(actor.uuid));
+      noteLock(item, now);
+      return actor.items.get(scope);
+    };
+
+    // Journal lock clears at JOURNAL_LOCK_QUIET_MS (8s) for both offline and reloaded holders.
+    for (const userId of ["offline", "reloaded"]) {
+      const actor = new NativeActor(`journal-quiet-${userId}`);
+      seed(actor, JOURNAL_RESOURCE_LOCK_ID, userId);
+      now += JOURNAL_LOCK_QUIET_MS - 1;
+      await assert.rejects(
+        queueResourceScope(actor, JOURNAL_RESOURCE_LOCK_ID, async () => "early", { throwBusy: true }),
+        ResourceBusyError
+      );
+      now += 1;
+      const result = await queueResourceScope(actor, JOURNAL_RESOURCE_LOCK_ID, async () => "cleared", {
+        throwBusy: true
+      });
+      assert.equal(result, "cleared");
+      assert.equal(records.get(actor.uuid).items.length, 0);
+    }
+
+    // Ordinary, GC, rule, and card locks remain protected until LOCK_QUIET_MS (30s).
+    const cardScope = "sc2D123456789012";
+    for (const scope of [RESOURCE_LOCK_ID, GC_RESOURCE_LOCK_ID, RULE_RESOURCE_LOCK_ID, cardScope]) {
+      const actor = new NativeActor(`other-quiet-${scope}`);
+      const item = seed(actor, scope, "offline");
+      const start = now;
+      assert.equal(await abandonedLock(item, actor, scope, start + JOURNAL_LOCK_QUIET_MS), false, `${scope} at 8s`);
+      assert.equal(await abandonedLock(item, actor, scope, start + LOCK_QUIET_MS - 1), false, `${scope} at 29.999s`);
+      assert.equal(await abandonedLock(item, actor, scope, start + LOCK_QUIET_MS), true, `${scope} at 30s`);
+    }
+  } finally {
+    game.users = priorUsers;
+    lockClock.now = clock;
+  }
+});
+
+test("#918: JOURNAL_RESOURCE_LOCK_ID heartbeats every JOURNAL_LOCK_BEAT_MS and fences at JOURNAL_LOCK_FRESH_MS", async () => {
+  reset();
+  const backend = {
+    sent: [],
+    async update(_type, operation) {
+      this.sent.push(operation);
+      return [];
+    }
+  };
+  installLockFence(backend);
+  const actor = new NativeActor("journal-fence");
+  const clock = lockClock.now;
+  let now = 6_000_000;
+  lockClock.now = () => now;
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    await queueResourceScope(
+      actor,
+      JOURNAL_RESOURCE_LOCK_ID,
+      async () => {
+        const beforeReads = reads;
+        await backend.update("Setting", { updates: [] });
+        assert.equal(reads, beforeReads, "fresh journal lock writes without re-reading");
+
+        // Heartbeat fires at JOURNAL_LOCK_BEAT_MS (2.5s), before LOCK_BEAT_MS (10s).
+        now += JOURNAL_LOCK_BEAT_MS;
+        mock.timers.tick(JOURNAL_LOCK_BEAT_MS);
+        for (let i = 0; i < 5; i++) await Promise.resolve();
+        assert.equal(
+          records.get(actor.uuid).items[0].flags.spycraft2.resourceLock.beat,
+          now,
+          "journal lock must mark its beat at JOURNAL_LOCK_BEAT_MS"
+        );
+
+        // Advancing by JOURNAL_LOCK_FRESH_MS (4s) without another beat triggers a fence read.
+        now += JOURNAL_LOCK_FRESH_MS;
+        await backend.update("Setting", { updates: [] });
+        assert.equal(reads, beforeReads + 1, "journal lock must re-check server at JOURNAL_LOCK_FRESH_MS");
+      },
+      { throwBusy: true }
+    );
+
+    // Ordinary RESOURCE_LOCK_ID does NOT fence at JOURNAL_LOCK_FRESH_MS; it waits until LOCK_FRESH_MS.
+    await runNativeResourceTransaction([actor], async () => {
+      const beforeReads = reads;
+      now += JOURNAL_LOCK_FRESH_MS;
+      await backend.update("Actor", { updates: [] });
+      assert.equal(reads, beforeReads, "ordinary lock must remain fresh at JOURNAL_LOCK_FRESH_MS");
+      now += LOCK_FRESH_MS - JOURNAL_LOCK_FRESH_MS;
+      await backend.update("Actor", { updates: [] });
+      assert.equal(reads, beforeReads + 1, "ordinary lock must fence at LOCK_FRESH_MS");
+    });
+  } finally {
+    mock.timers.reset();
+    lockClock.now = clock;
+  }
 });

@@ -174,6 +174,14 @@ export const LOCK_BEAT_MS = 10000;
 export const LOCK_QUIET_MS = 30000;
 // A disconnected client's buffered writes still land when it comes back, so going offline earns no shorter wait.
 export const LOCK_OFFLINE_QUIET_MS = LOCK_QUIET_MS;
+/** Operation journal writes are short server-setting commits, so their lock clears sooner than 15s lease failover. */
+export const JOURNAL_LOCK_BEAT_MS = 2_500;
+export const JOURNAL_LOCK_QUIET_MS = 8_000;
+export const JOURNAL_LOCK_FRESH_MS = 4_000;
+const lockBeatMs = scope => (scope === JOURNAL_RESOURCE_LOCK_ID ? JOURNAL_LOCK_BEAT_MS : LOCK_BEAT_MS);
+const lockQuietMs = (scope, active) =>
+  scope === JOURNAL_RESOURCE_LOCK_ID ? JOURNAL_LOCK_QUIET_MS : active ? LOCK_QUIET_MS : LOCK_OFFLINE_QUIET_MS;
+const lockFreshMs = scope => (scope === JOURNAL_RESOURCE_LOCK_ID ? JOURNAL_LOCK_FRESH_MS : LOCK_FRESH_MS);
 /** This client's clock for lock timing; tests move it. */
 export const lockClock = { now: () => Date.now() };
 /**
@@ -237,7 +245,7 @@ function startBeat(actor, scope, token, at) {
         entry.at = -Infinity;
       })
       ?.catch?.(error => console.warn("Field Agent's Handbook | Could not mark a held resource lock", error));
-  }, LOCK_BEAT_MS);
+  }, lockBeatMs(scope));
   timer.unref?.();
   ownLocks.set(key, { actor, scope, token, at, timer });
 }
@@ -256,7 +264,8 @@ function stopBeat(actor, scope) {
  */
 export async function fenceHeldLocks(now = lockClock.now()) {
   for (const { actor, scope, token, at } of [...ownLocks.values()])
-    if (held.get(lockKey(actor, scope)) === token && now - at >= LOCK_FRESH_MS) await confirmLockHeld(actor, scope);
+    if (held.get(lockKey(actor, scope)) === token && now - at >= lockFreshMs(scope))
+      await confirmLockHeld(actor, scope);
 }
 const FENCED = Symbol("spycraft2LockFence");
 /**
@@ -287,7 +296,7 @@ export async function abandonedLock(item, actor, scope = RESOURCE_LOCK_ID, now =
   if (abandonedBackgroundLock(item, actor, scope, now)) return true;
   const user = globalThis.game?.users?.get?.(lock.userId),
     quiet = quietFor(actor, scope, lock, now);
-  if (quiet < (user?.active ? LOCK_QUIET_MS : LOCK_OFFLINE_QUIET_MS)) return false;
+  if (quiet < lockQuietMs(scope, user?.active)) return false;
   // Quiet for long enough. A holder that still answers "mine" keeps it all the same (a mark may have been lost).
   if (!user?.active || typeof user.query !== "function") return true;
   try {
