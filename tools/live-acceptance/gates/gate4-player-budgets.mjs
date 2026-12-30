@@ -1442,10 +1442,21 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
           const c = combat.turns[p1Idx];
           await c.unsetFlag("spycraft2", "movement").catch(() => {});
           await c.unsetFlag("spycraft2", "actions").catch(() => {});
-          return { tokId: p1Tok.id, combatantId: c.id, gridSize: scene.grid.size ?? 100, origTurn };
+          return { tokId: p1Tok.id, combatantId: c.id, p1Idx, gridSize: scene.grid.size ?? 100, origTurn };
         }, fixtures);
         if (!setup) return { status: "fail", reason: "Precondition not observed: Player1 token or combatant missing." };
         origTurn = setup.origTurn;
+        await player1Page
+          .waitForFunction(
+            ({ cid, idx, tid }) => {
+              const c = globalThis.game.combats.get(cid);
+              const t = globalThis.canvas?.scene?.tokens?.get(tid);
+              return c?.turn === idx && t?.x === 300 && t?.y === 1100;
+            },
+            { cid: fixtures.combatId, idx: setup.p1Idx, tid: setup.tokId },
+            { timeout: 6000 }
+          )
+          .catch(() => {});
         await player1Page.waitForTimeout(450);
 
         // Part A: Free 5-ft step (1 square = gridSize px) via REAL mouse drag as Player1!
