@@ -302,8 +302,19 @@ test("#898: disconnect BEFORE message.update — blocked while active, then new 
     assert.equal(Object.keys(host.setting.entries).filter(k => k.includes("atk-p1")).length, 1);
     assert.equal(host.setting.entries[opId].state, OPERATION_STATES.APPLYING);
 
-    // 2. gm-1 disconnects (active: false) -> gm-2 presses Resolve and finishes the SAME entry cleanly.
+    // 2. Even if gm-1 briefly appears offline (socket blip), unexpired lease still blocks takeover.
     host.users.find(u => u.id === "gm-1").active = false;
+    const blipBlocked = await clientB.call("settleAttackResolution", {
+      messageId: "atk-p1",
+      attackerUuid: "Actor.npc-1",
+      targetUuid: "Actor.agent-1",
+      resolution
+    });
+    assert.equal(blipBlocked.result, false, "must not steal an unexpired lease during a brief socket blip");
+    assert.equal(host.stats.messageUpdates, 0);
+
+    // 3. Once the lease expires while gm-1 is disconnected, gm-2 finishes the SAME entry cleanly.
+    host.now += 16_000;
     const finished = await clientB.call("settleAttackResolution", {
       messageId: "atk-p1",
       attackerUuid: "Actor.npc-1",
@@ -365,6 +376,7 @@ test("#898: disconnect BETWEEN message.update and confirmCheckOutcome — new le
       updatedAt: host.now
     };
     host.setting.eventIndex[opId] = opId;
+    host.now += 16_000;
 
     const finished = await clientB.call("settleAttackResolution", {
       messageId: "atk-p2",
@@ -431,6 +443,7 @@ test("#898: disconnect BEFORE final journal COMPLETE write — new lead reconcil
       updatedAt: host.now
     };
     host.setting.eventIndex[opId] = opId;
+    host.now += 16_000;
 
     const finished = await clientB.call("settleAttackResolution", {
       messageId: "atk-p3",
@@ -503,6 +516,20 @@ test("#898: expired lease with hung GC1 tab (still online) — moves to needsRev
     assert.equal(host.stats.messageUpdates, 0);
     assert.equal(host.stats.confirmCalls, 0);
     assert.ok(res.warnings.length > 0, "GC must receive a clear review notice");
+
+    // Once the GC has reviewed the untouched card, pressing Resolve again is not permanently stuck:
+    // it advances cleanly to :attempt:2 and settles the card.
+    const retried = await clientB.call("settleAttackResolution", {
+      messageId: "atk-exp",
+      attackerUuid: "Actor.npc-1",
+      targetUuid: "Actor.agent-1",
+      resolution
+    });
+    assert.deepEqual(retried.result, resolution);
+    assert.equal(
+      host.setting.entries["ChatMessage.atk-exp:resolve:rev2:r0:attempt:2"]?.state,
+      OPERATION_STATES.COMPLETE
+    );
   } finally {
     await host.close();
   }
@@ -548,6 +575,7 @@ test("#898: conflicting partial write between message.update and confirmCheckOut
       updatedAt: host.now
     };
     host.setting.eventIndex[opId] = opId;
+    host.now += 16_000;
 
     const res = await clientB.call("settleAttackResolution", {
       messageId: "atk-conf",
@@ -684,6 +712,7 @@ test("#898: disconnect BETWEEN message.update and confirmCheckOutcome with zero 
       updatedAt: host.now
     };
     host.setting.eventIndex[opId] = opId;
+    host.now += 16_000;
 
     const finished = await clientB.call("settleAttackResolution", {
       messageId: "atk-p2-norec",
@@ -795,8 +824,9 @@ test("#898: reportIncomingDefense uses deterministic shared ID across two client
     };
     host.setting.eventIndex[opId] = opId;
 
-    // gm-1 disconnects -> gm-2 finishes the abandoned defense entry cleanly on the same ID.
+    // gm-1 disconnects and lease expires -> gm-2 finishes the abandoned defense entry cleanly on the same ID.
     host.users[0].active = false;
+    host.now += 16_000;
     const plan = await clientB.call("reportIncomingDefense", {
       messageId: "atk-def-1",
       targetUuid: "Actor.agent-1",
@@ -849,6 +879,7 @@ test("#898: reportIncomingDefense marks needsReview when send-defense receipt ex
       updatedAt: host.now
     };
     host.setting.eventIndex[opId] = opId;
+    host.now += 16_000;
 
     const plan = await clientB.call("reportIncomingDefense", {
       messageId: "atk-def-mismatch",
@@ -938,6 +969,7 @@ test("#898: interrupted cover-completion settlement before card write retries an
       updatedAt: host.now
     };
     host.setting.eventIndex[opId] = opId;
+    host.now += 16_000;
 
     const finished = await clientB.call("settleAttackResolution", {
       messageId: "atk-cov-1",

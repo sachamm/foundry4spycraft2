@@ -1331,17 +1331,30 @@ function receiptStepCompleted(entry, stepId) {
   return latest === "complete";
 }
 
+function sameResolution(a, b) {
+  if (!a || !b) return false;
+  return (
+    (a.targetUuid ?? null) === (b.targetUuid ?? null) &&
+    Number(a.defense) === Number(b.defense) &&
+    Boolean(a.hit) === Boolean(b.hit) &&
+    Number(a.hits ?? 0) === Number(b.hits ?? 0) &&
+    Number(a.total) === Number(b.total) &&
+    Boolean(a.hitsCover) === Boolean(b.hitsCover) &&
+    Boolean(a.coverStopped) === Boolean(b.coverStopped) &&
+    Number(a.cover?.grade ?? 0) === Number(b.cover?.grade ?? 0) &&
+    Number(a.cover?.bonus ?? 0) === Number(b.cover?.bonus ?? 0)
+  );
+}
+
 function hasUnfinishedWork(entry) {
   if (!entry) return false;
-  if (
-    entry.state === OPERATION_STATES.CLAIMED ||
-    entry.state === OPERATION_STATES.APPLYING ||
-    entry.state === OPERATION_STATES.NEEDS_REVIEW
-  ) {
+  if (entry.state === OPERATION_STATES.CLAIMED || entry.state === OPERATION_STATES.APPLYING) {
     return true;
   }
   return (
-    (entry.state === OPERATION_STATES.INTERRUPTED || entry.state === OPERATION_STATES.DECLINED) &&
+    (entry.state === OPERATION_STATES.INTERRUPTED ||
+      entry.state === OPERATION_STATES.DECLINED ||
+      entry.state === OPERATION_STATES.NEEDS_REVIEW) &&
     (Boolean(entry.workCompleted) ||
       receiptStepCompleted(entry, "write-attack-resolution") ||
       receiptStepCompleted(entry, "confirm-outcome"))
@@ -1554,8 +1567,7 @@ export async function settleAttackResolution(
             const live = readLiveCheck();
             const needsOutcome = !completingCover;
             const cardHasResolution = Boolean(live?.attackResolution) && Number(live?.operationRevision) >= entryRev;
-            const cardMatchesResolution =
-              cardHasResolution && JSON.stringify(live.attackResolution) === JSON.stringify(resolution);
+            const cardMatchesResolution = cardHasResolution && sameResolution(live.attackResolution, resolution);
             const cardHasOutcome = typeof live?.successConfirmed === "boolean";
             const cardMatchesOutcome = !needsOutcome || live?.successConfirmed === outcome.hit;
             const hasWriteReceipt = receiptStepCompleted(entry, "write-attack-resolution");

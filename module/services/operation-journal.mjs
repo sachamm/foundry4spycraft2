@@ -1713,24 +1713,19 @@ export class OperationJournal {
         }
         const now = this._clock();
         const ownedByOtherClient = Boolean(fresh.claimOwner && fresh.claimOwner !== this._instanceId);
+        // Never steal an active operation whose lease has not expired (even during a brief socket blip).
+        if (ACTIVE_LEASE_STATES.has(fresh.state) && ownedByOtherClient && (fresh.leaseExpiresAt ?? 0) > now) {
+          return null;
+        }
         const writerOffline =
           Boolean(fresh.writer && actingWriter && fresh.writer !== actingWriter) &&
           world?.users?.get?.(fresh.writer)?.active === false;
-        // Do not steal an active operation whose lease is currently held by another live online client.
-        if (
-          ACTIVE_LEASE_STATES.has(fresh.state) &&
-          ownedByOtherClient &&
-          !writerOffline &&
-          (fresh.leaseExpiresAt ?? 0) > now
-        ) {
-          return null;
-        }
         const expiredForeignActiveLease =
           Boolean(fresh.expiredForeignLease) ||
-          (ACTIVE_LEASE_STATES.has(fresh.state) &&
-            ownedByOtherClient &&
-            (writerOffline || (fresh.leaseExpiresAt ?? 0) <= now));
-        const foreignWriterDisconnected = Boolean(ownedByOtherClient && writerOffline);
+          (ACTIVE_LEASE_STATES.has(fresh.state) && ownedByOtherClient && (fresh.leaseExpiresAt ?? 0) <= now);
+        const foreignWriterDisconnected = Boolean(
+          ownedByOtherClient && writerOffline && (fresh.leaseExpiresAt ?? 0) <= now
+        );
         // Acquire a persisted exclusive recovery claim via CAS before invoking verify() or retryStep().
         const recoveryToken = makeId("rec");
         const claimedForRecovery = {

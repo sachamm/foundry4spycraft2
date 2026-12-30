@@ -172,7 +172,8 @@ export async function reportIncomingDefense(
           },
           retryStep: async (_entry, _stepId, { recordReceipt, runStep }) => {
             if (!isRecordedOnCard()) {
-              await runStep(() => askGC("markCard", { messageId: message.id, key: "incomingDefense", value }));
+              const doStep = fn => (typeof runStep === "function" ? runStep(fn) : fn());
+              await doStep(() => askGC("markCard", { messageId: message.id, key: "incomingDefense", value }));
             }
             await recordReceipt({ stepId: "send-defense", summary: loc`Defense sent` });
             return true;
@@ -196,7 +197,8 @@ export async function reportIncomingDefense(
           kind: "defense",
           requireLeadGC: true,
           work: async ({ recordReceipt, runStep }) => {
-            await runStep(() => askGC("markCard", { messageId: message.id, key: "incomingDefense", value }));
+            const doStep = fn => (typeof runStep === "function" ? runStep(fn) : fn());
+            await doStep(() => askGC("markCard", { messageId: message.id, key: "incomingDefense", value }));
             await recordReceipt({ stepId: "send-defense", summary: loc`Defense sent` });
             return true;
           }

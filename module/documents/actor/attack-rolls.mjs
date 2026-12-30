@@ -741,9 +741,6 @@ export const ActorAttackRolls = Base =>
           cleanAndPolished: cleanAndPolishedApplies(this.system, w),
           gearUuid: item.uuid,
           attackContext: {
-            operationId:
-              globalThis.foundry?.utils?.randomID?.() ||
-              `atk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
             ...(options.suppressionId ? { suppressionId: options.suppressionId } : {}),
             ...(options.strafeChain
               ? {
