@@ -1879,9 +1879,10 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         }, beforeDmg);
         createdIds.push(...dmgCards.map(c => c.id));
 
-        // 2. Apply all (NO single-card Apply fallback!)
+        // 2. Apply all from the latest visible damage card (#907, 0 scrolling, NO single-card Apply fallback!)
+        const latestDmgId = dmgCards.at(-1)?.id ?? setup.atkMsgId;
         const batchApplyBtn = gcPage
-          .locator(`#chat .chat-log .chat-message[data-message-id="${setup.atkMsgId}"] button`)
+          .locator(`#chat .chat-log .chat-message[data-message-id="${latestDmgId}"] button`)
           .filter({ hasText: /Apply.*all|Apply \d/i })
           .first();
         await batchApplyBtn.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
@@ -1891,11 +1892,11 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
               [...document.querySelectorAll(`#chat .chat-log .chat-message[data-message-id="${id}"] button`)].map(b =>
                 b.textContent?.trim()
               ),
-            setup.atkMsgId
+            latestDmgId
           );
           return {
             status: "fail",
-            reason: `Precondition not observed: batch Apply all button missing on 3-hit Burst card (atkBtns=${JSON.stringify(cardBtns)}, dmgCount=${dmgCards.length}).`
+            reason: `Precondition not observed: batch Apply all button missing on latest 3-hit Burst damage card (btns=${JSON.stringify(cardBtns)}, dmgCount=${dmgCards.length}).`
           };
         }
         await clickTracked(gcPage, batchApplyBtn, counter, "burst-apply-all");
