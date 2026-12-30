@@ -1000,7 +1000,7 @@ export const ActorOutcomes = Base =>
         }
         return next;
       };
-      return queueCardResources([this], work, { messages: [message] });
+      return queueCardResources([this], work, { messages: [message], throwBusy: options.throwBusy === true });
     }
 
     /** Whether this card's threat is a Bloodbath critical hit still waiting to be activated or declined. */

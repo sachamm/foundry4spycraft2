@@ -114,7 +114,7 @@ import { whileAsking } from "./held-requests.mjs";
 import { heldDeadline } from "../rules/held-clock.mjs";
 import { countNoun, loc, locKey } from "../i18n.mjs";
 import { announce } from "../announcements.mjs";
-import { refuse, refuseOrThrow, Refusal } from "../error-notices.mjs";
+import { lastRefusalMessage, refusalCount, refuse, refuseOrThrow, Refusal } from "../error-notices.mjs";
 import { COVER_GRADES, coverPlan, precisionTakedownGrade } from "../rules/cover.mjs";
 import { cqbRangedWeapon } from "../rules/cqb.mjs";
 import { classFeatureLevels } from "../rules/class-features.mjs";
@@ -133,7 +133,7 @@ import {
   cancelNpcHitDefenseReopening
 } from "./gc/post-hit-defense.mjs";
 import { npcDefenseFinalizedSnapshot } from "../rules/gc/post-hit-defense.mjs";
-import { queueResources } from "../services/transactions.mjs";
+import { queueResources, ResourceBusyError } from "../services/transactions.mjs";
 import {
   OPERATION_JOURNAL_SETTING,
   OPERATION_STATES,
@@ -1592,14 +1592,26 @@ export async function settleAttackResolution(
     } = {}) => {
       if (completingCover) return;
       const doStep = fn => (typeof runStep === "function" ? runStep(fn) : fn());
+      const refusalsBefore = refusalCount();
       try {
         await doStep(() =>
           attacker.confirmCheckOutcome(message, {
             succeeded: outcome.hit,
             difficultyClass: defense,
+            throwBusy: true,
             ...(npcDefenseReviewId ? { npcDefenseReviewId } : {})
           })
         );
+        const liveAfterConfirm = (globalThis.game?.messages?.get?.(message.id) ?? message)?.flags?.spycraft2;
+        if (liveAfterConfirm?.successConfirmed !== Boolean(outcome.hit)) {
+          const alreadyNotified = refusalCount() > refusalsBefore;
+          const reason =
+            (alreadyNotified && lastRefusalMessage()) ||
+            loc`The attack outcome could not be confirmed. Review the card and try again.`;
+          const refusal = new Refusal(reason);
+          refusal.alreadyNotified = alreadyNotified;
+          throw refusal;
+        }
       } catch (error) {
         if (rollbackOnFailure && !signal?.aborted) {
           await rollbackResolutionCard();
@@ -1611,7 +1623,10 @@ export async function settleAttackResolution(
             });
           }
         }
-        throw new Refusal(error.message);
+        const wrapped = error instanceof Refusal ? error : new Refusal(error.message);
+        if (error?.alreadyNotified) wrapped.alreadyNotified = true;
+        if (error instanceof ResourceBusyError || error?.retryable) wrapped.retryable = true;
+        throw wrapped;
       }
       if (recordReceipt) {
         await recordReceipt({ stepId: "confirm-outcome", summary: loc`Outcome confirmed` });
@@ -1640,7 +1655,9 @@ export async function settleAttackResolution(
       if (unfinished) {
         const { entry: abandoned, entryRev } = unfinished;
         if (abandoned.state === OPERATION_STATES.NEEDS_REVIEW && !reviewRecovery) {
-          return refuse(loc`This attack settlement was interrupted and needs GC review before trying again.`);
+          return refuse(
+            loc`This attack settlement was interrupted and needs GC review before trying again. Use “Correct the result…” to review and finish it.`
+          );
         }
         let reconciledMatchingSettlement = false;
         let overwriteReviewedResolution = false;
@@ -1758,6 +1775,12 @@ export async function settleAttackResolution(
         if (rec.status === "reconciled-complete" || rec.status === "retried-complete") {
           handledByRecovery = reconciledMatchingSettlement;
         } else {
+          if (rec.error?.alreadyNotified) return false;
+          if (rec.status === "needsReview" && !reviewRecovery) {
+            const base =
+              rec.reason || loc`This attack settlement was interrupted and needs GC review before trying again.`;
+            return refuse(`${base} ${loc`Use “Correct the result…” to review and finish it.`}`);
+          }
           return refuse(
             rec.reason || loc`This attack settlement was interrupted and needs GC review before trying again.`
           );
@@ -1776,6 +1799,12 @@ export async function settleAttackResolution(
           work: ctx => applyResolutionWrite(ctx)
         });
         if (commit.status !== "complete" && commit.status !== "deduplicated") {
+          if (commit.error?.alreadyNotified) return false;
+          if (commit.status === "needsReview" && !reviewRecovery) {
+            const base =
+              commit.reason || loc`This attack settlement was interrupted and needs GC review before trying again.`;
+            return refuse(`${base} ${loc`Use “Correct the result…” to review and finish it.`}`);
+          }
           return refuse(
             commit.reason || loc`This attack could not be settled right now. Review the card and try again.`
           );
@@ -1785,6 +1814,7 @@ export async function settleAttackResolution(
       try {
         await applyResolutionWrite();
       } catch (error) {
+        if (error?.alreadyNotified) return false;
         return refuseOrThrow(error);
       }
     }

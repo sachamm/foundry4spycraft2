@@ -103,6 +103,30 @@ export function isHarnessSmokeMode(only = []) {
   );
 }
 
+/**
+ * Validate requested gates against `--only=harness-smoke` and the gates wired in this branch.
+ * Throws a clear error if `--only=harness-smoke` is combined with any explicit `--gate`,
+ * or if a requested gate is not in `availableGates`.
+ */
+export function validateAcceptMode(opts, availableGates = VALID_GATES) {
+  const harnessSmoke = isHarnessSmokeMode(opts.only);
+  if (harnessSmoke && opts.explicitGates) {
+    throw new Error(
+      `Cannot combine --only=harness-smoke with explicit --gate=${opts.gates.join(",")}; harness-smoke does not execute gates 1–4.`
+    );
+  }
+  if (!harnessSmoke) {
+    const missingGates = opts.gates.filter(g => !availableGates.includes(g));
+    if (missingGates.length > 0) {
+      const avail = availableGates.length ? availableGates.join(", ") : "none";
+      throw new Error(
+        `Requested gate(s) [${missingGates.join(", ")}] are not wired in this branch yet (available gates: ${avail}). Use --only=harness-smoke to verify harness startup, core-only control, and fixtures.`
+      );
+    }
+  }
+  return { harnessSmoke };
+}
+
 /** Return true if a check id matches the `--only` filter list (or if no filter is set). */
 export function matchesOnlyFilter(checkId, onlyList = []) {
   if (!onlyList?.length) return true;
