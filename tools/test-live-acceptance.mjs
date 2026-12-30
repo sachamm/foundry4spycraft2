@@ -18,7 +18,8 @@ import {
   DEFAULT_ACCEPT_DATA_DIR,
   isHarnessSmokeMode,
   matchesOnlyFilter,
-  parseAcceptArgs
+  parseAcceptArgs,
+  validateAcceptMode
 } from "./live-acceptance/lib/cli.mjs";
 import { createInteractionCounter, evaluateInteractionBudget } from "./live-acceptance/lib/counters.mjs";
 import {
@@ -641,4 +642,23 @@ test("Gate 3 Part 1 report with deferred not-tested or missing IDs never passes 
   assert.match(missingMd, /- \*\*Overall:\*\* INCOMPLETE/);
   assert.match(missingMd, /g3-penetrating-multihit-cover/);
   assert.match(missingMd, /g3-mob-reload-checkpoints/);
+});
+
+test("validateAcceptMode allows plain --only=harness-smoke (default gates) and rejects explicit --gate with harness-smoke", () => {
+  // Plain --only=harness-smoke has default opts.gates = [1,2,3,4] and explicitGates = false -> must be allowed!
+  const plainSmoke = parseAcceptArgs(["--only=harness-smoke"]);
+  assert.equal(plainSmoke.explicitGates, false);
+  assert.deepEqual(plainSmoke.gates, [1, 2, 3, 4]);
+  assert.deepEqual(validateAcceptMode(plainSmoke, [1, 2, 3, 4]), { harnessSmoke: true });
+
+  // Combining --only=harness-smoke with explicit --gate=3 (or any --gate) must throw clearly.
+  const smokeWithGate3 = parseAcceptArgs(["--only=harness-smoke", "--gate=3"]);
+  assert.throws(() => validateAcceptMode(smokeWithGate3, [1, 2, 3, 4]), /Cannot combine --only=harness-smoke/i);
+
+  const smokeWithGate1 = parseAcceptArgs(["--only=harness-smoke", "--gate=1"]);
+  assert.throws(() => validateAcceptMode(smokeWithGate1, [1, 2, 3, 4]), /Cannot combine --only=harness-smoke/i);
+
+  // Requesting an unavailable gate without harness-smoke throws clearly.
+  const missingGate4 = parseAcceptArgs(["--gate=4"]);
+  assert.throws(() => validateAcceptMode(missingGate4, [1, 2, 3]), /not wired in this branch yet/i);
 });
