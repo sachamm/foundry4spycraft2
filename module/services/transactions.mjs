@@ -826,32 +826,39 @@ export function withLimitedBoost(actor, message, work, { generous = false, donor
   return withRollCard(actor, message, attempt);
 }
 // Card scope is always outside the optional grant and limited-use scopes. No dialog waits under it.
-export function withRollCard(actor, message, work) {
+export function withRollCard(actor, message, work, { throwBusy = false } = {}) {
   if (!nativeResourceTransactionsEnabled()) return work();
   if (!actor) throw new Refusal(loc`Choose a logged roll made by this actor.`);
   const kind = message.flags?.spycraft2?.checkKind;
   const scope = "sc2D" + String(message.id).slice(-12);
   if (!boostCardScope(scope)) throw new Refusal(loc`Choose a logged roll made by this actor.`);
-  return queueResourceScope(actor, scope, async () => {
-    await refreshActor(actor);
-    const fresh = await readDocument(message);
-    if (
-      fresh.flags?.spycraft2?.actorUuid !== actor.uuid ||
-      fresh.flags.spycraft2.checkKind !== kind ||
-      (fresh.blind && !game.user.isGM)
-    )
-      throw new Refusal(loc`Choose a logged roll made by this actor.`);
-    message.updateSource(fresh.toObject(), { recursive: false });
-    for (const id of cardActors(fresh.flags.spycraft2)) {
-      if (!id || id === "GC" || id === actor.uuid) continue;
-      const payer = globalThis.fromUuidSync?.(id);
-      if (payer?.isOwner) await refreshActor(payer);
-    }
-    return work();
-  });
+  return queueResourceScope(
+    actor,
+    scope,
+    async () => {
+      await refreshActor(actor);
+      const fresh = await readDocument(message);
+      if (
+        fresh.flags?.spycraft2?.actorUuid !== actor.uuid ||
+        fresh.flags.spycraft2.checkKind !== kind ||
+        (fresh.blind && !game.user.isGM)
+      )
+        throw new Refusal(loc`Choose a logged roll made by this actor.`);
+      message.updateSource(fresh.toObject(), { recursive: false });
+      for (const id of cardActors(fresh.flags.spycraft2)) {
+        if (!id || id === "GC" || id === actor.uuid) continue;
+        const payer = globalThis.fromUuidSync?.(id);
+        if (payer?.isOwner) await refreshActor(payer);
+      }
+      return work();
+    },
+    { throwBusy }
+  );
 }
 
 /** Keep the same lock order for attack decisions and damage reservations. */
 export function queueCardResources([actor], work, { messages: [message], throwBusy = false }) {
-  return withRollCard(actor, message, () => queueResources([actor], work, { messages: [message], throwBusy }));
+  return withRollCard(actor, message, () => queueResources([actor], work, { messages: [message], throwBusy }), {
+    throwBusy
+  });
 }

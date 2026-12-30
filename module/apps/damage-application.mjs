@@ -1655,7 +1655,9 @@ export async function settleAttackResolution(
       if (unfinished) {
         const { entry: abandoned, entryRev } = unfinished;
         if (abandoned.state === OPERATION_STATES.NEEDS_REVIEW && !reviewRecovery) {
-          return refuse(loc`This attack settlement was interrupted and needs GC review before trying again.`);
+          return refuse(
+            loc`This attack settlement was interrupted and needs GC review before trying again. Use “Correct the result…” to review and finish it.`
+          );
         }
         let reconciledMatchingSettlement = false;
         let overwriteReviewedResolution = false;
@@ -1774,6 +1776,11 @@ export async function settleAttackResolution(
           handledByRecovery = reconciledMatchingSettlement;
         } else {
           if (rec.error?.alreadyNotified) return false;
+          if (rec.status === "needsReview" && !reviewRecovery) {
+            const base =
+              rec.reason || loc`This attack settlement was interrupted and needs GC review before trying again.`;
+            return refuse(`${base} ${loc`Use “Correct the result…” to review and finish it.`}`);
+          }
           return refuse(
             rec.reason || loc`This attack settlement was interrupted and needs GC review before trying again.`
           );
@@ -1793,6 +1800,11 @@ export async function settleAttackResolution(
         });
         if (commit.status !== "complete" && commit.status !== "deduplicated") {
           if (commit.error?.alreadyNotified) return false;
+          if (commit.status === "needsReview" && !reviewRecovery) {
+            const base =
+              commit.reason || loc`This attack settlement was interrupted and needs GC review before trying again.`;
+            return refuse(`${base} ${loc`Use “Correct the result…” to review and finish it.`}`);
+          }
           return refuse(
             commit.reason || loc`This attack could not be settled right now. Review the card and try again.`
           );
