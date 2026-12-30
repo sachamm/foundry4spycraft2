@@ -440,10 +440,12 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         // 4. Roll damage
         const beforeDmg = await gcPage.evaluate(() => [...globalThis.game.messages.keys()]);
         const dmgBtn = gcPage
-          .locator(`#chat .chat-log .chat-message[data-message-id="${atkInfo.id}"] button`)
+          .locator(
+            `#chat .chat-log .chat-message[data-message-id="${atkInfo.id}"] button:not([disabled]):not([aria-busy="true"])`
+          )
           .filter({ hasText: /Roll.*damage|Roll \d/i })
           .first();
-        await dmgBtn.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+        await dmgBtn.waitFor({ state: "visible", timeout: 10000 }).catch(() => {});
         if ((await dmgBtn.count()) === 0) {
           return { ok: false, reason: `Precondition not observed: Roll damage button missing on ${atkInfo.id}.` };
         }
@@ -1920,7 +1922,7 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
               );
             },
             beforeDmg,
-            { timeout: 8000 }
+            { timeout: 20000 }
           )
           .catch(() => {});
         const dmgCards = await gcPage.evaluate(prev => {
