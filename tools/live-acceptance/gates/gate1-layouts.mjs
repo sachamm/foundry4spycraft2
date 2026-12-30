@@ -27,6 +27,37 @@ import fs from "node:fs";
 import path from "node:path";
 import { addCheck } from "../lib/report.mjs";
 import { matchesOnlyFilter } from "../lib/cli.mjs";
+
+export const GATE1_EXPECTED_CHECK_IDS = Object.freeze([
+  "g1-core-only-control",
+  "g1-empty-world-nocanvas-matrix",
+  "g1-uninitialized-gc-dice-attack",
+  "g1-welcome-tour-overlap",
+  "g1-request-skill-check",
+  "g1-agent-play-light-1280x720",
+  "g1-agent-play-light-1366x768",
+  "g1-agent-play-dark-1280x720",
+  "g1-agent-play-dark-1366x768",
+  "g1-gc-combat-popout-480x752",
+  "g1-gc-combat-popout-480x800",
+  "g1-gc-combat-sidebar-300px",
+  "g1-gc-combat-auto-reveal",
+  "g1-combat-sidebar-300px",
+  "g1-npc-play-graded-standard-flatfooted",
+  "g1-npc-play-ungraded-standard-flatfooted",
+  "g1-npc-play-special-flatfooted",
+  "g1-npc-play-promoted-flatfooted",
+  "g1-npc-play-partner-flatfooted",
+  "g1-npc-play-graded-standard-plain",
+  "g1-npc-play-ungraded-standard-plain",
+  "g1-npc-play-special-plain",
+  "g1-npc-play-promoted-plain",
+  "g1-npc-play-partner-plain",
+  "g1-chat-card-300px",
+  "g1-chat-card-300px-threat",
+  "g1-chat-card-300px-error",
+  "g1-zero-spycraft-pageerrors"
+]);
 import {
   captureScreenshot,
   clearForcedD20,
@@ -113,7 +144,8 @@ export async function runGate1EmptyWorldChecks({ browser, baseUrl, report, only 
       title: "Empty world loads cleanly under noCanvas=true and noCanvas=false without Spycraft page errors"
     },
     async () => {
-      const beforeErrors = report.pageErrors.filter(e => e.spycraftOriginated).length;
+      const beforePageErrors = report.pageErrors.filter(e => e.spycraftOriginated).length;
+      const beforeConsoleErrors = report.consoleErrors.filter(e => e.spycraftOriginated).length;
       const results = {};
 
       for (const noCanvas of [true, false]) {
@@ -142,8 +174,11 @@ export async function runGate1EmptyWorldChecks({ browser, baseUrl, report, only 
         }
       }
 
-      const afterErrors = report.pageErrors.filter(e => e.spycraftOriginated).length;
-      const newSpycraftErrors = afterErrors - beforeErrors;
+      const afterPageErrors = report.pageErrors.filter(e => e.spycraftOriginated).length;
+      const afterConsoleErrors = report.consoleErrors.filter(e => e.spycraftOriginated).length;
+      const newSpycraftPageErrors = afterPageErrors - beforePageErrors;
+      const newSpycraftConsoleErrors = afterConsoleErrors - beforeConsoleErrors;
+      const newSpycraftErrors = newSpycraftPageErrors + newSpycraftConsoleErrors;
       const noCanvasApplied =
         results.noCanvasTrue?.noCanvas === true &&
         results.noCanvasTrue?.canvasReady === false &&
@@ -155,8 +190,8 @@ export async function runGate1EmptyWorldChecks({ browser, baseUrl, report, only 
         status: ok ? "pass" : "fail",
         reason: ok
           ? ""
-          : `Empty world check failed (noCanvasApplied=${noCanvasApplied}, newSpycraftErrors=${newSpycraftErrors}).`,
-        evidence: { ...results, noCanvasApplied, newSpycraftErrors }
+          : `Empty world check failed (noCanvasApplied=${noCanvasApplied}, newSpycraftPageErrors=${newSpycraftPageErrors}, newSpycraftConsoleErrors=${newSpycraftConsoleErrors}).`,
+        evidence: { ...results, noCanvasApplied, newSpycraftPageErrors, newSpycraftConsoleErrors, newSpycraftErrors }
       };
     }
   );
@@ -181,7 +216,9 @@ async function measureGcCombatSurface(gcPage, { selectorRoot, widthBudget }) {
       const delayBtn = el.querySelector('[data-action="actingDelay"], [data-action="delayAction"]');
       const readyBtn = el.querySelector('[data-action="actingReady"], [data-action="readyAction"]');
       const cardStepBtn = el.querySelector('[data-action="actingCardStep"], [data-action="cardNextStep"]');
-      const rows = [...el.querySelectorAll(".gc-combat-order li, .gc-order-row, .gc-combatant-row")];
+      const rows = [
+        ...el.querySelectorAll(".gc-combat-order li:not(.gc-combat-head), .gc-order-row, .gc-combatant-row")
+      ];
       const visibleRows = rows.filter(r => {
         const rr = r.getBoundingClientRect();
         return rr.height > 0 && rr.top >= bodyRect.top - 2 && rr.bottom <= bodyRect.bottom + 2;
@@ -546,6 +583,7 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
   );
   if (needsAgentPlay) {
     let stressSetup = null;
+    let stressSetupError = null;
     try {
       stressSetup = await gcPage.evaluate(async fx => {
         const g = globalThis.game;
@@ -587,11 +625,22 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
               checkKind: "attack",
               actorUuid: attackerActor.uuid,
               rawTotal: roll.total,
+              effectiveTotal: roll.total,
               naturalDie: roll.dice?.[0]?.total ?? 10,
-              attackTarget: {
-                actorUuid: stressActor.uuid,
-                tokenUuid: stressTok?.uuid ?? null,
-                name: stressActor.name
+              attackContext: {
+                targetActorUuid: stressActor.uuid,
+                target: {
+                  actorUuid: stressActor.uuid,
+                  tokenUuid: stressTok?.uuid ?? null,
+                  name: stressActor.name
+                },
+                attacker: {
+                  actorUuid: attackerActor.uuid,
+                  tokenUuid: attackerTok?.uuid ?? null,
+                  name: attackerActor.name
+                },
+                weaponName: "Service Pistol",
+                mode: "ranged"
               }
             }
           }
@@ -611,9 +660,15 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
           prevTurn
         };
       }, fixtures);
+    } catch (err) {
+      stressSetupError = err;
+    }
 
+    try {
       for (const theme of THEMES) {
-        await setUiTheme(player1Page, theme, { waitForCanvas: true });
+        if (!stressSetupError) {
+          await setUiTheme(player1Page, theme, { waitForCanvas: true });
+        }
         for (const vp of VIEWPORTS) {
           await runCheck(
             report,
@@ -623,6 +678,13 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
               title: `Agent Play layout (${theme}, ${vp.label}): base<=482, +context<=594, rail no-scroll, Boost Defense visible`
             },
             async () => {
+              if (stressSetupError) {
+                return {
+                  status: "fail",
+                  reason: `Agent Play stress setup failed: ${stressSetupError.message ?? stressSetupError}`,
+                  evidence: { stack: String(stressSetupError.stack ?? "") }
+                };
+              }
               await player1Page.setViewportSize({ width: vp.width, height: vp.height });
               await closeOpenWindows(player1Page);
 
@@ -705,10 +767,13 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
               await player1Page.waitForTimeout(700);
 
               const m = await player1Page.evaluate(
-                ({ actorId, baseMeasurement }) => {
+                async ({ actorId, waitingMsgId, baseMeasurement }) => {
                   const actor = globalThis.game.actors.get(actorId);
                   const el = actor?.sheet?.element;
                   if (!el) return { rendered: false };
+                  const { waitingDefenseChecks } = await import("/systems/spycraft2/module/apps/target-response.mjs");
+                  const waitingList = waitingDefenseChecks(actor);
+                  const waitingDefenseIds = waitingList.map(w => w.messageId);
                   const sheetRect = el.getBoundingClientRect();
                   const dash = el.querySelector(".play-dashboard");
                   const railScroll = el.querySelector(".rail-scroll");
@@ -718,16 +783,21 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
                   const contextEl = el.querySelector(
                     ".play-dashboard > .sc2-mission-strip, .play-dashboard > .conflict-strip, .play-dashboard > .readied-line, .play-dashboard > .waiting-defense-line"
                   );
+                  const waitingBtn = el.querySelector('[data-action="checkWaitingDefense"]');
                   const extraContext = el.querySelector(".sc2-extra-context");
                   const primaryActions = el.querySelectorAll(".play-dashboard .sc2-primary-action").length;
 
                   const dashTop = dash ? dash.getBoundingClientRect().top : 0;
-                  const thirdWeaponRect = weapons[2] ? weapons[2].getBoundingClientRect() : null;
-                  const thirdWeaponHeight = thirdWeaponRect ? thirdWeaponRect.height : 0;
+                  const thirdWeaponDelta =
+                    weapons[2] && weapons[1]
+                      ? weapons[2].getBoundingClientRect().bottom - weapons[1].getBoundingClientRect().bottom
+                      : weapons[2]
+                        ? weapons[2].getBoundingClientRect().height
+                        : 0;
                   const skillsBottom = skills ? skills.getBoundingClientRect().bottom : 0;
 
                   const withTwoWeaponsAndContext =
-                    skills && dash ? Math.round(skillsBottom - dashTop - thirdWeaponHeight) : null;
+                    skills && dash ? Math.round(skillsBottom - dashTop - thirdWeaponDelta) : null;
                   const withThreeWeaponsAndContext = skills && dash ? Math.round(skillsBottom - dashTop) : null;
                   const baseBlocksOnly = baseMeasurement?.height ?? null;
 
@@ -751,29 +821,126 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
                     primaryActions,
                     baseBlocksOnly,
                     directBase: baseMeasurement,
+                    thirdWeaponDelta: Math.round(thirdWeaponDelta),
                     withTwoWeaponsAndContext,
                     withThreeWeaponsAndContext,
                     railScrollHeight,
                     railClientHeight,
                     railNoScroll,
                     boostVisible,
+                    waitingDefenseIds,
+                    waitingDefenseMatchesSeeded: Boolean(waitingMsgId && waitingDefenseIds.includes(waitingMsgId)),
+                    waitingDefenseButtonRendered: Boolean(waitingBtn),
+                    waitingDefenseButtonMsgId: waitingBtn?.dataset?.messageId ?? null,
                     hasContextLine: Boolean(contextEl || extraContext),
                     hasExtraContext: Boolean(extraContext),
                     extraContextText: extraContext?.querySelector("summary")?.textContent?.trim() ?? null,
                     shakenStampPresent: Boolean(el.querySelector(".sc2-stamp"))
                   };
                 },
-                { actorId: fixtures.layoutStressAgentId, baseMeasurement: directBase }
+                {
+                  actorId: fixtures.layoutStressAgentId,
+                  waitingMsgId: stressSetup.waitingMsgId,
+                  baseMeasurement: directBase
+                }
               );
 
               const shot = await captureScreenshot(player1Page, outDir, `g1-agent-play-${theme}-${vp.label}.png`);
               m.baseScreenshot = baseShot;
+
+              // Second stress measurement: conflict leading (no waiting defense, conflict as primary strip,
+              // mission as single waiting extra) — guards the taller 592px #884 case under the same 594px limit.
+              let conflictLead;
+              let conflictLeadShot;
+              try {
+                await gcPage.evaluate(async msgId => {
+                  await globalThis.game.messages.get(msgId)?.update?.({ "flags.spycraft2.superseded": true });
+                }, stressSetup.waitingMsgId);
+                await player1Page.evaluate(async actorId => {
+                  const actor = globalThis.game.actors.get(actorId);
+                  await actor.sheet.render({ force: true });
+                }, fixtures.layoutStressAgentId);
+                await player1Page.waitForTimeout(550);
+
+                conflictLead = await player1Page.evaluate(async actorId => {
+                  const actor = globalThis.game.actors.get(actorId);
+                  const el = actor?.sheet?.element;
+                  if (!el) return { rendered: false };
+                  const { waitingDefenseChecks } = await import("/systems/spycraft2/module/apps/target-response.mjs");
+                  const waitingCount = waitingDefenseChecks(actor).length;
+                  const sheetRect = el.getBoundingClientRect();
+                  const dash = el.querySelector(".play-dashboard");
+                  const railScroll = el.querySelector(".rail-scroll");
+                  const boostBtn = el.querySelector('[data-action="boostDefense"]');
+                  const weapons = [...el.querySelectorAll(".dashboard-weapons .sc2-weapon")];
+                  const skills = el.querySelector(".dashboard-skills");
+                  const primaryConflict = el.querySelector(".play-dashboard > .conflict-strip");
+                  const extraContext = el.querySelector(".sc2-extra-context");
+                  const dashTop = dash ? dash.getBoundingClientRect().top : 0;
+                  const thirdWeaponDelta =
+                    weapons[2] && weapons[1]
+                      ? weapons[2].getBoundingClientRect().bottom - weapons[1].getBoundingClientRect().bottom
+                      : weapons[2]
+                        ? weapons[2].getBoundingClientRect().height
+                        : 0;
+                  const skillsBottom = skills ? skills.getBoundingClientRect().bottom : 0;
+                  const withTwoWeaponsAndContext =
+                    skills && dash ? Math.round(skillsBottom - dashTop - thirdWeaponDelta) : null;
+                  const railScrollHeight = railScroll ? Math.round(railScroll.scrollHeight) : null;
+                  const railClientHeight = railScroll ? Math.round(railScroll.clientHeight) : null;
+                  const railNoScroll =
+                    railScrollHeight !== null && railClientHeight !== null
+                      ? railScrollHeight <= railClientHeight + 1
+                      : false;
+                  let boostVisible = false;
+                  if (boostBtn) {
+                    const br = boostBtn.getBoundingClientRect();
+                    boostVisible =
+                      br.width > 0 && br.height > 0 && br.top >= sheetRect.top - 1 && br.bottom <= sheetRect.bottom + 1;
+                  }
+                  return {
+                    rendered: true,
+                    waitingCount,
+                    primaryConflictRendered: Boolean(primaryConflict),
+                    hasExtraContext: Boolean(extraContext),
+                    extraContextItemCount: extraContext
+                      ? extraContext.querySelectorAll(
+                          ":scope > .sc2-mission-strip, :scope > .conflict-strip, :scope > .readied-line, :scope > .waiting-defense-line"
+                        ).length
+                      : 0,
+                    extraContextText: extraContext?.querySelector("summary")?.textContent?.trim() ?? null,
+                    withTwoWeaponsAndContext,
+                    railScrollHeight,
+                    railClientHeight,
+                    railNoScroll,
+                    boostVisible
+                  };
+                }, fixtures.layoutStressAgentId);
+                conflictLeadShot = await captureScreenshot(
+                  player1Page,
+                  outDir,
+                  `g1-agent-play-conflict-lead-${theme}-${vp.label}.png`
+                );
+              } finally {
+                await gcPage
+                  .evaluate(async msgId => {
+                    await globalThis.game.messages.get(msgId)?.update?.({ "flags.spycraft2.superseded": false });
+                  }, stressSetup.waitingMsgId)
+                  .catch(() => {});
+              }
+              m.conflictLeading = conflictLead;
+              m.conflictLeadingScreenshot = conflictLeadShot;
 
               const failures = [];
               if (!m.rendered) failures.push("Agent sheet did not render");
               if (!stressSetup.shakenActive || !m.shakenStampPresent) {
                 failures.push(
                   `Shaken condition not active/rendered (active=${stressSetup.shakenActive}, stamp=${m.shakenStampPresent})`
+                );
+              }
+              if (!m.waitingDefenseMatchesSeeded || !m.waitingDefenseButtonRendered) {
+                failures.push(
+                  `Precondition not observed: waiting defense not active/rendered on Agent Play (accessorIds=${JSON.stringify(m.waitingDefenseIds)}, buttonRendered=${m.waitingDefenseButtonRendered})`
                 );
               }
               if (!m.hasContextLine || !m.hasExtraContext) {
@@ -785,7 +952,36 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
                 failures.push(`base blocks height ${m.baseBlocksOnly}px > 482px`);
               }
               if (m.withTwoWeaponsAndContext === null || m.withTwoWeaponsAndContext > 594) {
-                failures.push(`base + context (2 weapons) height ${m.withTwoWeaponsAndContext}px > 594px`);
+                failures.push(
+                  `base + context (2 weapons, defense leading) height ${m.withTwoWeaponsAndContext}px > 594px`
+                );
+              }
+              if (!conflictLead?.rendered || !conflictLead.primaryConflictRendered || conflictLead.waitingCount !== 0) {
+                failures.push(
+                  `Precondition not observed: conflict-leading state not rendered (rendered=${conflictLead?.rendered}, primaryConflict=${conflictLead?.primaryConflictRendered}, waitingCount=${conflictLead?.waitingCount})`
+                );
+              }
+              if (conflictLead?.extraContextItemCount !== 1) {
+                failures.push(
+                  `Expected exactly 1 waiting item (mission) in conflict-leading Agent Play state, got ${conflictLead?.extraContextItemCount}`
+                );
+              }
+              if (
+                conflictLead?.withTwoWeaponsAndContext === null ||
+                conflictLead?.withTwoWeaponsAndContext === undefined ||
+                conflictLead.withTwoWeaponsAndContext > 594
+              ) {
+                failures.push(
+                  `base + context (2 weapons, conflict leading) height ${conflictLead?.withTwoWeaponsAndContext}px > 594px`
+                );
+              }
+              if (conflictLead && !conflictLead.railNoScroll) {
+                failures.push(
+                  `rail scrolls in conflict-leading state (${conflictLead.railScrollHeight} > ${conflictLead.railClientHeight})`
+                );
+              }
+              if (conflictLead && !conflictLead.boostVisible) {
+                failures.push("Boost Defense control is not visible in conflict-leading state");
               }
               if (!m.railNoScroll) {
                 failures.push(`rail scrolls (${m.railScrollHeight} > ${m.railClientHeight})`);
@@ -851,37 +1047,59 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
       async () => {
         await gcPage.setViewportSize({ width: 1366, height: 860 });
         await closeOpenWindows(gcPage);
-        await gcPage.evaluate(
-          async ({ fx, width, height }) => {
-            const combat = globalThis.game.combats.get(fx.combatId);
-            const npcIdx = combat.turns.findIndex(c => c.actor?.type === "npc");
-            if (npcIdx >= 0) await combat.update({ turn: npcIdx });
-            const { openGCConsole } = await import("/systems/spycraft2/module/apps/gc/console.mjs");
-            const popout = await openGCConsole({ window: true });
-            popout?.setPosition?.({ left: 40, top: 20, width, height });
-          },
-          { fx: fixtures, width: size.width, height: size.height }
-        );
-        await gcPage.waitForTimeout(700);
+        let origTurn = null;
+        try {
+          origTurn = await gcPage.evaluate(
+            async ({ fx, width, height }) => {
+              const combat = globalThis.game.combats.get(fx.combatId);
+              const prevTurn = combat?.turn ?? null;
+              const npcIdx = combat.turns.findIndex(c => c.actor?.type === "npc");
+              if (npcIdx >= 0) await combat.update({ turn: npcIdx });
+              const { openGCConsole } = await import("/systems/spycraft2/module/apps/gc/console.mjs");
+              const popout = await openGCConsole({ window: true });
+              popout?.setPosition?.({ left: 40, top: 20, width, height });
+              return prevTurn;
+            },
+            { fx: fixtures, width: size.width, height: size.height }
+          );
+          await gcPage.waitForTimeout(700);
 
-        const m = await measureGcCombatSurface(gcPage, { selectorRoot: "popout", widthBudget: size.budget });
-        const shot = await captureScreenshot(gcPage, outDir, `g1-gc-combat-${size.label}.png`);
+          const m = await measureGcCombatSurface(gcPage, { selectorRoot: "popout", widthBudget: size.budget });
+          const shot = await captureScreenshot(gcPage, outDir, `g1-gc-combat-${size.label}.png`);
 
-        const failures = [];
-        if (!m.rendered) failures.push("GC Console popout did not render");
-        if (!m.actingVisible) failures.push("Acting block is not visible");
-        if (!m.hasDelay || !m.hasReady) failures.push(`Delay/Ready missing (delay=${m.hasDelay}, ready=${m.hasReady})`);
-        if (m.visibleRowCount < 6) failures.push(`only ${m.visibleRowCount} combat rows visible (expected >= 6)`);
-        if (m.throughSixRowsHeight === null || m.throughSixRowsHeight > size.budget) {
-          failures.push(`height through 6 rows ${m.throughSixRowsHeight}px > ${size.budget}px`);
+          const failures = [];
+          if (!m.rendered) failures.push("GC Console popout did not render");
+          if (!m.actingVisible) failures.push("Acting block is not visible");
+          if (!m.hasDelay || !m.hasReady) {
+            failures.push(`Delay/Ready missing (delay=${m.hasDelay}, ready=${m.hasReady})`);
+          }
+          if (m.totalRows < 6) failures.push(`only ${m.totalRows} combatant rows rendered (expected >= 6)`);
+          if (m.visibleRowCount < 6) {
+            failures.push(`only ${m.visibleRowCount} combatant rows visible (expected >= 6)`);
+          }
+          if (m.throughSixRowsHeight === null || m.throughSixRowsHeight > size.budget) {
+            failures.push(`height through 6 combatant rows ${m.throughSixRowsHeight}px > ${size.budget}px`);
+          }
+
+          return {
+            status: failures.length === 0 ? "pass" : "fail",
+            reason: failures.join("; "),
+            evidence: m,
+            screenshot: shot
+          };
+        } finally {
+          if (Number.isInteger(origTurn)) {
+            await gcPage
+              .evaluate(
+                async ({ combatId, turn }) => {
+                  const combat = globalThis.game.combats.get(combatId);
+                  if (combat && combat.turn !== turn) await combat.update({ turn });
+                },
+                { combatId: fixtures.combatId, turn: origTurn }
+              )
+              .catch(() => {});
+          }
         }
-
-        return {
-          status: failures.length === 0 ? "pass" : "fail",
-          reason: failures.join("; "),
-          evidence: m,
-          screenshot: shot
-        };
       }
     );
   }
@@ -914,9 +1132,10 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
       }
       if (!m.actingVisible) failures.push("Acting block is not visible");
       if (!m.hasDelay || !m.hasReady) failures.push(`Delay/Ready missing (delay=${m.hasDelay}, ready=${m.hasReady})`);
-      if (m.visibleRowCount < 6) failures.push(`only ${m.visibleRowCount} combat rows visible (expected >= 6)`);
+      if (m.totalRows < 6) failures.push(`only ${m.totalRows} combatant rows rendered (expected >= 6)`);
+      if (m.visibleRowCount < 6) failures.push(`only ${m.visibleRowCount} combatant rows visible (expected >= 6)`);
       if (m.throughSixRowsHeight === null || m.throughSixRowsHeight > 692) {
-        failures.push(`height through 6 rows ${m.throughSixRowsHeight}px > 692px`);
+        failures.push(`height through 6 combatant rows ${m.throughSixRowsHeight}px > 692px`);
       }
 
       return {
@@ -978,33 +1197,40 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
         });
       };
 
+      const origTurn = await gcPage.evaluate(
+        combatId => globalThis.game.combats.get(combatId)?.turn ?? 0,
+        fixtures.combatId
+      );
       const reveal12 = await checkReveal(10);
 
-      const extraIds = await gcPage.evaluate(async fx => {
-        const combat = globalThis.game.combats.get(fx.combatId);
-        const npcId = fx.npcs.gradedStandard;
-        const docs = Array.from({ length: 48 }, (_, i) => ({
-          actorId: npcId,
-          name: `Stress Guard ${i + 1}`,
-          initiative: 5 - i * 0.05
-        }));
-        const created = await combat.createEmbeddedDocuments("Combatant", docs);
-        return created.map(c => c.id);
-      }, fixtures);
-      await gcPage.waitForTimeout(400);
-
+      let extraIds = [];
       let reveal60;
       try {
+        extraIds = await gcPage.evaluate(async fx => {
+          const combat = globalThis.game.combats.get(fx.combatId);
+          const npcId = fx.npcs.gradedStandard;
+          const docs = Array.from({ length: 48 }, (_, i) => ({
+            actorId: npcId,
+            name: `Stress Guard ${i + 1}`,
+            initiative: 5 - i * 0.05
+          }));
+          const created = await combat.createEmbeddedDocuments("Combatant", docs);
+          return created.map(c => c.id);
+        }, fixtures);
+        await gcPage.waitForTimeout(400);
+
         reveal60 = await checkReveal(55);
       } finally {
-        await gcPage.evaluate(
-          async ({ combatId, ids }) => {
-            const combat = globalThis.game.combats.get(combatId);
-            if (ids.length) await combat.deleteEmbeddedDocuments("Combatant", ids);
-            await combat.update({ turn: 0 });
-          },
-          { combatId: fixtures.combatId, ids: extraIds }
-        );
+        await gcPage
+          .evaluate(
+            async ({ combatId, ids, turn }) => {
+              const combat = globalThis.game.combats.get(combatId);
+              if (ids.length) await combat.deleteEmbeddedDocuments("Combatant", ids);
+              await combat.update({ turn });
+            },
+            { combatId: fixtures.combatId, ids: extraIds, turn: origTurn }
+          )
+          .catch(() => {});
       }
 
       const ok = Boolean(reveal12.inView && reveal60.inView);
@@ -1035,16 +1261,33 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
       const m = await gcPage.evaluate(() => {
         const sidebar = document.querySelector("#sidebar");
         const combatTab = document.querySelector("#combat, .combat-sidebar");
+        const trackerList = combatTab?.querySelector(".combat-tracker, ol") ?? null;
         const r = combatTab?.getBoundingClientRect() ?? sidebar?.getBoundingClientRect();
+        const rows = [...document.querySelectorAll("#combat .combatant, .combat-sidebar .combatant")];
+        const maxRowRight = rows.reduce((max, row) => Math.max(max, row.getBoundingClientRect().right), 0);
+        const overflowingRowCount = r ? rows.filter(row => row.getBoundingClientRect().right > r.right + 2).length : 0;
         return {
           width: r ? Math.round(r.width) : 0,
+          tabRight: r ? Math.round(r.right) : 0,
+          maxRowRight: Math.round(maxRowRight),
+          overflowingRowCount,
           scrollWidth: combatTab ? Math.round(combatTab.scrollWidth) : 0,
           clientWidth: combatTab ? Math.round(combatTab.clientWidth) : 0,
-          combatantsRendered: document.querySelectorAll("#combat .combatant, .combat-sidebar .combatant").length
+          listFound: Boolean(trackerList),
+          listScrollWidth: trackerList ? Math.round(trackerList.scrollWidth) : 0,
+          listClientWidth: trackerList ? Math.round(trackerList.clientWidth) : 0,
+          combatantsRendered: rows.length
         };
       });
       const shot = await captureScreenshot(gcPage, outDir, "g1-combat-sidebar-300px.png");
-      const ok = m.width >= 280 && m.width <= 320 && m.combatantsRendered >= 12 && m.scrollWidth <= m.clientWidth + 4;
+      const ok =
+        m.width >= 280 &&
+        m.width <= 320 &&
+        m.combatantsRendered >= 12 &&
+        m.listFound &&
+        m.scrollWidth <= m.clientWidth + 4 &&
+        m.listScrollWidth <= m.listClientWidth + 4 &&
+        m.overflowingRowCount === 0;
       return {
         status: ok ? "pass" : "fail",
         reason: ok ? "" : `Combat sidebar layout issue: ${JSON.stringify(m)}`,
@@ -1083,45 +1326,58 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
   // and real `nextTurn()` stepping cleanly transitions every combatant to plain state in Round 2.
   let npcCombatId = fixtures.combatId;
   let createdTempNpcCombat = false;
+  let plainDefenseByActorId = {};
+  let npcSetupError = null;
   if (anyNpcCheckSelected) {
-    const tempId = await gcPage.evaluate(
-      async ({ sceneId, p1SampleId, npcIds }) => {
-        const g = globalThis.game;
-        const scene = g.scenes.get(sceneId);
-        if (!scene) return null;
-        const tokens = [...scene.tokens];
-        const leadAgentTok = tokens.find(t => t.actorId === p1SampleId);
-        const npcToks = npcIds.map(id => tokens.find(t => t.actorId === id)).filter(Boolean);
-        const participants = [leadAgentTok, ...npcToks].filter(Boolean);
-        // Clear any leftover flat-footed status on those actors before starting the fresh fight
-        for (const tok of participants) {
-          if (tok.actor?.statuses?.has?.("flat-footed")) {
-            await tok.actor.toggleStatusEffect("flat-footed", { active: false }).catch(() => {});
+    try {
+      const setupRes = await gcPage.evaluate(
+        async ({ sceneId, p1SampleId, npcIds }) => {
+          const g = globalThis.game;
+          const scene = g.scenes.get(sceneId);
+          if (!scene) throw new Error(`Tactical scene ${sceneId} not found.`);
+          const tokens = [...scene.tokens];
+          const leadAgentTok = tokens.find(t => t.actorId === p1SampleId);
+          const npcToks = npcIds.map(id => tokens.find(t => t.actorId === id)).filter(Boolean);
+          const participants = [leadAgentTok, ...npcToks].filter(Boolean);
+          // Clear any leftover flat-footed status on those actors and record their real plain Defense
+          // before starting the fresh fight so flat-footed loss can be compared against the true baseline.
+          const plainDefense = {};
+          for (const tok of participants) {
+            if (tok.actor?.statuses?.has?.("flat-footed")) {
+              await tok.actor.toggleStatusEffect("flat-footed", { active: false }).catch(() => {});
+            }
           }
+          await new Promise(r => setTimeout(r, 150));
+          for (const tok of npcToks) {
+            plainDefense[tok.actorId] = Number(tok.actor?.system?.defense?.total ?? NaN);
+          }
+          const fresh = await globalThis.Combat.create({ scene: scene.id, active: true });
+          await fresh.createEmbeddedDocuments(
+            "Combatant",
+            participants.map((tok, idx) => ({
+              tokenId: tok.id,
+              sceneId: scene.id,
+              actorId: tok.actorId,
+              initiative: idx === 0 ? 40 : 20 - idx
+            }))
+          );
+          await fresh.startCombat();
+          await new Promise(r => setTimeout(r, 500));
+          return { combatId: fresh.id, plainDefense };
+        },
+        {
+          sceneId: fixtures.scenes.tactical,
+          p1SampleId: fixtures.p1SampleId,
+          npcIds: npcMatrix.map(n => n.actorId)
         }
-        const fresh = await globalThis.Combat.create({ scene: scene.id, active: true });
-        await fresh.createEmbeddedDocuments(
-          "Combatant",
-          participants.map((tok, idx) => ({
-            tokenId: tok.id,
-            sceneId: scene.id,
-            actorId: tok.actorId,
-            initiative: idx === 0 ? 40 : 20 - idx
-          }))
-        );
-        await fresh.startCombat();
-        await new Promise(r => setTimeout(r, 500));
-        return fresh.id;
-      },
-      {
-        sceneId: fixtures.scenes.tactical,
-        p1SampleId: fixtures.p1SampleId,
-        npcIds: npcMatrix.map(n => n.actorId)
+      );
+      if (setupRes?.combatId) {
+        npcCombatId = setupRes.combatId;
+        createdTempNpcCombat = true;
+        plainDefenseByActorId = setupRes.plainDefense ?? {};
       }
-    );
-    if (tempId) {
-      npcCombatId = tempId;
-      createdTempNpcCombat = true;
+    } catch (err) {
+      npcSetupError = err;
     }
   }
 
@@ -1130,20 +1386,24 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
       const anyNpcSelected = npcMatrix.some(npc => matchesOnlyFilter(`g1-npc-play-${npc.id}-${state.key}`, only));
       if (!anyNpcSelected) continue;
 
-      if (!state.expectFlatFooted) {
+      if (!state.expectFlatFooted && !npcSetupError) {
         // Step REAL turns through all of Round 1 (pressing twice per turn to confirm the End-Turn guard)
         // with a settle pause so every combatant's async `turnStart` hook clears `flat-footed` before Round 2.
-        await gcPage.evaluate(async combatId => {
-          const combat = globalThis.game.combats.get(combatId);
-          if (!combat) return;
-          const total = combat.turns.length;
-          for (let step = 0; step < total * 2 + 4; step++) {
-            if (combat.round >= 2) break;
-            await combat.nextTurn();
-            await new Promise(r => setTimeout(r, 180));
-          }
-        }, npcCombatId);
-        await gcPage.waitForTimeout(500);
+        try {
+          await gcPage.evaluate(async combatId => {
+            const combat = globalThis.game.combats.get(combatId);
+            if (!combat) return;
+            const total = combat.turns.length;
+            for (let step = 0; step < total * 2 + 4; step++) {
+              if (combat.round >= 2) break;
+              await combat.nextTurn();
+              await new Promise(r => setTimeout(r, 180));
+            }
+          }, npcCombatId);
+          await gcPage.waitForTimeout(500);
+        } catch (err) {
+          npcSetupError = err;
+        }
       }
 
       for (const npc of npcMatrix) {
@@ -1155,6 +1415,13 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
             title: `NPC Play sheet (${npc.label}, ${state.label}) at 480x640: <= 536px, Weapons + health visible, 0 Edit buttons`
           },
           async () => {
+            if (npcSetupError) {
+              return {
+                status: "fail",
+                reason: `NPC combat setup failed: ${npcSetupError.message ?? npcSetupError}`,
+                evidence: { stack: String(npcSetupError.stack ?? "") }
+              };
+            }
             await closeOpenWindows(gcPage);
             // Open the live combatant's actor (synthetic token actor for unlinked NPCs) so combat flat-footed state applies.
             const targetUuid = await gcPage.evaluate(
@@ -1170,8 +1437,9 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
             );
             await gcPage.waitForTimeout(500);
 
+            const baselinePlainDefense = plainDefenseByActorId[npc.actorId] ?? null;
             const m = await gcPage.evaluate(
-              async ({ uuid, expectSpecial }) => {
+              async ({ uuid, expectSpecial, plainDef }) => {
                 const actor = await globalThis.fromUuid(uuid);
                 const el = actor?.sheet?.element;
                 if (!el) return { rendered: false };
@@ -1190,17 +1458,26 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
                   : Boolean(damageSave && damageSave.getBoundingClientRect().height > 0);
 
                 const dexMod = Number(actor.system?.abilities?.dex?.mod ?? 0);
-                const flatFootedDom = /flat-footed|vulnerable:/i.test(el.textContent ?? "");
-                const flatFooted = flatFootedDom;
-                const vulnerableNote =
-                  el
-                    .querySelector(".npc-vulnerable-note, .vulnerable-note, .defense-vulnerable")
-                    ?.textContent?.trim() ??
-                  [...el.querySelectorAll("p, div")]
-                    .find(n => /^Vulnerable:/i.test(n.textContent?.trim() ?? ""))
-                    ?.textContent?.trim() ??
-                  null;
-                const hasRealDexLoss = flatFooted && dexMod > 0;
+                const statusFlatFooted = Boolean(actor.statuses?.has?.("flat-footed"));
+                const defenseCondVulnerable = Boolean(actor.system?.defenseConditions?.vulnerable);
+                const stampLabels = [...el.querySelectorAll(".sc2-stamp")].map(s => s.textContent?.trim() ?? "");
+                const flatFootedStamp = stampLabels.some(l => /^flat-footed$/i.test(l));
+                const flatFooted = statusFlatFooted && defenseCondVulnerable && flatFootedStamp;
+
+                const defenseTotal = Number(actor.system?.defense?.total ?? NaN);
+                const dexLost = Math.max(0, Number(actor.system?.defenseConditions?.dexterityLost ?? 0));
+                const dodgeLost = Math.max(
+                  0,
+                  Number(actor.system?.defense?.dodgeLost ?? actor.system?.defenseConditions?.dodgeLost ?? 0)
+                );
+                const expectedLoss = dexLost + dodgeLost;
+                const defenseChipText =
+                  [...el.querySelectorAll(".summary.play-only .sc2-chip")]
+                    .map(c => c.textContent?.trim() ?? "")
+                    .find(t => /^Defense\s+-?\d+$/i.test(t)) ?? null;
+                const sheetDefense = defenseChipText ? Number(defenseChipText.replace(/^Defense\s+/i, "")) : null;
+                const actualDefenseLoss =
+                  Number.isFinite(plainDef) && Number.isFinite(defenseTotal) ? plainDef - defenseTotal : null;
 
                 return {
                   rendered: true,
@@ -1215,13 +1492,21 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
                   editBrowse,
                   editCreate,
                   dexMod,
+                  statusFlatFooted,
+                  defenseCondVulnerable,
+                  flatFootedStamp,
+                  stampLabels,
                   flatFooted,
-                  flatFootedDom,
-                  hasRealDexLoss,
-                  vulnerableNote
+                  plainDefense: plainDef,
+                  defenseTotal,
+                  sheetDefense,
+                  dexLost,
+                  dodgeLost,
+                  expectedLoss,
+                  actualDefenseLoss
                 };
               },
-              { uuid: targetUuid, expectSpecial: npc.special }
+              { uuid: targetUuid, expectSpecial: npc.special, plainDef: baselinePlainDefense }
             );
 
             const shot = await captureScreenshot(gcPage, outDir, `g1-npc-${npc.id}-${state.key}.png`);
@@ -1230,18 +1515,36 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
             if (m.sheetWidth < 460 || m.sheetWidth > 500) {
               failures.push(`NPC sheet width ${m.sheetWidth}px outside expected 460-500px`);
             }
-            if (state.expectFlatFooted && !m.flatFooted) {
-              failures.push(
-                `Precondition not observed: NPC was not flat-footed in Round 1 before acting (dom=${m.flatFootedDom})`
-              );
+            if (!Number.isFinite(m.defenseTotal) || m.sheetDefense !== m.defenseTotal) {
+              failures.push(`Sheet displayed Defense (${m.sheetDefense}) != effective Defense (${m.defenseTotal})`);
             }
-            if (state.expectFlatFooted && m.dexMod > 0 && !m.hasRealDexLoss) {
-              failures.push(
-                "Precondition not observed: flat-footed NPC with positive Dex mod did not show real Dex loss"
-              );
-            }
-            if (!state.expectFlatFooted && m.flatFooted) {
-              failures.push("Precondition not observed: NPC remained flat-footed in plain (Round 2) state");
+            if (state.expectFlatFooted) {
+              if (!m.flatFooted) {
+                failures.push(
+                  `Precondition not observed: NPC was not flat-footed in Round 1 before acting (status=${m.statusFlatFooted}, vulnerable=${m.defenseCondVulnerable}, stamp=${m.flatFootedStamp})`
+                );
+              }
+              if (m.actualDefenseLoss === null || m.actualDefenseLoss !== m.expectedLoss) {
+                failures.push(
+                  `Flat-footed Defense loss mismatch: plain=${m.plainDefense}, flatFooted=${m.defenseTotal}, actualLoss=${m.actualDefenseLoss}, expectedLoss=${m.expectedLoss} (dexLost=${m.dexLost}, dodgeLost=${m.dodgeLost})`
+                );
+              }
+              if (m.dexMod > 0 && (m.dexLost <= 0 || (m.actualDefenseLoss ?? 0) < m.dexMod)) {
+                failures.push(
+                  `Flat-footed NPC with Dex mod +${m.dexMod} did not lose Dex to effective Defense (dexLost=${m.dexLost}, actualLoss=${m.actualDefenseLoss})`
+                );
+              }
+            } else {
+              if (m.statusFlatFooted || m.defenseCondVulnerable || m.flatFootedStamp) {
+                failures.push(
+                  `Precondition not observed: NPC remained flat-footed in plain (Round 2) state (status=${m.statusFlatFooted}, vulnerable=${m.defenseCondVulnerable}, stamp=${m.flatFootedStamp})`
+                );
+              }
+              if (Number.isFinite(m.plainDefense) && m.defenseTotal !== m.plainDefense) {
+                failures.push(
+                  `Plain Round 2 Defense (${m.defenseTotal}) did not match baseline plain Defense (${m.plainDefense})`
+                );
+              }
             }
             if (m.throughActionsHeight === null || m.throughActionsHeight > 536) {
               failures.push(`height through .npc-actions ${m.throughActionsHeight}px > 536px`);
@@ -1288,7 +1591,7 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
         .catch(() => {});
     }
   }
-  await closeOpenWindows(gcPage);
+  await closeOpenWindows(gcPage).catch(() => {});
 
   // 6. Chat card <= 230px on real 300px sidebar via a REAL system attack roll
   //    (long speaker name + generous-teammate source available + targeted NPC), recording viewer identity.
@@ -1305,14 +1608,17 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
 
       // Rename Layout Stress Agent temporarily to a long speaker name, target Graded Dock Guard on canvas,
       // and execute a real attack roll via actor.rollAttack() with a forced non-threat/non-error d20 (10).
+      let origIdentity = null;
       let tempState = null;
       try {
         await setForcedD20(gcPage, 10);
+        origIdentity = await gcPage.evaluate(actorId => {
+          const attacker = globalThis.game.actors.get(actorId);
+          return attacker ? { origName: attacker.name, origCodename: attacker.system?.codename ?? "" } : null;
+        }, fixtures.layoutStressAgentId);
         tempState = await gcPage.evaluate(async fx => {
           const g = globalThis.game;
           const attacker = g.actors.get(fx.layoutStressAgentId);
-          const origName = attacker.name;
-          const origCodename = attacker.system?.codename ?? "";
           await attacker.update({
             name: "Dr. Konstantin Alexandrovich Volkov — Senior Field Operations Director (Close protection)",
             "system.codename": ""
@@ -1373,8 +1679,6 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
           }
 
           return {
-            origName,
-            origCodename,
             msgId: newMsg?.id ?? null,
             weaponName: weapon.name
           };
@@ -1518,21 +1822,21 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
       } finally {
         await clearForcedD20(gcPage).catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});
-        if (tempState) {
+        if (origIdentity || tempState) {
           await gcPage
             .evaluate(
-              async ({ fx, st }) => {
+              async ({ fx, ident, st }) => {
                 const g = globalThis.game;
                 const attacker = g.actors.get(fx.layoutStressAgentId);
-                if (attacker) {
-                  await attacker.update({ name: st.origName, "system.codename": st.origCodename });
+                if (attacker && ident) {
+                  await attacker.update({ name: ident.origName, "system.codename": ident.origCodename });
                 }
-                if (st.msgId) await g.messages.get(st.msgId)?.delete?.();
+                if (st?.msgId) await g.messages.get(st.msgId)?.delete?.();
                 for (const t of globalThis.canvas?.tokens?.placeables ?? []) {
                   t.setTarget(false, { user: g.user });
                 }
               },
-              { fx: fixtures, st: tempState }
+              { fx: fixtures, ident: origIdentity, st: tempState }
             )
             .catch(() => {});
         }
@@ -1562,15 +1866,18 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
   ]) {
     await runCheck(report, only, { id: variant.id, title: variant.title }, async () => {
       await expandSidebar(gcPage, "chat");
+      let origIdentity = null;
       let cleanup = null;
       try {
         await setForcedD20(gcPage, variant.forcedFace);
+        origIdentity = await gcPage.evaluate(actorId => {
+          const attacker = globalThis.game.actors.get(actorId);
+          return attacker ? { origName: attacker.name, origCodename: attacker.system?.codename ?? "" } : null;
+        }, fixtures.layoutStressAgentId);
         cleanup = await gcPage.evaluate(
           async ({ fx }) => {
             const g = globalThis.game;
             const attacker = g.actors.get(fx.layoutStressAgentId);
-            const origName = attacker.name;
-            const origCodename = attacker.system?.codename ?? "";
             await attacker.update({
               name: "Dr. Konstantin Alexandrovich Volkov — Senior Field Operations Director (Close protection)",
               "system.codename": ""
@@ -1621,8 +1928,6 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
             }
             const die = newMsg?.rolls?.[0]?.dice?.[0]?.total ?? null;
             return {
-              origName,
-              origCodename,
               matchedMsgId: newMsg?.id ?? null,
               die
             };
@@ -1693,16 +1998,16 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
       } finally {
         await clearForcedD20(gcPage).catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});
-        if (cleanup) {
+        if (origIdentity || cleanup) {
           await gcPage
             .evaluate(
-              async ({ fx, st }) => {
+              async ({ fx, ident, st }) => {
                 const g = globalThis.game;
                 const attacker = g.actors.get(fx.layoutStressAgentId);
-                if (attacker) {
-                  await attacker.update({ name: st.origName, "system.codename": st.origCodename });
+                if (attacker && ident) {
+                  await attacker.update({ name: ident.origName, "system.codename": ident.origCodename });
                 }
-                if (st.matchedMsgId)
+                if (st?.matchedMsgId)
                   await g.messages
                     .get(st.matchedMsgId)
                     ?.delete?.()
@@ -1711,7 +2016,7 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
                   t.setTarget(false, { user: g.user });
                 }
               },
-              { fx: fixtures, st: cleanup }
+              { fx: fixtures, ident: origIdentity, st: cleanup }
             )
             .catch(() => {});
         }

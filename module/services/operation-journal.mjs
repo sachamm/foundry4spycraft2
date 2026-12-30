@@ -873,7 +873,23 @@ function makeId(prefix = "op") {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-const hasCompletedReceipt = entry => (entry?.receipts ?? []).some(r => r?.status === "complete");
+function completedStepIds(receipts) {
+  const latestByStep = new Map();
+  let anonIndex = 0;
+  for (const r of receipts ?? []) {
+    if (!r || typeof r !== "object") continue;
+    const rawStepId = String(r.stepId ?? "");
+    const key = rawStepId || `__anon:${anonIndex++}`;
+    latestByStep.set(key, String(r.status ?? "complete"));
+  }
+  const done = new Set();
+  for (const [key, status] of latestByStep.entries()) {
+    if (status === "complete") done.add(key);
+  }
+  return done;
+}
+
+const hasCompletedReceipt = entry => completedStepIds(entry?.receipts).size > 0;
 const hasPartialOrCompletedWork = entry => Boolean(entry?.workCompleted) || hasCompletedReceipt(entry);
 const requiresReconciliationBeforeRetry = entry =>
   entry?.state === OPERATION_STATES.NEEDS_REVIEW ||
@@ -1527,7 +1543,7 @@ export class OperationJournal {
         return { status: "complete", entry: completed.entry, result: safeResult };
       } catch (error) {
         // A Refusal after work already succeeded or completed an earlier step leaves effects that require reconciliation.
-        const hasCompletedEffect = workCompleted || receipts.some(r => r?.status === "complete");
+        const hasCompletedEffect = workCompleted || hasCompletedReceipt({ receipts });
         const nextState =
           error instanceof Refusal && !hasCompletedEffect ? OPERATION_STATES.DECLINED : OPERATION_STATES.INTERRUPTED;
         const failed = await this.transition(opId, nextState, {
@@ -1620,6 +1636,9 @@ export class OperationJournal {
     actors = [],
     messages = [],
     resolveResources = null,
+    operationIds = null,
+    includeNeedsReview = false,
+    allowVerifiedRetry = false,
     requireLeadGC = undefined
   } = {}) {
     if (typeof verify !== "function") throw new Refusal(loc`A verification callback is required for reconciliation.`);
@@ -1627,6 +1646,12 @@ export class OperationJournal {
     if (authFail) return [authFail];
     const actingWriter = writer ?? this._world()?.user?.id ?? "unknown";
     const world = this._world();
+    const filterIds =
+      operationIds instanceof Set
+        ? operationIds
+        : Array.isArray(operationIds) && operationIds.length
+          ? new Set(operationIds.map(String))
+          : null;
     const resolveParticipants = entry => {
       const fromCallback = typeof resolveResources === "function" ? resolveResources(clone(entry)) : null;
       const known = this._coord.knownResources.get(entry.operationId);
@@ -1657,16 +1682,19 @@ export class OperationJournal {
       return { recActors, recMessages };
     };
     const data = await this._store.read();
+    const candidateStates = [
+      OPERATION_STATES.CLAIMED,
+      OPERATION_STATES.APPLYING,
+      OPERATION_STATES.INTERRUPTED,
+      OPERATION_STATES.UNDOING,
+      ...(includeNeedsReview ? [OPERATION_STATES.NEEDS_REVIEW] : [])
+    ];
     const candidateIds = Object.values(data.entries)
       .filter(
         entry =>
-          [
-            OPERATION_STATES.CLAIMED,
-            OPERATION_STATES.APPLYING,
-            OPERATION_STATES.INTERRUPTED,
-            OPERATION_STATES.UNDOING
-          ].includes(entry.state) ||
-          (entry.state === OPERATION_STATES.DECLINED && hasPartialOrCompletedWork(entry))
+          (!filterIds || filterIds.has(entry.operationId)) &&
+          (candidateStates.includes(entry.state) ||
+            (entry.state === OPERATION_STATES.DECLINED && hasPartialOrCompletedWork(entry)))
       )
       .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
       .map(e => e.operationId);
@@ -1679,25 +1707,29 @@ export class OperationJournal {
         const fresh = latestData.entries[opId];
         if (
           !fresh ||
-          (![
-            OPERATION_STATES.CLAIMED,
-            OPERATION_STATES.APPLYING,
-            OPERATION_STATES.INTERRUPTED,
-            OPERATION_STATES.UNDOING
-          ].includes(fresh.state) &&
+          (!candidateStates.includes(fresh.state) &&
             !(fresh.state === OPERATION_STATES.DECLINED && hasPartialOrCompletedWork(fresh)))
         ) {
           return null;
         }
         const now = this._clock();
         const ownedByOtherClient = Boolean(fresh.claimOwner && fresh.claimOwner !== this._instanceId);
-        // Do not steal an active operation whose lease is currently held by another live client.
+        // Never steal an active operation whose lease has not expired (even during a brief socket blip).
         if (ACTIVE_LEASE_STATES.has(fresh.state) && ownedByOtherClient && (fresh.leaseExpiresAt ?? 0) > now) {
           return null;
         }
+        const writerOffline =
+          Boolean(fresh.writer && actingWriter && fresh.writer !== actingWriter) &&
+          world?.users?.get?.(fresh.writer)?.active === false;
+        const sameWriter = Boolean(fresh.writer && actingWriter && fresh.writer === actingWriter);
         const expiredForeignActiveLease =
           Boolean(fresh.expiredForeignLease) ||
           (ACTIVE_LEASE_STATES.has(fresh.state) && ownedByOtherClient && (fresh.leaseExpiresAt ?? 0) <= now);
+        const canVerifiedRetry = Boolean(
+          allowVerifiedRetry &&
+          ((includeNeedsReview && fresh.state === OPERATION_STATES.NEEDS_REVIEW) ||
+            (ownedByOtherClient && (fresh.leaseExpiresAt ?? 0) <= now && (writerOffline || sameWriter)))
+        );
         // Acquire a persisted exclusive recovery claim via CAS before invoking verify() or retryStep().
         const recoveryToken = makeId("rec");
         const claimedForRecovery = {
@@ -1705,6 +1737,7 @@ export class OperationJournal {
           revision: fresh.revision + 1,
           claimToken: recoveryToken,
           claimOwner: this._instanceId,
+          writer: actingWriter,
           expiredForeignLease: expiredForeignActiveLease,
           leaseExpiresAt: now + LEASE_TTL_MS,
           journalOrder: nextJournalOrder(latestData),
@@ -1722,15 +1755,15 @@ export class OperationJournal {
           return null;
         }
         this._coord.inFlightOps.add(opId);
-        return { entry: claimedForRecovery, recoveryToken, expiredForeignActiveLease };
+        return { entry: claimedForRecovery, recoveryToken, expiredForeignActiveLease, canVerifiedRetry };
       });
       if (!reserved) continue;
 
       try {
-        const { entry, recoveryToken, expiredForeignActiveLease } = reserved;
+        const { entry, recoveryToken, expiredForeignActiveLease, canVerifiedRetry } = reserved;
         const stepToApplying = async cur => {
           let current = cur;
-          if (current.state === OPERATION_STATES.DECLINED) {
+          if (current.state === OPERATION_STATES.DECLINED || current.state === OPERATION_STATES.NEEDS_REVIEW) {
             const c = await this.transition(opId, OPERATION_STATES.CLAIMED, {
               expectedRevision: current.revision,
               expectedClaimToken: recoveryToken,
@@ -1846,10 +1879,16 @@ export class OperationJournal {
           }
           if (verdict.status === "retry") {
             const isUndo = entry.state === OPERATION_STATES.UNDOING;
-            const priorStepReceipts = isUndo ? (entry.undoReceipts ?? []) : (entry.receipts ?? []);
-            const doneStepIds = new Set(
-              priorStepReceipts.filter(r => r.status === "complete").map(r => String(r.stepId))
-            );
+            const voided = Array.isArray(verdict.voidSteps)
+              ? [...new Set(verdict.voidSteps.map(String).filter(Boolean))].map(stepId => ({
+                  stepId,
+                  status: "superseded",
+                  summary: loc`Superseded by review`,
+                  at: this._clock()
+                }))
+              : [];
+            const priorStepReceipts = [...(isUndo ? (entry.undoReceipts ?? []) : (entry.receipts ?? [])), ...voided];
+            const doneStepIds = completedStepIds(priorStepReceipts);
             const remaining = [...new Set((verdict.unfinishedSteps ?? []).map(String))].filter(
               stepId => !doneStepIds.has(stepId)
             );
@@ -1871,7 +1910,7 @@ export class OperationJournal {
               });
               return;
             }
-            if (expiredForeignActiveLease) {
+            if (expiredForeignActiveLease && !canVerifiedRetry) {
               // Never automatically replay side effects for an active operation whose previous owner's
               // lease expired while its callback could still be suspended; require explicit GC review.
               const res = await this.transition(opId, OPERATION_STATES.NEEDS_REVIEW, {
@@ -1937,14 +1976,32 @@ export class OperationJournal {
               });
               return item;
             };
-            const stopRetryHeartbeat = this._startLeaseHeartbeat(opId, recoveryToken);
+            const retryController = typeof AbortController === "function" ? new AbortController() : null;
+            const assertRetryLease = async () => {
+              const cur = (await this._store.read()).entries[opId];
+              if (!cur || cur.claimToken !== recoveryToken || !ACTIVE_LEASE_STATES.has(cur.state)) {
+                const refusal = new Refusal(loc`Operation ownership changed before this step could apply.`);
+                retryController?.abort?.(refusal);
+                throw refusal;
+              }
+            };
+            const runRetryStep = async stepFn => {
+              await assertRetryLease();
+              return stepFn();
+            };
+            const stopRetryHeartbeat = this._startLeaseHeartbeat(opId, recoveryToken, retryController);
             try {
               let lastResult = current.result;
               for (const stepId of remaining) {
-                // Recheck accumulated completion receipts before each retry in case an earlier step completed it.
-                if (receipts.some(r => String(r.stepId) === stepId && r.status === "complete")) continue;
-                lastResult = await retryStep(clone(current), stepId, { recordReceipt });
-                if (!receipts.some(r => String(r.stepId) === stepId && r.status === "complete")) {
+                // Recheck accumulated completion receipts (latest status per step) before each retry.
+                if (completedStepIds(receipts).has(stepId)) continue;
+                lastResult = await retryStep(clone(current), stepId, {
+                  recordReceipt,
+                  assertLease: assertRetryLease,
+                  runStep: runRetryStep,
+                  signal: retryController?.signal ?? null
+                });
+                if (!completedStepIds(receipts).has(stepId)) {
                   await recordReceipt({ stepId, status: "complete", summary: loc`Retried ${stepId}` });
                 }
               }

@@ -27,6 +27,7 @@ import {
   startFoundryServer
 } from "../bench-browser/foundry-harness.mjs";
 import { isSpycraftOriginatedError } from "./lib/payload-diff.mjs";
+import { createOnceCleanup } from "./lib/cleanup.mjs";
 
 export const ACCEPT_WORLD_ID = "spycraft2-accept-834";
 
@@ -161,55 +162,368 @@ export async function clearForcedD20(page) {
 }
 
 /**
- * Restore all fixture actors and scene tokens to healthy, non-incapacitated baseline state
- * so no earlier check (e.g., Blast damage) can leave an actor dead/unconscious for later rows.
+ * Foundry metadata fields excluded when comparing full `toObject()` snapshots after `resetFixtureHealth`.
+ * Only core Foundry bookkeeping fields that Foundry itself updates on every write belong here:
+ * - `_stats`: core document modification metadata.
+ * - `_regions`: Foundry v14 core-managed Token region-membership cache recomputed asynchronously
+ *   after Token writes (actual Token coordinates and Region documents are compared directly).
  */
-export async function resetFixtureHealth(page, fixtures) {
-  await page.evaluate(async fx => {
-    const g = globalThis.game;
-    const clearStatuses = new Set([
-      "dead",
-      "dying",
-      "unconscious",
-      "stunned",
-      "sprawled",
-      "prone",
-      "blind",
-      "blinded",
-      "deafened",
-      "shaken",
-      "hidden"
-    ]);
-    const restoreActor = async actor => {
-      if (!actor) return;
-      const patch = {};
-      if (actor.system?.vitality?.max != null) patch["system.vitality.value"] = actor.system.vitality.max;
-      if (actor.system?.wounds?.max != null) patch["system.wounds.value"] = actor.system.wounds.max;
-      if (actor.type === "npc") {
-        patch["system.defense.misc"] = 0;
-        if (actor.system?.damageTrack) {
-          patch["system.damageTrack.accumulated"] = 0;
-          patch["system.damageTrack.failures"] = 0;
-          patch["system.damageTrack.state"] = "active";
+export const IGNORED_RESET_FIELDS = Object.freeze(["_stats", "_regions"]);
+
+/**
+ * Restore all fixture actors (world and unlinked token actors, with embedded items and effects),
+ * tokens, combatants, and combat round/turn to their exact seeded `toObject()` snapshots using
+ * Foundry v14 record-patch operators, then verify complete source equality (failing on any diff).
+ */
+export async function resetFixtureHealth(page, fixtures, { extraPages = [] } = {}) {
+  const result = await page.evaluate(
+    async ({ fx, ignoredFields }) => {
+      const g = globalThis.game;
+      const { recordReplacementPatch, replacementEntry } =
+        await import("/systems/spycraft2/module/rules/record-patch.mjs");
+      const rememberedMod = await import("/systems/spycraft2/module/apps/remembered-choices.mjs").catch(() => null);
+      const ignored = new Set(ignoredFields);
+
+      const canonicalize = (value, extraIgnored = null) => {
+        if (value === null || typeof value !== "object") return value;
+        if (Array.isArray(value)) return value.map(v => canonicalize(v));
+        const out = {};
+        for (const k of Object.keys(value).sort()) {
+          if (ignored.has(k) || extraIgnored?.has(k)) continue;
+          out[k] = canonicalize(value[k]);
+        }
+        return out;
+      };
+      const canonStr = (value, extraIgnored = null) => JSON.stringify(canonicalize(value, extraIgnored));
+
+      const sortById = list => [...(list ?? [])].sort((a, b) => String(a._id ?? "").localeCompare(String(b._id ?? "")));
+
+      const canonActor = obj => {
+        const clean = canonicalize(obj);
+        if (Array.isArray(clean.items)) clean.items = sortById(clean.items);
+        if (Array.isArray(clean.effects)) clean.effects = sortById(clean.effects);
+        return JSON.stringify(clean);
+      };
+
+      const patchField = (key, targetVal, curVal) => {
+        if (key === "ownership") {
+          return Object.fromEntries([replacementEntry("ownership", structuredClone(targetVal))]);
+        }
+        return recordReplacementPatch(key, targetVal, curVal);
+      };
+
+      const findFirstDiff = (cur, target, path = "") => {
+        const a = canonicalize(cur);
+        const b = canonicalize(target);
+        if (JSON.stringify(a) === JSON.stringify(b)) return null;
+        if (Array.isArray(a) && Array.isArray(b)) {
+          if (a.length !== b.length) return `${path}.length: ${a.length} != ${b.length}`;
+          for (let i = 0; i < a.length; i++) {
+            const sub = findFirstDiff(a[i], b[i], `${path}[${i}]`);
+            if (sub) return sub;
+          }
+          return `${path}: array differs`;
+        }
+        if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) || Array.isArray(b)) {
+          return `${path || "<root>"}: ${JSON.stringify(a)?.slice(0, 120)} != ${JSON.stringify(b)?.slice(0, 120)}`;
+        }
+        const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+        for (const k of [...keys].sort()) {
+          const sub = findFirstDiff(a[k], b[k], path ? `${path}.${k}` : k);
+          if (sub) return sub;
+        }
+        return `${path}: differs`;
+      };
+
+      const restoreEmbeddedCollection = async (doc, docName, propName, targetList = []) => {
+        const currentDocs = [...(doc[propName] ?? [])];
+        const targetById = new Map(targetList.map(entry => [entry._id, entry]));
+        const currentById = new Map(currentDocs.map(d => [d.id, d]));
+
+        const toDelete = currentDocs.filter(d => !targetById.has(d.id)).map(d => d.id);
+        if (toDelete.length) await doc.deleteEmbeddedDocuments(docName, toDelete);
+
+        const toCreate = targetList.filter(entry => !currentById.has(entry._id)).map(entry => structuredClone(entry));
+        if (toCreate.length) await doc.createEmbeddedDocuments(docName, toCreate, { keepId: true });
+
+        const toUpdate = [];
+        for (const target of targetList) {
+          const cur = doc[propName]?.get?.(target._id);
+          if (!cur) continue;
+          const curObj = cur.toObject();
+          if (canonStr(curObj) === canonStr(target)) continue;
+          const patch = { _id: target._id };
+          const allKeys = new Set([...Object.keys(target), ...Object.keys(curObj)]);
+          for (const key of allKeys) {
+            if (key === "_id" || ignored.has(key)) continue;
+            if (canonStr(curObj[key]) !== canonStr(target[key])) {
+              Object.assign(patch, patchField(key, target[key], curObj[key]));
+            }
+          }
+          if (Object.keys(patch).length > 1) toUpdate.push(patch);
+        }
+        if (toUpdate.length) await doc.updateEmbeddedDocuments(docName, toUpdate);
+      };
+
+      const waitForResourceLockClear = async actor => {
+        for (let i = 0; i < 40; i++) {
+          if (!actor?.items?.get?.("sc2ResourceLock1")) return;
+          await new Promise(r => setTimeout(r, 50));
+        }
+      };
+
+      const restoreActor = async (actor, targetObj) => {
+        if (!actor || !targetObj) return;
+        await waitForResourceLockClear(actor);
+        if (canonActor(actor.toObject()) === canonActor(targetObj)) return;
+
+        await restoreEmbeddedCollection(actor, "Item", "items", targetObj.items ?? []);
+        await restoreEmbeddedCollection(actor, "ActiveEffect", "effects", targetObj.effects ?? []);
+
+        const curObj = actor.toObject();
+        const nonFlagPatch = {};
+        for (const key of Object.keys(targetObj)) {
+          if (key === "_id" || key === "items" || key === "effects" || key === "flags" || ignored.has(key)) continue;
+          if (canonStr(curObj[key]) !== canonStr(targetObj[key])) {
+            Object.assign(nonFlagPatch, patchField(key, targetObj[key], curObj[key]));
+          }
+        }
+        if (Object.keys(nonFlagPatch).length) await actor.update(nonFlagPatch);
+
+        // Restore `flags` in a second pass after `system.*` updates so hook side-effects (e.g. `rollDicePaid`)
+        // are also returned to the exact seeded source.
+        const afterObj = actor.toObject();
+        if (canonStr(afterObj.flags) !== canonStr(targetObj.flags)) {
+          await actor.update(recordReplacementPatch("flags", targetObj.flags, afterObj.flags));
+        }
+      };
+
+      const base = fx.seededBaseline ?? {};
+      for (const [id, targetObj] of Object.entries(base.actors ?? {})) {
+        await restoreActor(g.actors.get(id), targetObj);
+      }
+
+      const scene = g.scenes.get(fx.scenes?.tactical);
+      const tokSkip = new Set(["delta"]);
+      for (const [tokId, targetActorObj] of Object.entries(base.unlinkedActors ?? {})) {
+        const tok = scene?.tokens.get(tokId);
+        if (tok && !tok.actorLink && tok.actor) await restoreActor(tok.actor, targetActorObj);
+      }
+
+      const tokenUpdates = [];
+      for (const [tokId, targetTokObj] of Object.entries(base.tokens ?? {})) {
+        const tok = scene?.tokens.get(tokId);
+        if (!tok) continue;
+        const curObj = tok.toObject();
+        if (canonStr(curObj, tokSkip) === canonStr(targetTokObj, tokSkip)) continue;
+        const patch = { _id: tokId };
+        for (const key of Object.keys(targetTokObj)) {
+          if (key === "_id" || key === "delta" || ignored.has(key)) continue;
+          if (canonStr(curObj[key]) !== canonStr(targetTokObj[key])) {
+            Object.assign(patch, recordReplacementPatch(key, targetTokObj[key], curObj[key]));
+          }
+        }
+        if (Object.keys(patch).length > 1) tokenUpdates.push(patch);
+      }
+      if (tokenUpdates.length) {
+        await scene.updateEmbeddedDocuments("Token", tokenUpdates, { animate: false, teleport: true });
+      }
+      // Clear Foundry v14 token movement history so `_movementHistory` returns to the seeded empty array.
+      for (const tokId of Object.keys(base.tokens ?? {})) {
+        const tok = scene?.tokens.get(tokId);
+        if (tok && tok.toObject()._movementHistory?.length > 0) {
+          if (typeof tok.clearMovementHistory === "function") {
+            await tok.clearMovementHistory();
+          } else {
+            await tok.update({ _movementHistory: [] });
+          }
         }
       }
-      if (Object.keys(patch).length) await actor.update(patch).catch(() => {});
-      const toDelete = [...(actor.effects ?? [])]
-        .filter(e => [...(e.statuses ?? [])].some(s => clearStatuses.has(s)))
-        .map(e => e.id);
-      if (toDelete.length) await actor.deleteEmbeddedDocuments("ActiveEffect", toDelete).catch(() => {});
-    };
 
-    const actorIds = [fx.p1SampleId, fx.p2SampleId, fx.layoutStressAgentId, ...Object.values(fx.npcs ?? {})].filter(
-      Boolean
-    );
-    for (const id of actorIds) await restoreActor(g.actors.get(id));
+      const combat = g.combats.get(fx.combatId);
+      if (combat) {
+        if (base.combat && (combat.round !== base.combat.round || combat.turn !== base.combat.turn)) {
+          await combat.update({ round: base.combat.round, turn: base.combat.turn });
+          // Let async updateCombat hooks (fluid initiative / resource locks) settle before restoring flags.
+          await new Promise(r => setTimeout(r, 300));
+        }
+        // Pass 1: non-flag combatant fields (`initiative`, `hidden`, `defeated`, etc.)
+        const coreUpdates = [];
+        for (const [cId, targetObj] of Object.entries(base.combatants ?? {})) {
+          const c = combat.combatants.get(cId);
+          if (!c) continue;
+          const curObj = c.toObject();
+          const patch = { _id: cId };
+          for (const key of Object.keys(targetObj)) {
+            if (key === "_id" || key === "flags" || ignored.has(key)) continue;
+            if (canonStr(curObj[key]) !== canonStr(targetObj[key])) {
+              Object.assign(patch, patchField(key, targetObj[key], curObj[key]));
+            }
+          }
+          if (Object.keys(patch).length > 1) coreUpdates.push(patch);
+        }
+        if (coreUpdates.length) {
+          await combat.updateEmbeddedDocuments("Combatant", coreUpdates);
+          await new Promise(r => setTimeout(r, 200));
+        }
 
-    const scene = g.scenes.get(fx.scenes?.tactical);
-    for (const tok of scene?.tokens ?? []) {
-      if (!tok.actorLink && tok.actor) await restoreActor(tok.actor);
-    }
-  }, fixtures);
+        // Pass 2: restore combatant `flags` in a bounded settle loop so async `updateCombat` fluid-initiative hooks
+        // that finish across all combatants are also cleanly restored to the seeded snapshot.
+        for (let pass = 0; pass < 6; pass++) {
+          for (const id of Object.keys(base.actors ?? {})) await waitForResourceLockClear(g.actors.get(id));
+          for (const tokId of Object.keys(base.unlinkedActors ?? {})) {
+            await waitForResourceLockClear(scene?.tokens.get(tokId)?.actor);
+          }
+          const flagUpdates = [];
+          for (const [cId, targetObj] of Object.entries(base.combatants ?? {})) {
+            const c = combat.combatants.get(cId);
+            if (!c) continue;
+            const curObj = c.toObject();
+            if (canonStr(curObj.flags) !== canonStr(targetObj.flags)) {
+              flagUpdates.push({ _id: cId, ...recordReplacementPatch("flags", targetObj.flags, curObj.flags) });
+            }
+          }
+          if (!flagUpdates.length) break;
+          await combat.updateEmbeddedDocuments("Combatant", flagUpdates);
+          await new Promise(r => setTimeout(r, 250));
+        }
+      }
+
+      if (scene && Array.isArray(base.regions)) {
+        await restoreEmbeddedCollection(scene, "Region", "regions", base.regions);
+      }
+      if (scene && Array.isArray(base.walls)) {
+        await restoreEmbeddedCollection(scene, "Wall", "walls", base.walls);
+      }
+      if ("mission" in base) {
+        const curMission = g.settings.get("spycraft2", "mission") ?? null;
+        if (canonStr(curMission) !== canonStr(base.mission ?? null)) {
+          await g.settings.set("spycraft2", "mission", structuredClone(base.mission));
+        }
+      }
+
+      // Full post-reset verification against the seeded `toObject()` snapshots.
+      const diffs = [];
+      for (const [id, targetObj] of Object.entries(base.actors ?? {})) {
+        const actor = g.actors.get(id);
+        await waitForResourceLockClear(actor);
+        if (!actor) diffs.push(`actor[${id}] missing after reset`);
+        else if (canonActor(actor.toObject()) !== canonActor(targetObj)) {
+          const detail = findFirstDiff(
+            {
+              ...actor.toObject(),
+              items: sortById(actor.toObject().items),
+              effects: sortById(actor.toObject().effects)
+            },
+            { ...targetObj, items: sortById(targetObj.items), effects: sortById(targetObj.effects) }
+          );
+          diffs.push(`actor[${id}] (${actor.name}) differs at ${detail}`);
+        }
+      }
+      for (const [tokId, targetActorObj] of Object.entries(base.unlinkedActors ?? {})) {
+        const tok = scene?.tokens.get(tokId);
+        await waitForResourceLockClear(tok?.actor);
+        if (!tok?.actor) diffs.push(`unlinkedActor[${tokId}] missing after reset`);
+        else if (canonActor(tok.actor.toObject()) !== canonActor(targetActorObj)) {
+          const detail = findFirstDiff(tok.actor.toObject(), targetActorObj);
+          diffs.push(`unlinkedActor[${tokId}] (${tok.name}) differs at ${detail}`);
+        }
+      }
+      for (const [tokId, targetTokObj] of Object.entries(base.tokens ?? {})) {
+        const tok = scene?.tokens.get(tokId);
+        if (!tok) diffs.push(`token[${tokId}] missing after reset`);
+        else if (canonStr(tok.toObject(), tokSkip) !== canonStr(targetTokObj, tokSkip)) {
+          const detail = findFirstDiff(canonicalize(tok.toObject(), tokSkip), canonicalize(targetTokObj, tokSkip));
+          diffs.push(`token[${tokId}] (${tok.name}) differs at ${detail}`);
+        }
+      }
+      if (combat && base.combat) {
+        if (combat.round !== base.combat.round || combat.turn !== base.combat.turn) {
+          diffs.push(
+            `combat round/turn (${combat.round}/${combat.turn}) != seeded (${base.combat.round}/${base.combat.turn})`
+          );
+        }
+        for (const [cId, targetObj] of Object.entries(base.combatants ?? {})) {
+          const c = combat.combatants.get(cId);
+          if (!c) diffs.push(`combatant[${cId}] missing after reset`);
+          else if (canonStr(c.toObject()) !== canonStr(targetObj)) {
+            const detail = findFirstDiff(c.toObject(), targetObj);
+            diffs.push(`combatant[${cId}] (${c.name}) differs at ${detail}`);
+          }
+        }
+      }
+      if (scene && Array.isArray(base.regions)) {
+        const curRegions = sortById([...scene.regions].map(r => canonicalize(r.toObject())));
+        const seedRegions = sortById(base.regions.map(r => canonicalize(r)));
+        if (JSON.stringify(curRegions) !== JSON.stringify(seedRegions)) {
+          diffs.push(`tacticalScene.regions differs (${curRegions.length} vs seeded ${seedRegions.length})`);
+        }
+      }
+      if (scene && Array.isArray(base.walls)) {
+        const curWalls = sortById([...scene.walls].map(w => canonicalize(w.toObject())));
+        const seedWalls = sortById(base.walls.map(w => canonicalize(w)));
+        if (JSON.stringify(curWalls) !== JSON.stringify(seedWalls)) {
+          diffs.push(`tacticalScene.walls differs (${curWalls.length} vs seeded ${seedWalls.length})`);
+        }
+      }
+      if ("mission" in base) {
+        const curMission = g.settings.get("spycraft2", "mission") ?? null;
+        if (canonStr(curMission) !== canonStr(base.mission ?? null)) {
+          const detail = findFirstDiff(canonicalize(curMission), canonicalize(base.mission ?? null));
+          diffs.push(`settings.spycraft2.mission differs at ${detail}`);
+        }
+      }
+      // Clear client-side remembered dialog choices for all fixture actors via the module's own `forgetChoices`.
+      if (rememberedMod?.forgetChoices && rememberedMod?.choiceKey) {
+        const allActors = [
+          ...Object.keys(base.actors ?? {}).map(id => g.actors.get(id)),
+          ...Object.keys(base.unlinkedActors ?? {}).map(tokId => scene?.tokens.get(tokId)?.actor)
+        ].filter(Boolean);
+        for (const actor of allActors) {
+          for (const item of actor.items ?? []) {
+            if (item.type === "weapon")
+              await rememberedMod.forgetChoices(rememberedMod.choiceKey("attack", actor, item.id));
+          }
+          for (const skillKey of Object.keys(actor.system?.skills ?? {})) {
+            await rememberedMod.forgetChoices(rememberedMod.choiceKey("skill", actor, skillKey));
+          }
+        }
+      }
+      return { ok: diffs.length === 0, diffs };
+    },
+    { fx: fixtures, ignoredFields: IGNORED_RESET_FIELDS }
+  );
+
+  // Clear client-side remembered choices on any additional connected client pages too.
+  for (const extraPage of extraPages) {
+    if (!extraPage || extraPage === page || extraPage.isClosed?.()) continue;
+    await extraPage
+      .evaluate(async fx => {
+        const g = globalThis.game;
+        const rememberedMod = await import("/systems/spycraft2/module/apps/remembered-choices.mjs").catch(() => null);
+        if (!rememberedMod?.forgetChoices || !rememberedMod?.choiceKey) return;
+        const base = fx.seededBaseline ?? {};
+        const scene = g.scenes.get(fx.scenes?.tactical);
+        const allActors = [
+          ...Object.keys(base.actors ?? {}).map(id => g.actors.get(id)),
+          ...Object.keys(base.unlinkedActors ?? {}).map(tokId => scene?.tokens.get(tokId)?.actor)
+        ].filter(Boolean);
+        for (const actor of allActors) {
+          for (const item of actor.items ?? []) {
+            if (item.type === "weapon")
+              await rememberedMod.forgetChoices(rememberedMod.choiceKey("attack", actor, item.id));
+          }
+          for (const skillKey of Object.keys(actor.system?.skills ?? {})) {
+            await rememberedMod.forgetChoices(rememberedMod.choiceKey("skill", actor, skillKey));
+          }
+        }
+      }, fixtures)
+      .catch(() => {});
+  }
+
+  if (!result.ok) {
+    throw new Error(`resetFixtureHealth verification failed:\n- ${result.diffs.join("\n- ")}`);
+  }
 }
 
 /**
@@ -405,12 +719,11 @@ export async function runCoreOnlyControlWorld({
   assertSafeBenchDataDir(dataDir);
 
   let server = null;
+  let spawnedStop = null;
   let gcCtx = null;
   let plCtx = null;
-  let cleaned = false;
-  const cleanupControl = async () => {
-    if (cleaned) return;
-    cleaned = true;
+  const cleanupControl = createOnceCleanup(async () => {
+    const errors = [];
     if (plCtx) {
       await plCtx.context.close().catch(() => {});
       plCtx = null;
@@ -420,17 +733,37 @@ export async function runCoreOnlyControlWorld({
       gcCtx = null;
     }
     if (server) {
-      await server.stop().catch(() => {});
+      const s = server;
       server = null;
+      spawnedStop = null;
+      try {
+        await s.stop();
+      } catch (err) {
+        errors.push(`failed to stop core-control Foundry server: ${err?.message ?? err}`);
+      }
+    } else if (spawnedStop) {
+      const stopFn = spawnedStop;
+      spawnedStop = null;
+      try {
+        await stopFn();
+      } catch (err) {
+        errors.push(`failed to stop spawning core-control Foundry server: ${err?.message ?? err}`);
+      }
     }
     if (existsSync(dataDir)) {
       try {
         await removeDirWithRetry(dataDir, { attempts: 12, delayMs: 300 });
       } catch (err) {
-        console.error(`Warning: failed to delete core-control data directory ${dataDir}: ${err.message}`);
+        errors.push(`failed to delete core-control data directory ${dataDir}: ${err?.message ?? err}`);
+      }
+      if (existsSync(dataDir)) {
+        errors.push(`core-control data directory still exists after cleanup (holds copied licence): ${dataDir}`);
       }
     }
-  };
+    if (errors.length) {
+      throw new Error(`Core-control shutdown failed (${dataDir}): ${errors.join("; ")}`);
+    }
+  });
   onRegisterCleanup?.(cleanupControl);
   try {
     ensureFoundryLicense({ dataDir });
@@ -483,7 +816,10 @@ export async function runCoreOnlyControlWorld({
       dataDir,
       worldId: controlWorldId,
       port,
-      startupTimeoutMs: 90000
+      startupTimeoutMs: 90000,
+      onSpawn: ({ stop }) => {
+        spawnedStop = stop;
+      }
     });
 
     const joinCoreUser = async (page, username) => {
@@ -647,6 +983,8 @@ export async function startDisposableFoundry({
   if (!headCommit || headCommit === "unknown") {
     throw new Error("Could not resolve git HEAD commit SHA for served-build verification.");
   }
+  const gitDirty =
+    execFileSync("git", ["status", "--porcelain"], { cwd: repoRoot, encoding: "utf8" }).trim().length > 0;
   const hashFile = filePath => createHash("sha256").update(readFileSync(filePath)).digest("hex");
   const expectedCssHash = hashFile(join(repoRoot, "styles", "spycraft2.css"));
   const expectedEntryHash = hashFile(join(repoRoot, "spycraft2.mjs"));
@@ -659,23 +997,41 @@ export async function startDisposableFoundry({
   assertSafeBenchDataDir(dataDir);
 
   let server = null;
-  let cleaned = false;
-  async function cleanup() {
-    if (cleaned) return;
-    cleaned = true;
+  let spawnedStop = null;
+  const cleanup = createOnceCleanup(async () => {
+    const errors = [];
     if (server) {
+      const s = server;
+      server = null;
+      spawnedStop = null;
       try {
-        await server.stop();
-      } catch {}
-    }
-    try {
-      if (existsSync(dataDir)) {
-        await removeDirWithRetry(dataDir, { attempts: 12, delayMs: 300 });
+        await s.stop();
+      } catch (err) {
+        errors.push(`failed to stop Foundry server: ${err?.message ?? err}`);
       }
-    } catch (err) {
-      console.error(`Warning: failed to delete isolated data directory ${dataDir}: ${err.message}`);
+    } else if (spawnedStop) {
+      const stopFn = spawnedStop;
+      spawnedStop = null;
+      try {
+        await stopFn();
+      } catch (err) {
+        errors.push(`failed to stop spawning Foundry server: ${err?.message ?? err}`);
+      }
     }
-  }
+    if (existsSync(dataDir)) {
+      try {
+        await removeDirWithRetry(dataDir, { attempts: 12, delayMs: 300 });
+      } catch (err) {
+        errors.push(`failed to delete isolated data directory ${dataDir}: ${err?.message ?? err}`);
+      }
+      if (existsSync(dataDir)) {
+        errors.push(`isolated data directory still exists after cleanup (holds copied licence): ${dataDir}`);
+      }
+    }
+    if (errors.length) {
+      throw new Error(`Disposable Foundry shutdown failed (${dataDir}): ${errors.join("; ")}`);
+    }
+  });
 
   onRegisterCleanup?.(cleanup);
   try {
@@ -709,7 +1065,10 @@ export async function startDisposableFoundry({
       dataDir,
       worldId,
       port,
-      startupTimeoutMs: 90000
+      startupTimeoutMs: 90000,
+      onSpawn: ({ stop }) => {
+        spawnedStop = stop;
+      }
     });
 
     // Verify the files Foundry actually serves over HTTP match the checkout's HEAD and exact bytes.
@@ -748,6 +1107,7 @@ export async function startDisposableFoundry({
       foundryAppPath: resolvedApp,
       foundryVersion: foundryMeta.version,
       builtCommit: servedMeta.builtCommit,
+      gitDirty,
       worldId,
       cleanup
     };

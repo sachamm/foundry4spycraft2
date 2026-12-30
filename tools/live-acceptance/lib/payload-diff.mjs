@@ -71,7 +71,7 @@ export function diffCapturedPayloads(baseline, observed) {
  * Scan any captured payload (documents, settings, flags, socket frames, storage, DOM)
  * for forbidden secret values or forbidden key patterns that must not reach an unauthorized client.
  *
- * `secrets`: array of `{ label, value?, keyPattern?, allowPaths? }`
+ * `secrets`: array of `{ label, value?, valuePattern?, keyPattern?, allowPaths? }`
  */
 export function scanForForbiddenSecrets(payload, secrets = []) {
   const flat = flattenPayload(payload ?? {});
@@ -92,6 +92,21 @@ export function scanForForbiddenSecrets(payload, secrets = []) {
           findings.push({
             label: secret.label,
             kind: "key",
+            path,
+            value: strVal.slice(0, 120)
+          });
+          continue;
+        }
+      }
+      if (secret.valuePattern) {
+        const re =
+          secret.valuePattern instanceof RegExp
+            ? new RegExp(secret.valuePattern.source, secret.valuePattern.flags.replace(/[gy]/g, ""))
+            : new RegExp(secret.valuePattern);
+        if (re.test(strVal)) {
+          findings.push({
+            label: secret.label,
+            kind: "value-pattern",
             path,
             value: strVal.slice(0, 120)
           });
@@ -234,6 +249,16 @@ export function validateHiddenTokenBlastFrames(
     const isLockCreate =
       type === "Item" && action === "create" && parentUuid.includes(`Token.${hiddenTokId}.ActorDelta.${hiddenTokId}`);
     if (isLockCreate) {
+      for (const term of terms) {
+        if (raw.includes(term)) {
+          violations.push({
+            kind: "forbidden-blast-term-in-lock-create",
+            seq: frame.seq ?? null,
+            term,
+            detail: raw.slice(0, 200)
+          });
+        }
+      }
       if (results.length !== 1) {
         violations.push({
           kind: "unexpected-item-create-count",
@@ -262,6 +287,16 @@ export function validateHiddenTokenBlastFrames(
     const isLockDelete =
       type === "Item" && action === "delete" && parentUuid.includes(`Token.${hiddenTokId}.ActorDelta.${hiddenTokId}`);
     if (isLockDelete) {
+      for (const term of terms) {
+        if (raw.includes(term)) {
+          violations.push({
+            kind: "forbidden-blast-term-in-lock-delete",
+            seq: frame.seq ?? null,
+            term,
+            detail: raw.slice(0, 200)
+          });
+        }
+      }
       const validIds = results.length === 1 && results[0] === "sc2ResourceLock1";
       if (!validIds) {
         violations.push({

@@ -49,6 +49,7 @@ function parseGateSpec(raw) {
 export function parseAcceptArgs(argv = process.argv.slice(2), { cwd = process.cwd() } = {}) {
   const opts = {
     gates: [...VALID_GATES],
+    explicitGates: false,
     only: [],
     outDir: null,
     dataDir: DEFAULT_ACCEPT_DATA_DIR,
@@ -64,6 +65,7 @@ export function parseAcceptArgs(argv = process.argv.slice(2), { cwd = process.cw
       opts.headed = true;
     } else if (arg.startsWith("--gate=")) {
       opts.gates = parseGateSpec(arg.slice("--gate=".length));
+      opts.explicitGates = true;
     } else if (arg.startsWith("--only=")) {
       const vals = arg
         .slice("--only=".length)
@@ -90,6 +92,15 @@ export function parseAcceptArgs(argv = process.argv.slice(2), { cwd = process.cw
   }
 
   return opts;
+}
+
+/** Whether `--only` selects the harness smoke mode (requires exact token `harness-smoke`). */
+export function isHarnessSmokeMode(only = []) {
+  return (
+    Array.isArray(only) &&
+    only.length > 0 &&
+    only.every(token => String(token).trim().toLowerCase() === "harness-smoke")
+  );
 }
 
 /** Return true if a check id matches the `--only` filter list (or if no filter is set). */

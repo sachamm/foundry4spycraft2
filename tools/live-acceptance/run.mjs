@@ -18,18 +18,32 @@ import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { formatUsage, parseAcceptArgs } from "./lib/cli.mjs";
+import { formatUsage, isHarnessSmokeMode, parseAcceptArgs } from "./lib/cli.mjs";
+import { createShutdownCoordinator } from "./lib/cleanup.mjs";
 import { addCheck, createReport, writeReportFiles } from "./lib/report.mjs";
 import { FIXTURE_NAMES, seedAcceptanceFixtures } from "./fixtures.mjs";
 import {
+  GATE1_EXPECTED_CHECK_IDS,
   recordCoreOnlyControlCheck,
   runGate1EmptyWorldChecks,
   runGate1PopulatedChecks
 } from "./gates/gate1-layouts.mjs";
-import { attachRawWireCapture, runGate2PrivacyChecks } from "./gates/gate2-privacy.mjs";
-import { runGate3ConcurrencyChecks } from "./gates/gate3-concurrency.mjs";
-import { runGate4BudgetChecks } from "./gates/gate4-budgets.mjs";
-import { launchAcceptBrowser, openClient, runCoreOnlyControlWorld, startDisposableFoundry } from "./session.mjs";
+import { GATE2_EXPECTED_CHECK_IDS, attachRawWireCapture, runGate2PrivacyChecks } from "./gates/gate2-privacy.mjs";
+import { GATE3_EXPECTED_CHECK_IDS, runGate3ConcurrencyChecks } from "./gates/gate3-concurrency.mjs";
+import {
+  launchAcceptBrowser,
+  openClient,
+  resetFixtureHealth,
+  runCoreOnlyControlWorld,
+  startDisposableFoundry
+} from "./session.mjs";
+
+const AVAILABLE_GATES = [1, 2, 3];
+const EXPECTED_CHECK_IDS_BY_GATE = Object.freeze({
+  1: GATE1_EXPECTED_CHECK_IDS,
+  2: GATE2_EXPECTED_CHECK_IDS,
+  3: GATE3_EXPECTED_CHECK_IDS
+});
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, "..", "..");
@@ -67,6 +81,10 @@ async function main() {
 
   const outDir = opts.outDir ?? defaultOutDir();
   const gitMeta = readGitMetadata();
+  const harnessSmoke = isHarnessSmokeMode(opts.only);
+  const isFullUnfilteredRun = !harnessSmoke && opts.only.length === 0;
+  const expectedCheckIds =
+    !harnessSmoke && opts.only.length === 0 ? opts.gates.flatMap(g => EXPECTED_CHECK_IDS_BY_GATE[g] ?? []) : [];
   const report = createReport({
     meta: {
       gitSha: gitMeta.gitSha,
@@ -75,68 +93,261 @@ async function main() {
       nodeVersion: process.version,
       os: process.platform,
       dataDir: opts.dataDir,
-      only: opts.only
+      only: opts.only,
+      mode: harnessSmoke ? "harness-smoke" : "gates",
+      partial: !harnessSmoke && opts.only.length > 0,
+      expectedCheckIds
     },
-    gatesRequested: opts.gates
+    gatesRequested: harnessSmoke ? [] : opts.gates
   });
 
   let foundry = null;
-  let activeCleanup = null;
   let browser = null;
-  let shuttingDown = false;
 
-  const cleanupAll = async () => {
-    if (shuttingDown) return;
-    shuttingDown = true;
-    if (browser) {
-      await browser.close().catch(() => {});
-      browser = null;
+  const coordinator = createShutdownCoordinator({
+    onShutdown: async getActiveCleanup => {
+      if (browser) {
+        await browser.close().catch(() => {});
+        browser = null;
+      }
+      if (foundry) {
+        const f = foundry;
+        foundry = null;
+        coordinator.registerCleanup(null);
+        await f.cleanup();
+      } else {
+        const active = getActiveCleanup();
+        coordinator.registerCleanup(null);
+        if (active) await active();
+      }
     }
-    if (foundry) {
-      await foundry.cleanup();
-      foundry = null;
-      activeCleanup = null;
-    } else if (activeCleanup) {
-      await activeCleanup().catch(() => {});
-      activeCleanup = null;
-    }
-  };
+  });
 
   const onSignal = sig => {
     console.error(`\nReceived ${sig}; stopping Foundry server, closing browser, and deleting isolated data dir...`);
-    cleanupAll()
-      .then(() => {
-        try {
-          writeReportFiles(outDir, report);
-        } catch {}
-      })
-      .finally(() => process.exit(130));
+    void coordinator.handleSignal(sig, {
+      onAfterCleanup: () => writeReportFiles(outDir, report),
+      onExit: code => process.exit(code)
+    });
   };
   process.once("SIGINT", onSignal);
   process.once("SIGTERM", onSignal);
 
-  const runLiveGate1 = opts.gates.includes(1);
-  const runLiveGate2 = opts.gates.includes(2);
-  const runLiveGate3 = opts.gates.includes(3);
-  const runLiveGate4 = opts.gates.includes(4);
-  const needsFoundry = runLiveGate1 || runLiveGate2 || runLiveGate3 || runLiveGate4;
+  const missingGates = harnessSmoke ? [] : opts.gates.filter(g => !AVAILABLE_GATES.includes(g));
 
   try {
-    if (needsFoundry) {
+    if (harnessSmoke && opts.explicitGates) {
+      throw new Error(
+        `Cannot combine --only=harness-smoke with explicit --gate=${opts.gates.join(",")}; harness-smoke does not execute gates 1–4.`
+      );
+    }
+    if (missingGates.length > 0) {
+      const avail = AVAILABLE_GATES.length ? AVAILABLE_GATES.join(", ") : "none";
+      throw new Error(
+        `Requested gate(s) [${missingGates.join(", ")}] are not wired in this branch yet (available gates: ${avail}). Use --only=harness-smoke to verify harness startup, core-only control, and fixtures.`
+      );
+    }
+    if (isFullUnfilteredRun && gitMeta.gitDirty === true) {
+      throw new Error(
+        "Refusing full unfiltered acceptance run on a dirty working tree. Commit or stash changes before recording full acceptance evidence."
+      );
+    }
+
+    if (harnessSmoke) {
+      if (opts.explicitGates || opts.gates.includes(3)) {
+        throw new Error(
+          "Cannot run Gate 3 (or any explicit --gate) in --only=harness-smoke mode; run --gate=3 without --only=harness-smoke."
+        );
+      }
+      const t0 = Date.now();
       browser = await launchAcceptBrowser({ headed: opts.headed });
 
-      // Step 1: Run minimal synthetic core-only Foundry control world when Gate 1 or Gate 2 runs.
+      // Step 1: Run minimal synthetic core-only Foundry control world.
+      coordinator.assertNotAborted("core-only control server start");
+      console.log("Running core-only Foundry control world to capture replication baseline...");
+      const coreControlBaseline = await runCoreOnlyControlWorld({
+        browser,
+        dataDir: opts.dataDir,
+        foundryAppPath: opts.foundryApp,
+        report,
+        onRegisterCleanup: coordinator.registerCleanup
+      });
+
+      // Step 2: Start disposable Spycraft 2.0 Foundry v14 server in the isolated dataDir.
+      coordinator.assertNotAborted("disposable Foundry server start");
+      console.log(`Starting disposable Foundry v14 server in ${opts.dataDir}...`);
+      foundry = await startDisposableFoundry({
+        repoRoot: REPO_ROOT,
+        dataDir: opts.dataDir,
+        foundryAppPath: opts.foundryApp,
+        onRegisterCleanup: coordinator.registerCleanup
+      });
+      report.meta.foundryVersion = foundry.foundryVersion;
+      report.meta.builtCommit = foundry.builtCommit;
+      const dirtyTag = foundry.gitDirty ? " [DIRTY]" : "";
+      console.log(
+        `Foundry v${foundry.foundryVersion} ready at ${foundry.server.url} (served build ${foundry.builtCommit.slice(0, 8)}${dirtyTag})`
+      );
+
+      // Step 3: Open GC1, seed all deterministic fixtures, and strictly verify them.
+      console.log("Seeding and verifying deterministic #834 live fixtures...");
+      const gcClient = await openClient(browser, {
+        baseUrl: foundry.server.url,
+        username: "Gamemaster",
+        clientName: FIXTURE_NAMES.gc1,
+        report,
+        noCanvas: false,
+        viewport: { width: 1366, height: 768 }
+      });
+
+      const fixtures = await seedAcceptanceFixtures(gcClient.page, { initializeGcDice: true });
+      const { seededBaseline: _omittedBaseline, ...publicFixtures } = fixtures;
+      report.fixtures = publicFixtures;
+      console.log(
+        `Fixtures verified: ${fixtures.sampleAgentCount} sample agents, ${fixtures.tokenCount} tokens, ${fixtures.combatantCount} combatants.`
+      );
+
+      // Step 4: Prove resetFixtureHealth restores every kind of dirtied state (including real system weapon
+      // fire + reload, deleted/added items & effects, damageTrack.ignored, token & combatant flags, and combat turn)
+      // to the exact seeded `toObject()` snapshot.
+      const smokeProof = await gcClient.page.evaluate(async fx => {
+        const g = globalThis.game;
+        const ammoMod = await import("/systems/spycraft2/module/apps/ammunition-use.mjs");
+        const scene = g.scenes.get(fx.scenes.tactical);
+        const combat = g.combats.get(fx.combatId);
+        const p1 = g.actors.get(fx.p1SampleId);
+        const special = g.actors.get(fx.npcs.special);
+        const unlinkedTok = [...scene.tokens].find(t => !t.actorLink && t.actor);
+        const combatant = [...combat.combatants][0];
+        if (!p1 || !special || !unlinkedTok?.actor || !combatant) {
+          throw new Error("Missing fixture documents for resetFixtureHealth smoke proof.");
+        }
+
+        // Fire and reload a sample agent's tracked weapon through the system's own functions
+        const trackedWeapon = p1.items.find(i => i.type === "weapon" && ammoMod.weaponAmmunition(i));
+        if (!trackedWeapon) {
+          throw new Error(`Sample agent "${p1.name}" has no tracked-ammunition weapon for smoke fire/reload proof.`);
+        }
+        const beforeMsgs = new Set([...g.messages.keys()]);
+        const spent = await ammoMod.spendWeaponShots(trackedWeapon, 2);
+        const reloaded = await ammoMod.reloadWeapon(trackedWeapon);
+        if (!spent || !reloaded) {
+          throw new Error(
+            `Smoke fire/reload failed on "${trackedWeapon.name}" (spent=${Boolean(spent)}, reloaded=${Boolean(reloaded)}).`
+          );
+        }
+        for (const m of [...g.messages.values()]) {
+          if (!beforeMsgs.has(m.id)) await m.delete();
+        }
+
+        // Dirty NPC vitality/wounds/defense/flags + unlinked NPC damageTrack (including `ignored`)
+        await special.update({
+          "system.vitality.value": 1,
+          "system.wounds.value": 2,
+          "system.defense.misc": 7,
+          "flags.spycraft2.smokeDirtyActor": true
+        });
+        await unlinkedTok.actor.update({
+          "system.damageTrack.accumulated": 9,
+          "system.damageTrack.failures": 1,
+          "system.damageTrack.state": "down",
+          "system.damageTrack.ignored": 2,
+          "flags.spycraft2.smokeDirtyUnlinked": true
+        });
+        await unlinkedTok.update({ hidden: true, "flags.spycraft2.smokeDirtyToken": true });
+
+        // Dirty Agent action dice, critical injury records, embedded Effect, and embedded Item (delete + add)
+        await p1.update({
+          "system.actionDice.value": 0,
+          "flags.spycraft2.smokeDirtyAgent": true,
+          "flags.spycraft2.criticalInjuryRolls": { smokeInj1: { id: "smokeInj1", state: "rolled" } }
+        });
+        await p1.createEmbeddedDocuments("ActiveEffect", [{ name: "Smoke Dirty Effect", statuses: ["shaken"] }]);
+        await special.createEmbeddedDocuments("ActiveEffect", [
+          { name: "Smoke Dirty Critical Injury", flags: { spycraft2: { criticalInjury: true } } }
+        ]);
+        const tempWeapon = special.items.find(i => i.type === "weapon");
+        if (tempWeapon) await special.deleteEmbeddedDocuments("Item", [tempWeapon.id]);
+
+        // Dirty combat round/turn and combatant initiative, hidden, defeated, and real system flags
+        await combat.update({ round: 3, turn: 2 });
+        await combatant.update({
+          initiative: 99,
+          hidden: true,
+          defeated: true,
+          "flags.spycraft2.actions": { half: 2 },
+          "flags.spycraft2.movement": { used: 25 },
+          "flags.spycraft2.readied": { active: true }
+        });
+
+        return {
+          weaponName: trackedWeapon.name,
+          afterFireLoaded: spent.shotsLoaded,
+          afterReloadLoaded: reloaded.shotsLoaded,
+          afterReloadSpare: reloaded.shotsSpare
+        };
+      }, fixtures);
+
+      const tReset = Date.now();
+      await resetFixtureHealth(gcClient.page, fixtures);
+      const resetMs = Date.now() - tReset;
+
+      const smokeOk = Boolean(
+        coreControlBaseline?.ready &&
+        fixtures.sampleAgentCount === 16 &&
+        fixtures.tokenCount >= 12 &&
+        fixtures.combatantCount >= 12
+      );
+      addCheck(report, {
+        gate: "harness",
+        id: "harness-smoke",
+        title: "Harness startup, core-only control world, fixture seeding, verification, and full reset proof",
+        status: smokeOk ? "pass" : "fail",
+        reason: smokeOk ? "" : "Harness smoke preconditions were not met.",
+        evidence: {
+          coreControlReady: Boolean(coreControlBaseline?.ready),
+          coreVersion: coreControlBaseline?.coreVersion ?? null,
+          sampleAgentCount: fixtures.sampleAgentCount,
+          tokenCount: fixtures.tokenCount,
+          combatantCount: fixtures.combatantCount,
+          resetMs,
+          smokeProof
+        },
+        durationMs: Date.now() - t0
+      });
+
+      await gcClient.context.close().catch(() => {});
+
+      // Any Spycraft-originated page or console error fails the run explicitly.
+      const sc2PageErrs = (report.pageErrors ?? []).filter(e => e.spycraftOriginated);
+      const sc2ConsoleErrs = (report.consoleErrors ?? []).filter(e => e.spycraftOriginated);
+      if (sc2PageErrs.length > 0 || sc2ConsoleErrs.length > 0) {
+        addCheck(report, {
+          gate: "harness",
+          id: "zero-spycraft-errors-all-gates",
+          title: "Zero Spycraft-originated page or console errors across all executed checks",
+          status: "fail",
+          reason: `Observed ${sc2PageErrs.length} Spycraft page error(s) and ${sc2ConsoleErrs.length} Spycraft console error(s) across executed checks.`,
+          evidence: { spycraftPageErrors: sc2PageErrs, spycraftConsoleErrors: sc2ConsoleErrs }
+        });
+      }
+    } else {
+      const runLiveGate1 = opts.gates.includes(1);
+      const runLiveGate2 = opts.gates.includes(2);
+      const runLiveGate3 = opts.gates.includes(3);
+      browser = await launchAcceptBrowser({ headed: opts.headed });
+
+      // Step 1: Run minimal synthetic core-only Foundry control world for Gate 1 and Gate 2 baseline.
       let coreControlBaseline = null;
       if (runLiveGate1 || runLiveGate2) {
+        coordinator.assertNotAborted("core-only control server start");
         console.log("Running core-only Foundry control world to capture replication baseline...");
         coreControlBaseline = await runCoreOnlyControlWorld({
           browser,
           dataDir: opts.dataDir,
           foundryAppPath: opts.foundryApp,
           report,
-          onRegisterCleanup: fn => {
-            activeCleanup = fn;
-          }
+          onRegisterCleanup: coordinator.registerCleanup
         });
         if (runLiveGate1) {
           await recordCoreOnlyControlCheck({ coreControlBaseline, report, only: opts.only });
@@ -144,19 +355,19 @@ async function main() {
       }
 
       // Step 2: Start disposable Spycraft 2.0 Foundry v14 server in the isolated dataDir.
+      coordinator.assertNotAborted("disposable Foundry server start");
       console.log(`Starting disposable Foundry v14 server in ${opts.dataDir}...`);
       foundry = await startDisposableFoundry({
         repoRoot: REPO_ROOT,
         dataDir: opts.dataDir,
         foundryAppPath: opts.foundryApp,
-        onRegisterCleanup: fn => {
-          activeCleanup = fn;
-        }
+        onRegisterCleanup: coordinator.registerCleanup
       });
       report.meta.foundryVersion = foundry.foundryVersion;
       report.meta.builtCommit = foundry.builtCommit;
+      const dirtyTag = foundry.gitDirty ? " [DIRTY]" : "";
       console.log(
-        `Foundry v${foundry.foundryVersion} ready at ${foundry.server.url} (served build ${foundry.builtCommit.slice(0, 8)})`
+        `Foundry v${foundry.foundryVersion} ready at ${foundry.server.url} (served build ${foundry.builtCommit.slice(0, 8)}${dirtyTag})`
       );
 
       // Gate 1 pre-seed empty-world matrix checks run before seeding the world.
@@ -172,7 +383,7 @@ async function main() {
 
       // Open GC1, seed all deterministic fixtures, and strictly verify them immediately.
       console.log("Seeding and verifying deterministic #834 live fixtures...");
-      const gcClient = await openClient(browser, {
+      let gcClient = await openClient(browser, {
         baseUrl: foundry.server.url,
         username: "Gamemaster",
         clientName: FIXTURE_NAMES.gc1,
@@ -182,12 +393,12 @@ async function main() {
       });
 
       const fixtures = await seedAcceptanceFixtures(gcClient.page, { initializeGcDice: !runLiveGate1 });
-      report.fixtures = fixtures;
+      const { seededBaseline: _omittedBaseline, ...publicFixtures } = fixtures;
+      report.fixtures = publicFixtures;
       console.log(
         `Fixtures verified: ${fixtures.sampleAgentCount} sample agents, ${fixtures.tokenCount} tokens, ${fixtures.combatantCount} combatants.`
       );
 
-      // Open Player1 (and Player2 for Gate 2) with raw CDP wire capture attached.
       const player1Client = await openClient(browser, {
         baseUrl: foundry.server.url,
         username: FIXTURE_NAMES.player1,
@@ -196,21 +407,6 @@ async function main() {
         noCanvas: false,
         viewport: { width: 1366, height: 768 }
       });
-      const player1Wire = await attachRawWireCapture(player1Client.cdp);
-
-      let player2Client = null;
-      let player2Wire = null;
-      if (runLiveGate2 || runLiveGate3) {
-        player2Client = await openClient(browser, {
-          baseUrl: foundry.server.url,
-          username: FIXTURE_NAMES.player2,
-          clientName: FIXTURE_NAMES.player2,
-          report,
-          noCanvas: false,
-          viewport: { width: 1366, height: 768 }
-        });
-        player2Wire = await attachRawWireCapture(player2Client.cdp);
-      }
 
       if (runLiveGate1) {
         console.log("Running Gate 1 populated layout checks...");
@@ -224,35 +420,47 @@ async function main() {
         });
       }
 
-      if (runLiveGate2) {
-        console.log("Running Gate 2 wire privacy checks...");
-        await runGate2PrivacyChecks({
-          gcPage: gcClient.page,
-          player1Client,
-          player2Client,
-          player1Wire,
-          player2Wire,
-          fixtures,
-          coreControlBaseline,
-          report,
-          only: opts.only
-        });
-      }
-
-      if (runLiveGate4) {
-        console.log("Running Gate 4 interaction budget checks...");
-        await runGate4BudgetChecks({
-          gcPage: gcClient.page,
-          player1Page: player1Client.page,
-          fixtures,
-          report,
-          only: opts.only
-        });
-      }
-
+      let player2Client = null;
       let gc2Client = null;
+      if (runLiveGate2 || runLiveGate3) {
+        player2Client = await openClient(browser, {
+          baseUrl: foundry.server.url,
+          username: FIXTURE_NAMES.player2,
+          clientName: FIXTURE_NAMES.player2,
+          report,
+          noCanvas: false,
+          viewport: { width: 1366, height: 768 }
+        });
+      }
+
+      if (runLiveGate2) {
+        if (runLiveGate1) {
+          await resetFixtureHealth(gcClient.page, fixtures, {
+            extraPages: [player1Client.page, player2Client.page]
+          });
+        }
+        const p1Wire = await attachRawWireCapture(player1Client.cdp);
+        const p2Wire = await attachRawWireCapture(player2Client.cdp);
+        try {
+          console.log("Running Gate 2 wire privacy checks...");
+          await runGate2PrivacyChecks({
+            gcPage: gcClient.page,
+            player1Client,
+            player2Client,
+            player1Wire: p1Wire,
+            player2Wire: p2Wire,
+            fixtures,
+            coreControlBaseline,
+            report,
+            only: opts.only
+          });
+        } finally {
+          p1Wire.detach();
+          p2Wire.detach();
+        }
+      }
+
       if (runLiveGate3) {
-        // Open GC2 only when Gate 3 starts so GC1 remains sole lead GM during Gates 1, 2, and 4.
         gc2Client = await openClient(browser, {
           baseUrl: foundry.server.url,
           username: FIXTURE_NAMES.gc2,
@@ -261,8 +469,13 @@ async function main() {
           noCanvas: false,
           viewport: { width: 1366, height: 768 }
         });
-        console.log("Running Gate 3 concurrency, invalidation & recovery checks...");
-        const gate3Clients = await runGate3ConcurrencyChecks({
+        if (runLiveGate1 || runLiveGate2) {
+          await resetFixtureHealth(gcClient.page, fixtures, {
+            extraPages: [player1Client.page, player2Client.page, gc2Client.page]
+          });
+        }
+        console.log("Running Gate 3 concurrency & recovery checks...");
+        const updatedGcs = await runGate3ConcurrencyChecks({
           browser,
           baseUrl: foundry.server.url,
           gcClient,
@@ -273,22 +486,21 @@ async function main() {
           report,
           only: opts.only
         });
-        if (gate3Clients?.gc2Client) gc2Client = gate3Clients.gc2Client;
+        gcClient = updatedGcs.gcClient;
+        gc2Client = updatedGcs.gc2Client;
       }
 
-      player1Wire.detach();
-      player2Wire?.detach();
-      await gc2Client?.context.close().catch(() => {});
-      await player2Client?.context.close().catch(() => {});
+      if (gc2Client) await gc2Client.context.close().catch(() => {});
+      if (player2Client) await player2Client.context.close().catch(() => {});
       await player1Client.context.close().catch(() => {});
       await gcClient.context.close().catch(() => {});
 
-      // Any Spycraft-originated page or console error in any gate (1-4) fails the run explicitly.
+      // Any Spycraft-originated page or console error across any executed gate fails the run explicitly.
       const sc2PageErrs = (report.pageErrors ?? []).filter(e => e.spycraftOriginated);
       const sc2ConsoleErrs = (report.consoleErrors ?? []).filter(e => e.spycraftOriginated);
       if (sc2PageErrs.length > 0 || sc2ConsoleErrs.length > 0) {
         addCheck(report, {
-          gate: opts.gates.at(-1) ?? 1,
+          gate: opts.gates[0] ?? 1,
           id: "zero-spycraft-errors-all-gates",
           title: "Zero Spycraft-originated page or console errors across all executed gates",
           status: "fail",
@@ -300,7 +512,7 @@ async function main() {
   } catch (err) {
     console.error(`Live acceptance fatal error: ${err.message}`);
     addCheck(report, {
-      gate: opts.gates[0] ?? 1,
+      gate: harnessSmoke ? "harness" : (opts.gates[0] ?? "harness"),
       id: "runner-fatal",
       title: "Live acceptance runner / fixture setup",
       status: "fail",
@@ -308,7 +520,19 @@ async function main() {
       evidence: { stack: String(err?.stack ?? "") }
     });
   } finally {
-    await cleanupAll();
+    try {
+      await coordinator.shutdown();
+    } catch (cleanupErr) {
+      console.error(`Live acceptance cleanup error: ${cleanupErr?.message ?? cleanupErr}`);
+      addCheck(report, {
+        gate: harnessSmoke ? "harness" : (opts.gates[0] ?? "harness"),
+        id: "runner-cleanup-fatal",
+        title: "Live acceptance server shutdown and isolated data directory removal",
+        status: "fail",
+        reason: cleanupErr?.message ?? String(cleanupErr),
+        evidence: { dataDir: opts.dataDir, stack: String(cleanupErr?.stack ?? "") }
+      });
+    }
     const { jsonPath, mdPath, summary } = writeReportFiles(outDir, report);
     console.log("");
     console.log(`Live acceptance complete: ${summary.ok ? "PASS" : "FAIL"}`);
