@@ -1197,7 +1197,7 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
       title: "GC Console clock advance (<= 1), Dramatic Conflict next stage (<= 1), and Wrap-up reach (<= 1)"
     },
     async () => {
-      let origTime = 0;
+      let origTime = null;
       let origMission = null;
       let origConflicts = null;
       let savedCombat = null;
@@ -1240,15 +1240,24 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         const afterTime = await gcPage.evaluate(() => Number(globalThis.game.time?.worldTime ?? 0));
 
         // Part B: Dramatic Conflict next stage (<= 1, 0 dialogs, 0 scroll) — between-fights Play view (#908)
+        const conflictSnapOrig = await gcPage.evaluate(fx => {
+          const g = globalThis.game;
+          const combat = g.combats.get(fx.combatId);
+          const combatObj = combat ? combat.toObject() : null;
+          if (combatObj) delete combatObj._id;
+          return {
+            prev: structuredClone(g.settings.get("spycraft2", "conflicts") ?? {}),
+            combatObj
+          };
+        }, fixtures);
+        origConflicts = conflictSnapOrig.prev;
+        savedCombat = conflictSnapOrig.combatObj;
         const conflictBefore = await gcPage.evaluate(async fx => {
           const { startConflict } = await import("/systems/spycraft2/module/rules/gc/conflict.mjs");
           const { saveConflict } = await import("/systems/spycraft2/module/apps/gc/state.mjs");
           const g = globalThis.game;
           const combat = g.combats.get(fx.combatId);
-          const combatObj = combat ? combat.toObject() : null;
-          if (combatObj) delete combatObj._id;
           if (combat) await combat.delete();
-          const prev = structuredClone(g.settings.get("spycraft2", "conflicts") ?? {});
           const created = {
             ...startConflict("chase", {
               name: "Gate 4 Chase",
@@ -1258,10 +1267,8 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
             step: "outside"
           };
           await saveConflict("g4-chase", created);
-          return { id: "g4-chase", round: Number(created.round ?? 1), prev, combatObj };
+          return { id: "g4-chase", round: Number(created.round ?? 1) };
         }, fixtures);
-        origConflicts = conflictBefore.prev;
-        savedCombat = conflictBefore.combatObj;
         const playTab = gcPage.locator('.gc-console button[data-action="shellView"][data-view="play"]:visible').first();
         if ((await playTab.count()) > 0) {
           await playTab.click({ timeout: 4000 }).catch(() => {});
@@ -1386,8 +1393,10 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           .evaluate(
             async ({ t, m }) => {
               const g = globalThis.game;
-              const delta = t - Number(g.time?.worldTime ?? 0);
-              if (delta !== 0) await g.time.advance(delta);
+              if (t !== null) {
+                const delta = t - Number(g.time?.worldTime ?? 0);
+                if (delta !== 0) await g.time.advance(delta);
+              }
               if (m) await g.settings.set("spycraft2", "mission", m);
             },
             { t: origTime, m: origMission }
@@ -1416,51 +1425,59 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         });
         origState = await gcPage.evaluate(async fx => {
           const g = globalThis.game;
-          const { setSceneState, getSceneState } = await import("/systems/spycraft2/module/apps/gc/state.mjs");
+          const { getSceneState } = await import("/systems/spycraft2/module/apps/gc/state.mjs");
           const origMission = structuredClone(g.settings.get("spycraft2", "mission") ?? {});
           const origSceneState = structuredClone(getSceneState());
           const origActiveId = g.scenes.active?.id ?? fx.scenes.tactical;
           const combat = g.combats.get(fx.combatId);
           const savedCombat = combat ? combat.toObject() : null;
           if (savedCombat) delete savedCombat._id;
-          if (combat) await combat.delete();
-
-          const mission = structuredClone(origMission);
-          mission.status = "active";
-          mission.storyScenes = {
-            scene1: {
-              id: "scene1",
-              kind: "scene",
-              number: 1,
-              title: "Harbor Approach",
-              maps: [fx.scenes.tactical],
-              played: { order: 1, counted: true }
-            },
-            scene2: {
-              id: "scene2",
-              kind: "scene",
-              number: 2,
-              title: "Dockside Warehouse",
-              maps: [fx.scenes.gridless],
-              played: null
-            },
-            scene3: {
-              id: "scene3",
-              kind: "scene",
-              number: 3,
-              title: "Roof Extraction",
-              maps: [fx.scenes.tactical],
-              played: null
-            }
-          };
-          await g.settings.set("spycraft2", "mission", mission);
-          await setSceneState({ ...(origSceneState ?? {}), storySceneId: "scene1" });
-          const { openGCConsole } = await import("/systems/spycraft2/module/apps/gc/console.mjs");
-          const pop = await openGCConsole({ window: true });
-          pop?.setPosition?.({ top: 40, height: "auto" });
           return { origMission, origSceneState, origActiveId, savedCombat };
         }, fixtures);
         switchedScene = true;
+        await gcPage.evaluate(
+          async ({ fx, origMission, origSceneState }) => {
+            const g = globalThis.game;
+            const { setSceneState } = await import("/systems/spycraft2/module/apps/gc/state.mjs");
+            const combat = g.combats.get(fx.combatId);
+            if (combat) await combat.delete();
+
+            const mission = structuredClone(origMission);
+            mission.status = "active";
+            mission.storyScenes = {
+              scene1: {
+                id: "scene1",
+                kind: "scene",
+                number: 1,
+                title: "Harbor Approach",
+                maps: [fx.scenes.tactical],
+                played: { order: 1, counted: true }
+              },
+              scene2: {
+                id: "scene2",
+                kind: "scene",
+                number: 2,
+                title: "Dockside Warehouse",
+                maps: [fx.scenes.gridless],
+                played: null
+              },
+              scene3: {
+                id: "scene3",
+                kind: "scene",
+                number: 3,
+                title: "Roof Extraction",
+                maps: [fx.scenes.tactical],
+                played: null
+              }
+            };
+            await g.settings.set("spycraft2", "mission", mission);
+            await setSceneState({ ...(origSceneState ?? {}), storySceneId: "scene1" });
+            const { openGCConsole } = await import("/systems/spycraft2/module/apps/gc/console.mjs");
+            const pop = await openGCConsole({ window: true });
+            pop?.setPosition?.({ top: 40, height: "auto" });
+          },
+          { fx: fixtures, origMission: origState.origMission, origSceneState: origState.origSceneState }
+        );
         await gcPage.waitForTimeout(550);
 
         const storyPlayTab = gcPage
@@ -1561,8 +1578,9 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
             .evaluate(
               async ({ fx, st }) => {
                 const g = globalThis.game;
+                const { setSceneState } = await import("/systems/spycraft2/module/apps/gc/state.mjs");
                 await g.settings.set("spycraft2", "mission", st.origMission);
-                await g.settings.set("spycraft2", "sceneState", st.origSceneState);
+                if (st.origSceneState) await setSceneState(st.origSceneState);
                 await g.scenes.get(st.origActiveId)?.activate?.();
                 await g.scenes.get(fx.scenes.tactical)?.view?.();
                 if (st.savedCombat) {
@@ -2273,36 +2291,46 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         // Part B: Prepared NPC placement via real GC Console Play button (<= 2) + Escape cancel with zero writes!
         origPlaceState = await gcPage.evaluate(async fx => {
           const g = globalThis.game;
+          const { getSceneState } = await import("/systems/spycraft2/module/apps/gc/state.mjs");
           const c = g.combats.get(fx.combatId);
           const savedCombat = c ? c.toObject() : null;
           if (savedCombat) delete savedCombat._id;
-          if (c) await c.delete();
-          const { setSceneState, getSceneState } = await import("/systems/spycraft2/module/apps/gc/state.mjs");
-          const origMission = structuredClone(g.settings.get("spycraft2", "mission") ?? {});
-          const origSceneState = structuredClone(getSceneState());
-          const npc = g.actors.get(fx.npcs.ungradedStandard);
-          const next = structuredClone(origMission);
-          next.status = "active";
-          next.antagonists = [...(next.antagonists ?? []), { key: "g4-prep-npc", uuid: npc.uuid, name: npc.name }];
-          next.storyScenes = {
-            ...(next.storyScenes ?? {}),
-            g4PlaceScene: {
-              id: "g4PlaceScene",
-              kind: "scene",
-              number: 99,
-              title: "Gate 4 Placement Scene",
-              maps: [fx.scenes.tactical],
-              antagonists: [{ key: "g4-prep-npc", place: 5, map: fx.scenes.tactical }],
-              played: { order: 99, counted: true }
-            }
+          return {
+            savedCombat,
+            origMission: structuredClone(g.settings.get("spycraft2", "mission") ?? {}),
+            origSceneState: structuredClone(getSceneState())
           };
-          await g.settings.set("spycraft2", "mission", next);
-          await setSceneState({ ...(origSceneState ?? {}), storySceneId: "g4PlaceScene" });
-          const { openGCConsole } = await import("/systems/spycraft2/module/apps/gc/console.mjs");
-          const pop = await openGCConsole({ window: true });
-          pop?.setPosition?.({ left: 40, top: 20, height: 420 });
-          return { savedCombat, origMission, origSceneState };
         }, fixtures);
+        await gcPage.evaluate(
+          async ({ fx, origMission, origSceneState }) => {
+            const g = globalThis.game;
+            const { setSceneState } = await import("/systems/spycraft2/module/apps/gc/state.mjs");
+            const c = g.combats.get(fx.combatId);
+            if (c) await c.delete();
+            const npc = g.actors.get(fx.npcs.ungradedStandard);
+            const next = structuredClone(origMission);
+            next.status = "active";
+            next.antagonists = [...(next.antagonists ?? []), { key: "g4-prep-npc", uuid: npc.uuid, name: npc.name }];
+            next.storyScenes = {
+              ...(next.storyScenes ?? {}),
+              g4PlaceScene: {
+                id: "g4PlaceScene",
+                kind: "scene",
+                number: 99,
+                title: "Gate 4 Placement Scene",
+                maps: [fx.scenes.tactical],
+                antagonists: [{ key: "g4-prep-npc", place: 5, map: fx.scenes.tactical }],
+                played: { order: 99, counted: true }
+              }
+            };
+            await g.settings.set("spycraft2", "mission", next);
+            await setSceneState({ ...(origSceneState ?? {}), storySceneId: "g4PlaceScene" });
+            const { openGCConsole } = await import("/systems/spycraft2/module/apps/gc/console.mjs");
+            const pop = await openGCConsole({ window: true });
+            pop?.setPosition?.({ left: 40, top: 20, height: 420 });
+          },
+          { fx: fixtures, origMission: origPlaceState.origMission, origSceneState: origPlaceState.origSceneState }
+        );
         await gcPage.waitForTimeout(450);
         const playTab = gcPage.locator('.gc-console button[data-action="shellView"][data-view="play"]:visible').first();
         if ((await playTab.count()) > 0) {
