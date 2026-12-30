@@ -94,10 +94,15 @@ async function captureRecipientCards(page, msgIds) {
  * Verify Player 1 and Player 2 see identical, non-empty, privacy-clean shared card text,
  * and that owner-only buttons (Send Defense / Adjust) appear only for a player who owns the target.
  */
-function recipientCardsMatch(p1Cards, p2Cards, { expectResolved = null, expectedTotal = null } = {}) {
+function recipientCardsMatch(
+  p1Cards,
+  p2Cards,
+  { expectResolved = null, expectedTotal = null, expectedCount = null } = {}
+) {
   if (!Array.isArray(p1Cards) || !Array.isArray(p2Cards) || p1Cards.length === 0 || p1Cards.length !== p2Cards.length) {
     return false;
   }
+  if (expectedCount !== null && p1Cards.length !== expectedCount) return false;
   const hasOwnerControls = c => (c.buttons ?? []).some(b => /Send Defense|Adjust/i.test(b));
   const nonOwnerButtons = c => (c.buttons ?? []).filter(b => !/Send Defense|Adjust|→/i.test(b));
   return p1Cards.every((c1, i) => {
@@ -1579,6 +1584,7 @@ export async function runGate3Part2Checks({
               origTotal: msg?.rolls?.[0]?.total ?? null,
               journalKeys: Object.keys(entries),
               msgCount: g.messages.size,
+              msgIds: [...g.messages.keys()],
               ammo: [...(atk?.items ?? [])]
                 .filter(i => i.type === "weapon")
                 .map(w => ({ id: w.id, loaded: w.system?.shotsLoaded ?? null })),
@@ -1724,12 +1730,13 @@ export async function runGate3Part2Checks({
         }
 
         const failover = await standby.page.evaluate(
-          async ({ fx, mId, tId, prevKeys, origTotal }) => {
+          async ({ fx, mId, tId, prevKeys, prevMsgIds, origTotal }) => {
             const { isLeadGM } = await import("/systems/spycraft2/module/writers.mjs");
             const { getOperationJournal } = await import("/systems/spycraft2/module/services/operation-journal.mjs");
             const g = globalThis.game;
             const entries = ((await getOperationJournal().readAll()) ?? {}).entries ?? {};
             const prevSet = new Set(prevKeys);
+            const prevMsgSet = new Set(prevMsgIds);
             const newKeys = Object.keys(entries).filter(k => !prevSet.has(k));
             const msg = g.messages.get(mId);
             const atk = g.actors.get(fx.npcs.special);
@@ -1744,6 +1751,13 @@ export async function runGate3Part2Checks({
               entryStates: Object.fromEntries(newKeys.map(k => [k, entries[k]?.state ?? null])),
               entryState: newKeys.length === 1 ? (entries[newKeys[0]]?.state ?? null) : null,
               msgCountAfter: g.messages.size,
+              addedMessages: [...g.messages.values()]
+                .filter(m => !prevMsgSet.has(m.id))
+                .map(m => ({
+                  id: m.id,
+                  isUndo: Boolean(m.flags?.spycraft2?.undo),
+                  undoLabel: m.flags?.spycraft2?.undo?.label ?? null
+                })),
               ammoAfter: [...(atk?.items ?? [])]
                 .filter(i => i.type === "weapon")
                 .map(w => ({ id: w.id, loaded: w.system?.shotsLoaded ?? null })),
@@ -1761,6 +1775,7 @@ export async function runGate3Part2Checks({
             mId: rolled.msgId,
             tId: tgtTokId,
             prevKeys: preSnap.journalKeys,
+            prevMsgIds: preSnap.msgIds,
             origTotal: preSnap.origTotal
           }
         );
@@ -1770,19 +1785,34 @@ export async function runGate3Part2Checks({
         ]);
 
         const playersParity =
-          recipientCardsMatch(p1Before, p2Before, { expectResolved: false, expectedTotal: preSnap.origTotal }) &&
-          recipientCardsMatch(p1After, p2After, { expectResolved: true, expectedTotal: preSnap.origTotal }) &&
+          recipientCardsMatch(p1Before, p2Before, {
+            expectResolved: false,
+            expectedTotal: preSnap.origTotal,
+            expectedCount: 1
+          }) &&
+          recipientCardsMatch(p1After, p2After, {
+            expectResolved: true,
+            expectedTotal: preSnap.origTotal,
+            expectedCount: 1
+          }) &&
           p1After[0].visibleText !== p1Before[0].visibleText;
+        const hadFlatFootedBefore = preSnap.tgtEffects.some(
+          e => e.statuses.length === 1 && e.statuses[0] === "flat-footed"
+        );
         const expectedEffectsAfter = preSnap.tgtEffects.filter(
           e => !(e.statuses.length === 1 && e.statuses[0] === "flat-footed")
         );
+        const addedMsgsOk =
+          failover.addedMessages.length === 1 &&
+          failover.addedMessages[0].isUndo === true &&
+          failover.msgCountAfter === preSnap.msgCount + 1;
         const targetStateExact =
+          hadFlatFootedBefore &&
           preSnap.tgtVit === failover.tgtVitAfter &&
           preSnap.tgtWnd === failover.tgtWndAfter &&
           JSON.stringify(preSnap.tgtDamageTrack) === JSON.stringify(failover.tgtDamageTrackAfter) &&
-          (JSON.stringify(preSnap.tgtEffects) === JSON.stringify(failover.tgtEffectsAfter) ||
-            JSON.stringify(expectedEffectsAfter) === JSON.stringify(failover.tgtEffectsAfter)) &&
-          failover.msgCountAfter <= preSnap.msgCount + 1;
+          JSON.stringify(expectedEffectsAfter) === JSON.stringify(failover.tgtEffectsAfter) &&
+          addedMsgsOk;
 
         const ok =
           intermediate.observed &&
@@ -2354,20 +2384,30 @@ export async function runGate3Part2Checks({
             const g = globalThis.game;
             const combat = g.combats.get(cid);
             const tokUuid = g.messages.get(cId)?.flags?.spycraft2?.suppression?.tokenUuid ?? null;
-            if (combat.round < expRound) {
-              await combat.nextRound();
-              await new Promise(r => setTimeout(r, 350));
-            }
             const shooterTurn = tokUuid ? combat.turns.findIndex(t => t.token?.uuid === tokUuid) : -1;
             const targetTurn = shooterTurn >= 0 ? shooterTurn : expTurn;
-            // Check one turn BEFORE expiry (if targetTurn > 0, turn = targetTurn - 1 in expRound)
-            let regionPresentOneTurnBefore = true;
-            if (targetTurn > 0) {
-              if (combat.turn !== targetTurn - 1) {
+            // Always observe the zone one turn BEFORE expiry (last turn of expRound - 1 when targetTurn === 0,
+            // or turn = targetTurn - 1 in expRound when targetTurn > 0), then advance via real nextTurn().
+            let regionPresentOneTurnBefore;
+            if (targetTurn === 0) {
+              if (combat.round !== expRound - 1 || combat.turn !== combat.turns.length - 1) {
+                await combat.update({ round: expRound - 1, turn: combat.turns.length - 1 });
+                await new Promise(r => setTimeout(r, 350));
+              }
+              regionPresentOneTurnBefore = Boolean(await globalThis.fromUuid(rUuid));
+              await combat.nextTurn();
+              await new Promise(r => setTimeout(r, 500));
+            } else {
+              if (combat.round < expRound) {
+                await combat.update({ round: expRound, turn: targetTurn - 1 });
+                await new Promise(r => setTimeout(r, 350));
+              } else if (combat.turn !== targetTurn - 1) {
                 await combat.update({ turn: targetTurn - 1 });
                 await new Promise(r => setTimeout(r, 350));
               }
               regionPresentOneTurnBefore = Boolean(await globalThis.fromUuid(rUuid));
+              await combat.nextTurn();
+              await new Promise(r => setTimeout(r, 500));
             }
             if (combat.turn !== targetTurn) {
               await combat.update({ turn: targetTurn });
