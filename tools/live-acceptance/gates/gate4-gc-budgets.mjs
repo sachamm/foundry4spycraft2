@@ -1428,7 +1428,7 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
               Boolean(globalThis.game.scenes.get(gridlessId)?.active) &&
               Boolean(globalThis.canvas?.ready),
             fixtures.scenes.gridless,
-            { timeout: 12000 }
+            { timeout: 20000 }
           )
           .catch(() => {});
         const ordSnap = mergeDomIntoCounter(ordCounter, await readDomAccounting(gcPage));
@@ -1962,7 +1962,7 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
                   Object.keys(globalThis.game.messages.get(id)?.flags?.spycraft2?.damageAppliedBy ?? {}).length === 1
               ),
             dmgCards.map(c => c.id),
-            { timeout: 10000 }
+            { timeout: 20000 }
           )
           .catch(() => {});
 
@@ -2500,7 +2500,8 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
             await a.update({ x: 300, y: 1100, elevation: 0 }, { animate: false, teleport: true });
             await d.update({ x: 400, y: 1100, elevation: 0 }, { animate: false, teleport: true });
           }
-          await g.actors.get(fx.p1SampleId)?.sheet?.render?.({ force: true });
+          const sheet = await g.actors.get(fx.p1SampleId)?.sheet?.render?.({ force: true });
+          sheet?.setPosition?.({ top: 40, height: "auto" });
         }, fixtures);
         await gcPage.waitForTimeout(450);
         // Switch to Skills tab outside count if Athletics isn't pinned on Play tab
@@ -2514,6 +2515,11 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
             await gcPage.waitForTimeout(300);
           }
         }
+        await gcPage.evaluate(() => {
+          for (const el of document.querySelectorAll(".spycraft2.sheet.agent, .spycraft2.sheet.agent *")) {
+            if (el.scrollTop) el.scrollTop = 0;
+          }
+        });
         await setForcedD20(gcPage, 18);
         const beforeManIds = await gcPage.evaluate(() => [...globalThis.game.messages.keys()]);
         const manCounter = createInteractionCounter("GC1-opposed-maneuver");
