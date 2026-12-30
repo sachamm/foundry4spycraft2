@@ -45,8 +45,17 @@ import { availableCheckBonusPools, availableThreatBonusPools } from "../rules/bo
 import { applyUndo } from "./undo.mjs";
 import { actionDieBoostPlan, spendOrderApplying, spendOrderLimit, spendOrderOpen } from "../rules/action-dice.mjs";
 import { applySpendOrder, withdrawSpendOrder } from "./spend-order.mjs";
-import { criticalFundingReason, criticalHitChoices } from "../rules/critical-effects.mjs";
+import {
+  applyCriticalChoice,
+  criticalFundingReason,
+  criticalHitChoices,
+  presetForTarget
+} from "../rules/critical-effects.mjs";
 import { criticalPlan } from "../rules/criticals.mjs";
+import { cleaveLegacyTargetEligible } from "../rules/cleave.mjs";
+import { currentCampaignRules } from "../rules/gc/campaign.mjs";
+import { skipDialog } from "./remembered-choices.mjs";
+import { readSetting } from "../settings.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { renderCheckGuidance } from "../rolls/chat-guidance.mjs";
 import { tidyFormulaText } from "../rules/formula-text.mjs";
@@ -495,6 +504,85 @@ core("spendOrderControl", 9132, ctx => {
   ];
 });
 
+const STANDARD_CRITICAL_PRESETS = new Set(["hit.wounds", "hit.ouchAtZero", "hit.saves1"]);
+
+function quickCriticalEffectLabel(presetId) {
+  if (presetId === "hit.wounds") return loc`damage goes to wounds`;
+  if (presetId === "hit.ouchAtZero") return loc`Table of Ouch injury`;
+  if (presetId === "hit.saves1") return loc`1 failed Damage save`;
+  return "";
+}
+
+function quickCriticalHint({ presetId, cost, surcharge = 0, shakenLabel = "" }) {
+  const effectLabel = quickCriticalEffectLabel(presetId);
+  if (!effectLabel) return "";
+  const noun = countNoun(cost, loc`action die`, loc`action dice`);
+  const costText = surcharge > 0 ? loc`${cost} ${noun}, ${shakenLabel} +${surcharge}` : loc`${cost} ${noun}`;
+  return readSetting("skipRollDialogs", false) === true
+    ? loc`Click activates immediately: ${effectLabel} (${costText}). Shift-click to open the dialog.`
+    : loc`Shift-click activates immediately: ${effectLabel} (${costText}). Click to open the dialog.`;
+}
+
+function quickAgentCritical(actor, check, message) {
+  if (
+    actor?.type !== "agent" ||
+    check?.checkKind !== "attack" ||
+    !check.threatConfirmed ||
+    check.errorConfirmed ||
+    check.criticalSuccess ||
+    check.criticalFailure ||
+    check.criticalDeclined ||
+    check.resolved ||
+    check.superseded ||
+    damageStarted(message)
+  )
+    return null;
+  const preset = presetForTarget(check, criticalHitChoices(check, { targetOnly: true }));
+  if (!preset || !STANDARD_CRITICAL_PRESETS.has(preset.id)) return null;
+  const system = actor.system ?? {};
+  const needsMostLethal =
+    typeof check.attackContext?.vehicleMounted !== "boolean" &&
+    (system.classOptionSelections ?? []).some(e => e.classId === "wheelman" && e.name === "Most Lethal");
+  if (needsMostLethal || cleaveLegacyTargetEligible(system, check)) return null;
+  let applied;
+  try {
+    applied = applyCriticalChoice(check, {
+      kind: "success",
+      preset: preset.id,
+      beforeDamage: true,
+      effectConfirmed: true
+    });
+  } catch {
+    return null;
+  }
+  const fundingSystem = actor.actionDiceFundingSystem ?? system;
+  const plan = criticalPlan(system, check, {
+    ...applied,
+    samePayer: true,
+    available: Number.MAX_SAFE_INTEGER,
+    campaignEffects: currentCampaignRules().effects
+  });
+  if (plan.blocked) return null;
+  const priced = shakenActionDieCost(fundingSystem, { baseCost: plan.cost });
+  if (priced.blocked) return null;
+  const available = fundingSystem?.actionDice?.value ?? system.actionDice?.value ?? 0;
+  if (priced.cost > 0 && (!Number.isSafeInteger(available) || available < priced.cost)) return null;
+  const shaken = shakenRules(fundingSystem);
+  return {
+    preset,
+    plan,
+    cost: priced.cost,
+    surcharge: priced.surcharge ?? 0,
+    shakenLabel: shaken.label ?? "",
+    hint: quickCriticalHint({
+      presetId: preset.id,
+      cost: priced.cost,
+      surcharge: priced.surcharge ?? 0,
+      shakenLabel: shaken.label ?? ""
+    })
+  };
+}
+
 core("criticalControl", 9130, ctx => {
   const { message, check, actor } = ctx;
   if (actor.type === "agent" && !(ctx.user ?? globalThis.game?.user)?.isGM) return null;
@@ -529,9 +617,21 @@ core("criticalControl", 9130, ctx => {
       : loc`Activate critical failure… (an opponent pays)`;
   // An attack's threat comes before its damage: activating it is the card's next step, since rolling damage first
   // gives it up.
+  const quick = quickAgentCritical(actor, check, message);
   const controls = card(
     label,
-    () => actor.activateCritical(message),
+    event => {
+      const liveCheck = message.flags?.spycraft2 ?? check;
+      const fast = skipDialog(event) ? quickAgentCritical(actor, liveCheck, message) : null;
+      if (fast)
+        return actor.activateCritical(message, {
+          kind: "success",
+          preset: fast.preset.id,
+          beforeDamage: true,
+          effectConfirmed: true
+        });
+      return actor.activateCritical(message);
+    },
     check.checkKind === "attack" ? "primary" : undefined
   );
   let funding = criticalFundingReason(fundingSystem, check, {
@@ -575,6 +675,7 @@ core("criticalControl", 9130, ctx => {
   if (controls[0]) {
     controls[0].gcStep = true;
     controls[0].gcOptional = true;
+    if (!funding && quick?.hint) controls[0].hint = quick.hint;
   }
   if (funding) {
     controls[0].disabled = funding;
