@@ -552,6 +552,7 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
           g.user?.updateTokenTargets?.([]);
           const actor = g.actors.get(fx.p1SampleId);
           await actor.sheet.render({ force: true });
+          actor.sheet.setPosition?.({ left: 40, top: 50 });
           const scroller = actor.sheet.element?.querySelector?.(".window-content");
           if (scroller) scroller.scrollTop = 0;
           return [...g.messages.keys()];

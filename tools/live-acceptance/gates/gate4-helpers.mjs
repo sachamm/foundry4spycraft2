@@ -137,8 +137,8 @@ export async function targetTokenOnCanvas(page, tokenId, counter, label = "canva
     const view = globalThis.canvas?.app?.canvas ?? globalThis.canvas?.app?.view;
     const r = view?.getBoundingClientRect?.() ?? { width: 1366, height: 768 };
     const candidates = [];
-    for (const sy of [180, 340, 500, 620]) {
-      for (const sx of [240, 380, 520, 660, 800]) {
+    for (const sy of [100, 180, 340, 500, 620, 690]) {
+      for (const sx of [120, 240, 380, 520, 660, 800, 920, 1000]) {
         candidates.push({ sx, sy });
       }
     }
