@@ -1479,10 +1479,15 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         await clickTracked(gcPage, nextBtn, ordCounter, "ordinary-next-story-scene");
         await gcPage
           .waitForFunction(
-            gridlessId =>
-              Boolean(globalThis.game.settings.get("spycraft2", "mission")?.storyScenes?.scene2?.played) &&
-              Boolean(globalThis.game.scenes.get(gridlessId)?.active) &&
-              Boolean(globalThis.canvas?.ready),
+            async gridlessId => {
+              const { storySceneInPlay } = await import("/systems/spycraft2/module/apps/gc/missions/plans/closing.mjs");
+              const { getSceneState } = await import("/systems/spycraft2/module/apps/gc/state.mjs");
+              return (
+                storySceneInPlay(globalThis.game.settings.get("spycraft2", "mission"), getSceneState()) === "scene2" &&
+                Boolean(globalThis.game.scenes.get(gridlessId)?.active) &&
+                Boolean(globalThis.canvas?.ready)
+              );
+            },
             fixtures.scenes.gridless,
             { timeout: 20000 }
           )
@@ -1512,10 +1517,17 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           }
           await gcPage
             .waitForFunction(
-              tacticalId =>
-                Boolean(globalThis.game.settings.get("spycraft2", "mission")?.storyScenes?.scene3?.played) &&
-                Boolean(globalThis.game.scenes.get(tacticalId)?.active) &&
-                Boolean(globalThis.canvas?.ready),
+              async tacticalId => {
+                const { storySceneInPlay } =
+                  await import("/systems/spycraft2/module/apps/gc/missions/plans/closing.mjs");
+                const { getSceneState } = await import("/systems/spycraft2/module/apps/gc/state.mjs");
+                return (
+                  storySceneInPlay(globalThis.game.settings.get("spycraft2", "mission"), getSceneState()) ===
+                    "scene3" &&
+                  Boolean(globalThis.game.scenes.get(tacticalId)?.active) &&
+                  Boolean(globalThis.canvas?.ready)
+                );
+              },
               fixtures.scenes.tactical,
               { timeout: 20000 }
             )
@@ -1940,6 +1952,7 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           .locator(`#chat .chat-log .chat-message[data-message-id="${setup.atkMsgId}"] button`)
           .filter({ hasText: /Roll.*damage|Roll \d/i })
           .first();
+        await rollBtn.waitFor({ state: "visible", timeout: 8000 }).catch(() => {});
         if ((await rollBtn.count()) === 0) {
           const atkFlags = await gcPage.evaluate(
             id => ({
