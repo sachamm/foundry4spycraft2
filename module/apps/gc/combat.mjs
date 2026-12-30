@@ -298,9 +298,10 @@ export function fluidCombatClass(Base, { canAdvance = () => true } = {}) {
   return class extends Base {
     async nextTurn({ spycraft2Checked = false } = {}) {
       if (advancing.has(this)) return this;
-      if (!spycraft2Checked && !canAdvance(this, { ownTurn: !game.user?.isGM })) return this;
       advancing.add(this);
       try {
+        if (settling.has(this.id)) await fluidRoundSettled();
+        if (!spycraft2Checked && !canAdvance(this, { ownTurn: !game.user?.isGM })) return this;
         let result = await super.nextTurn();
         for (
           let skipped = 0;
@@ -2356,7 +2357,9 @@ export async function delayCombatant(combatant, counts = null) {
  * Step back one turn. The first turn of round 1 is as far back as a fight goes: stepping past it would un-start the
  * fight, and starting it again would mark everyone flat-footed a second time.
  */
-export function stepBackTurn(combat) {
+export async function stepBackTurn(combat) {
+  if (!combat?.started) return null;
+  if (settling.has(combat.id)) await fluidRoundSettled();
   if (!combat?.started) return null;
   if (combat.round <= 1 && !(combat.turn > 0)) {
     ui.notifications.info(loc`This is the first turn of the fight.`);
