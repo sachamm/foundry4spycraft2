@@ -1668,3 +1668,395 @@ test("the roller can request a paid threat activation from an empty ordinary bal
     delete game.time;
   }
 });
+
+test("Shift-click on agent attack threat activates standard critical preset in one click (#911)", async t => {
+  const priorFromUuid = globalThis.fromUuidSync;
+  const priorUser = game.user;
+  t.after(() => {
+    globalThis.fromUuidSync = priorFromUuid;
+    game.user = priorUser;
+  });
+  game.user = { isGM: true };
+
+  const targets = {
+    "Actor.specialAlive": { type: "agent", uuid: "Actor.specialAlive", system: { vitality: { value: 12 } } },
+    "Actor.specialZero": { type: "agent", uuid: "Actor.specialZero", system: { vitality: { value: 0 } } },
+    "Actor.standardNpc": { type: "npc", uuid: "Actor.standardNpc", system: { npcType: "standard" } }
+  };
+  globalThis.fromUuidSync = uuid => targets[uuid] ?? actor;
+
+  const getCriticalControl = (msg, currentActor = actor) =>
+    rollPipeline
+      .chatControls({
+        message: msg,
+        check: msg.flags.spycraft2,
+        actor: currentActor,
+        user: { isGM: true },
+        checkKind: msg.flags.spycraft2.checkKind
+      })
+      .find(c => c.id === "criticalControl");
+
+  const cases = [
+    {
+      name: "Special target with vitality > 0",
+      targetUuid: "Actor.specialAlive",
+      preset: "hit.wounds",
+      hintMatch: /Shift-click.*wounds.*1 action die/i
+    },
+    {
+      name: "Special target at 0 vitality",
+      targetUuid: "Actor.specialZero",
+      preset: "hit.ouchAtZero",
+      hintMatch: /Shift-click.*Table of Ouch.*1 action die/i
+    },
+    {
+      name: "Standard target",
+      targetUuid: "Actor.standardNpc",
+      preset: "hit.saves1",
+      hintMatch: /Shift-click.*1 failed Damage save.*1 action die/i
+    }
+  ];
+
+  for (const tc of cases) {
+    actor = makeActor({ system: { actionDice: { value: 3, die: 4 }, classLevels: {}, activeFeatNames: [] } });
+    const msg = message({
+      checkKind: "attack",
+      threatConfirmed: true,
+      successConfirmed: true,
+      attackResolution: { hit: true, targetUuid: tc.targetUuid }
+    });
+    const control = getCriticalControl(msg);
+    assert.ok(control, tc.name);
+    assert.equal(control.label, "Activate critical hit…", tc.name);
+    assert.match(control.hint ?? "", tc.hintMatch, tc.name);
+
+    await control.run({ shiftKey: true });
+    assert.equal(actor.calls.length, 1, tc.name);
+    assert.equal(actor.calls[0][0], "activateCritical", tc.name);
+    assert.equal(actor.calls[0][1], msg, tc.name);
+    assert.deepEqual(
+      actor.calls[0][2],
+      { kind: "success", preset: tc.preset, beforeDamage: true, effectConfirmed: true },
+      tc.name
+    );
+
+    // Plain click continues to open the existing activation dialog unchanged.
+    actor.calls.length = 0;
+    await control.run({ shiftKey: false });
+    assert.equal(actor.calls.length, 1, `${tc.name} plain click`);
+    assert.equal(actor.calls[0][0], "activateCritical", `${tc.name} plain click`);
+    assert.equal(actor.calls[0][2], undefined, `${tc.name} plain click opens dialog`);
+  }
+
+  // Shaken II (+1 surcharge) with enough ordinary dice: 2 action dice named in hint, Shift-click commits directly.
+  actor = makeActor({
+    system: {
+      actionDice: { value: 3, die: 4 },
+      conditionContext: { shakenGrade: 2 },
+      classLevels: {},
+      activeFeatNames: []
+    }
+  });
+  const shakenMsg = message({
+    checkKind: "attack",
+    threatConfirmed: true,
+    successConfirmed: true,
+    attackResolution: { hit: true, targetUuid: "Actor.specialAlive" }
+  });
+  const shakenControl = getCriticalControl(shakenMsg);
+  assert.match(shakenControl.hint ?? "", /Shift-click.*wounds.*2 action dice.*Shaken II \+1/i);
+  await shakenControl.run({ shiftKey: true });
+  assert.deepEqual(actor.calls[0][2], {
+    kind: "success",
+    preset: "hit.wounds",
+    beforeDamage: true,
+    effectConfirmed: true
+  });
+
+  // Shaken II with only 1 ordinary die: cannot cover 2-die cost, no 1-click hint and Shift-click opens dialog.
+  actor = makeActor({
+    system: {
+      actionDice: { value: 1, die: 4 },
+      conditionContext: { shakenGrade: 2 },
+      classLevels: {},
+      activeFeatNames: []
+    }
+  });
+  const shortShaken = getCriticalControl(shakenMsg);
+  assert.equal(shortShaken.hint, undefined);
+  await shortShaken.run({ shiftKey: true });
+  assert.equal(actor.calls[0][2], undefined);
+});
+
+test("agent Shift-click critical activation falls back to dialog on ambiguous cases (#911)", async t => {
+  const priorFromUuid = globalThis.fromUuidSync;
+  const priorUser = game.user;
+  t.after(() => {
+    globalThis.fromUuidSync = priorFromUuid;
+    game.user = priorUser;
+  });
+  game.user = { isGM: true };
+
+  const target = { type: "agent", uuid: "Actor.specialAlive", system: { vitality: { value: 10 } } };
+  globalThis.fromUuidSync = uuid => (uuid === target.uuid ? target : actor);
+
+  const getCriticalControl = msg =>
+    rollPipeline
+      .chatControls({
+        message: msg,
+        check: msg.flags.spycraft2,
+        actor,
+        user: { isGM: true },
+        checkKind: msg.flags.spycraft2.checkKind
+      })
+      .find(c => c.id === "criticalControl");
+
+  const fallbacks = [
+    {
+      name: "error / critical miss",
+      actorOverrides: {},
+      check: {
+        checkKind: "attack",
+        errorConfirmed: true,
+        attackResolution: { hit: false, targetUuid: target.uuid }
+      }
+    },
+    {
+      name: "skill threat",
+      actorOverrides: {},
+      check: { checkKind: "skill", threatConfirmed: true, successConfirmed: true }
+    },
+    {
+      name: "missing target",
+      actorOverrides: {},
+      check: { checkKind: "attack", threatConfirmed: true, successConfirmed: true }
+    },
+    {
+      name: "insufficient ordinary dice",
+      actorOverrides: { system: { actionDice: { value: 0, die: 4 }, classLevels: {}, activeFeatNames: [] } },
+      check: {
+        checkKind: "attack",
+        threatConfirmed: true,
+        successConfirmed: true,
+        attackResolution: { hit: true, targetUuid: target.uuid }
+      }
+    },
+    {
+      name: "unrecorded Most Lethal platform confirmation",
+      actorOverrides: {
+        system: {
+          actionDice: { value: 3, die: 4 },
+          classLevels: {},
+          activeFeatNames: [],
+          classOptionSelections: [{ classId: "wheelman", name: "Most Lethal" }]
+        }
+      },
+      check: {
+        checkKind: "attack",
+        threatConfirmed: true,
+        successConfirmed: true,
+        attackResolution: { hit: true, targetUuid: target.uuid }
+      }
+    },
+    {
+      name: "Cleave Supremacy legacy target confirmation",
+      actorOverrides: {
+        system: {
+          actionDice: { value: 3, die: 4 },
+          classLevels: {},
+          activeFeatNames: ["Cleave Supremacy"]
+        }
+      },
+      check: {
+        checkKind: "attack",
+        weaponProficiency: "edged",
+        threatConfirmed: true,
+        successConfirmed: true,
+        attackResolution: { hit: true, targetUuid: target.uuid }
+      }
+    },
+    {
+      name: "cover-only hit with resolvable targetUuid",
+      actorOverrides: {},
+      check: {
+        checkKind: "attack",
+        threatConfirmed: true,
+        successConfirmed: true,
+        attackResolution: { hit: true, targetUuid: target.uuid },
+        coverAwaiting: {
+          basis: { directHits: 0 },
+          criticalName: "Crate",
+          criticalTarget: { standard: true }
+        }
+      }
+    }
+  ];
+
+  for (const tc of fallbacks) {
+    actor = makeActor({
+      system: { actionDice: { value: 3, die: 4 }, classLevels: {}, activeFeatNames: [] },
+      ...tc.actorOverrides
+    });
+    const msg = message(tc.check);
+    const control = getCriticalControl(msg);
+    assert.ok(control, tc.name);
+    assert.equal(control.hint, undefined, `${tc.name} has no 1-click hint`);
+    await control.run({ shiftKey: true });
+    assert.equal(actor.calls.length, 1, tc.name);
+    assert.equal(actor.calls[0][0], "activateCritical", tc.name);
+    assert.equal(actor.calls[0][2], undefined, `${tc.name} falls back to dialog`);
+  }
+
+  // Recorded vehicleMounted boolean allows Shift-click even with Wheelman Most Lethal.
+  actor = makeActor({
+    system: {
+      actionDice: { value: 3, die: 4 },
+      classLevels: {},
+      activeFeatNames: [],
+      classOptionSelections: [{ classId: "wheelman", name: "Most Lethal" }]
+    }
+  });
+  const mountedMsg = message({
+    checkKind: "attack",
+    threatConfirmed: true,
+    successConfirmed: true,
+    attackContext: { vehicleMounted: true },
+    attackResolution: { hit: true, targetUuid: target.uuid }
+  });
+  const mountedControl = getCriticalControl(mountedMsg);
+  assert.match(mountedControl.hint ?? "", /Shift-click.*wounds.*0 action dice/i);
+  await mountedControl.run({ shiftKey: true });
+  assert.deepEqual(actor.calls[0][2], {
+    kind: "success",
+    preset: "hit.wounds",
+    beforeDamage: true,
+    effectConfirmed: true
+  });
+});
+
+test("Shift-click on NPC attack threat activates standard critical preset in one click (#911)", async t => {
+  const { systemDialog } = await import("../module/apps/dialog-theme.mjs");
+  const priorFromUuid = globalThis.fromUuidSync;
+  const priorUser = game.user;
+  const priorSettings = game.settings;
+  const priorInput = systemDialog.input;
+  let gcPoolValue = 4;
+  let dialogOpens = 0;
+  t.after(() => {
+    globalThis.fromUuidSync = priorFromUuid;
+    game.user = priorUser;
+    game.settings = priorSettings;
+    systemDialog.input = priorInput;
+  });
+  game.user = { isGM: true };
+  game.settings = {
+    get(_ns, key) {
+      if (key === "usagePeriods") return { session: "s1" };
+      if (key === "gcActionDice") return { session: "s1", value: gcPoolValue };
+      return undefined;
+    }
+  };
+  systemDialog.input = async () => {
+    dialogOpens++;
+    return null;
+  };
+
+  const target = { type: "agent", uuid: "Actor.agentTarget", system: { vitality: { value: 14 } } };
+  globalThis.fromUuidSync = uuid => (uuid === target.uuid ? target : actor);
+
+  actor = makeActor({
+    type: "npc",
+    uuid: "Actor.npcAttacker",
+    system: { classLevels: {}, activeFeatNames: [], npcType: "special" }
+  });
+
+  const getNpcThreatControl = msg =>
+    rollPipeline
+      .chatControls({
+        message: msg,
+        check: msg.flags.spycraft2,
+        actor,
+        user: { isGM: true },
+        checkKind: msg.flags.spycraft2.checkKind
+      })
+      .find(c => c.label === "Activate threat… (GC dice)");
+
+  const msg = message({
+    actorUuid: actor.uuid,
+    checkKind: "attack",
+    threatConfirmed: true,
+    successConfirmed: true,
+    attackResolution: { hit: true, targetUuid: target.uuid }
+  });
+  const control = getNpcThreatControl(msg);
+  assert.ok(control);
+  assert.match(control.hint ?? "", /Shift-click.*wounds.*1 GC action die/i);
+
+  // Shift-click activates directly with 0 dialogs.
+  await control.run({ shiftKey: true });
+  assert.equal(dialogOpens, 0);
+  assert.equal(actor.calls.length, 1);
+  assert.equal(actor.calls[0][0], "activateCritical");
+  assert.deepEqual(actor.calls[0][2], {
+    preset: "hit.wounds",
+    kind: "success",
+    payerId: "gc",
+    effectConfirmed: true,
+    beforeDamage: true
+  });
+
+  // Plain click opens the existing activation dialog unchanged.
+  actor.calls.length = 0;
+  await control.run({ shiftKey: false });
+  assert.equal(dialogOpens, 1);
+  assert.equal(actor.calls.length, 0);
+
+  // Cover-only hit keeps null/dialog even when attackResolution carries a resolvable targetUuid.
+  const coverMsg = message({
+    actorUuid: actor.uuid,
+    checkKind: "attack",
+    threatConfirmed: true,
+    successConfirmed: true,
+    attackResolution: { hit: true, targetUuid: target.uuid },
+    coverAwaiting: {
+      basis: { directHits: 0 },
+      criticalName: "Crate",
+      criticalTarget: { standard: true }
+    }
+  });
+  const coverControl = getNpcThreatControl(coverMsg);
+  assert.equal(coverControl.hint, undefined);
+  await coverControl.run({ shiftKey: true });
+  assert.equal(dialogOpens, 2);
+  assert.equal(actor.calls.length, 0);
+
+  // Insufficient GC pool falls back to dialog.
+  gcPoolValue = 0;
+  const emptyPoolControl = getNpcThreatControl(msg);
+  assert.equal(emptyPoolControl.hint, undefined);
+  await emptyPoolControl.run({ shiftKey: true });
+  assert.equal(dialogOpens, 3);
+  assert.equal(actor.calls.length, 0);
+
+  // Corrupted GC pool (counterReview) falls back to dialog.
+  gcPoolValue = -1;
+  const reviewPoolControl = getNpcThreatControl(msg);
+  assert.equal(reviewPoolControl.hint, undefined);
+  await reviewPoolControl.run({ shiftKey: true });
+  assert.equal(dialogOpens, 4);
+  assert.equal(actor.calls.length, 0);
+
+  // Swapped skipRollDialogs setting: plain click activates immediately, Shift-click opens dialog, hint flips.
+  gcPoolValue = 4;
+  const priorGet = game.settings.get;
+  game.settings.get = (ns, key) => (key === "skipRollDialogs" ? true : priorGet(ns, key));
+  const swappedControl = getNpcThreatControl(msg);
+  assert.match(swappedControl.hint ?? "", /^Click activates immediately:.*1 GC action die.*Shift-click to open/i);
+  await swappedControl.run({ shiftKey: false });
+  assert.equal(dialogOpens, 4);
+  assert.equal(actor.calls.length, 1);
+  actor.calls.length = 0;
+  await swappedControl.run({ shiftKey: true });
+  assert.equal(dialogOpens, 5);
+  assert.equal(actor.calls.length, 0);
+});

@@ -49,7 +49,15 @@ import { numberedStoryScenes } from "../shell-view.mjs";
 import { flushWrites } from "../writes.mjs";
 import { rememberChoice, rememberedChoice } from "../../choices.mjs";
 import { HAPPENED_HINTS } from "./play-view.mjs";
-import { allAtStake, openRollsFold, playPanel, preparedAntagonistRows, tokenMatchesPrepared } from "./play-view.mjs";
+import {
+  allAtStake,
+  openRollsFold,
+  PLAY_SECTIONS,
+  playOpenSections,
+  playPanel,
+  preparedAntagonistRows,
+  tokenMatchesPrepared
+} from "./play-view.mjs";
 import { sceneHandoff } from "./play-view.mjs";
 import { openAllAtStake, openNextStoryScene, quickNextStoryScene } from "./dialogs.mjs";
 
@@ -298,6 +306,9 @@ async function prepare(shell) {
     happenedKind: rememberedChoice("addHappened", "kind", "objective")
   });
   const running = (today.conflicts ?? []).filter(row => !row.winner).length;
+  const conflictsRunning = running > 0;
+  const open = openSections({ inFight: !!shell.fight, conflictsRunning });
+  if (open.resetConflicts) setSection("conflicts", false, "idle");
   const waitingRequests = allPendingPossessionRequests().length;
   // A map made active that another story scene lists (4.6); nothing shows during a fight.
   // Only while the story scene it was offered under is still the one being played.
@@ -338,6 +349,7 @@ async function prepare(shell) {
       manageLabel: loc`Manage ${row.name}`
     })),
     conflictsNote: running ? String(running) : loc`none`,
+    conflictsPromoted: !shell.fight && conflictsRunning,
     clock: today.clock ?? { steps: [] },
     // Until the first mission is filed the last summary also offers the quickstart (5.3).
     quickstart: consoleFact("guide", null)?.quickstart
@@ -362,7 +374,7 @@ async function prepare(shell) {
               : loc`Possession requests · ${waitingRequests} waiting`
         }
       : null,
-    open: openSections()
+    open
   };
 }
 
@@ -371,7 +383,6 @@ async function prepare(shell) {
  * sections setting under "play:<section>", so a redraw after any action keeps them as the GC left them.
  */
 const SECTIONS_SETTING = "gcConsoleSections";
-const PLAY_SECTIONS = ["conflicts", "clock", "openRolls"];
 function storedSections() {
   try {
     return game.settings.get("spycraft2", SECTIONS_SETTING) ?? {};
@@ -379,9 +390,8 @@ function storedSections() {
     return {};
   }
 }
-function openSections() {
-  const stored = storedSections();
-  return Object.fromEntries(PLAY_SECTIONS.map(key => [key, stored[`play:${key}`]?.open === true]));
+function openSections(state = {}) {
+  return playOpenSections(state, storedSections());
 }
 function watchSections(element) {
   // A section action opens its section, then acts (plan 5.1): what Narrate done rolls leaves stays in view.
@@ -395,18 +405,22 @@ function watchSections(element) {
   for (const details of element.querySelectorAll?.("details.gc-section[data-section]") ?? []) {
     const key = details.dataset.section;
     if (!PLAY_SECTIONS.includes(key)) continue;
+    const state = details.dataset.sectionState || undefined;
     // Drawing an open section fires a toggle too: only a change from what was drawn is the GC's choice.
-    const drawn = details.open;
+    let last = details.open;
     details.addEventListener("toggle", () => {
-      if (details.open === drawn && openSections()[key] === drawn) return;
-      setSection(key, details.open);
+      if (details.open === last) return;
+      last = details.open;
+      setSection(key, details.open, state);
     });
   }
 }
-function setSection(key, open) {
-  if (storedSections()[`play:${key}`]?.open === open) return;
+function setSection(key, open, state) {
+  const current = storedSections()[`play:${key}`];
+  const next = state ? { open, state } : { open };
+  if (current?.open === next.open && current?.state === next.state) return;
   Promise.resolve(
-    game.settings.set("spycraft2", SECTIONS_SETTING, { ...storedSections(), [`play:${key}`]: { open } })
+    game.settings.set("spycraft2", SECTIONS_SETTING, { ...storedSections(), [`play:${key}`]: next })
   ).catch(error => console.error("spycraft2 | could not keep a Play section's fold", error));
 }
 

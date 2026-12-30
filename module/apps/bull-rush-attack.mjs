@@ -43,6 +43,7 @@ export function bullRushAttackContent(key, actor = null) {
         {
           check: "bullRushAttackOnFootConfirmed",
           label: loc`Both characters are on foot`,
+          checked: true,
           required: "check=bull-rush"
         },
         {
