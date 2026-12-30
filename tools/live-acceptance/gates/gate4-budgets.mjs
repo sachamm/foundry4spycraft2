@@ -157,6 +157,89 @@ async function clickTracked(page, locator, counter, label, { modifiers } = {}) {
   counter.recordClick(label);
 }
 
+/** Advance combat turn via the real visible GC Console Next turn button (confirming if prompted). */
+async function clickRealNextTurn(gcPage, counter, combatId, turnBefore, label) {
+  const nextBtn = gcPage.locator('.spycraft2 button[data-action="nextTurn"] >> visible=true').first();
+  if ((await nextBtn.count()) === 0)
+    return { ok: false, reason: "Precondition not observed: visible GC Console Next turn button missing." };
+  await clickTracked(gcPage, nextBtn, counter, label);
+  await gcPage.waitForTimeout(450);
+  const turnAfterFirst = await gcPage.evaluate(cid => globalThis.game.combats.get(cid)?.turn ?? null, combatId);
+  if (turnAfterFirst === turnBefore) {
+    const confirmBtn = gcPage
+      .locator(
+        'dialog[open]:not(.closing) footer button[data-action="ok"], dialog[open]:not(.closing) footer button[type="submit"]:not([data-action="cancel"])'
+      )
+      .last();
+    if ((await confirmBtn.count()) > 0 && (await confirmBtn.isVisible().catch(() => false))) {
+      await clickTracked(gcPage, confirmBtn, counter, `${label}-confirm`);
+    } else {
+      await clickTracked(gcPage, nextBtn, counter, `${label}-second`);
+    }
+    await gcPage.waitForTimeout(450);
+  }
+  return { ok: true };
+}
+
+/** Shift-click a named NPC weapon, submit any review dialog that opens, and resolve if not auto-resolved. */
+async function runNpcAttackAndResolve(
+  gcPage,
+  counter,
+  { weaponId, weaponName, beforeIds, mode, labelPrefix, createdIds }
+) {
+  const atkBtn = gcPage.locator(`.spycraft2.sheet.npc [data-item-id="${weaponId}"] [data-action="rollAttack"]`).first();
+  if ((await atkBtn.count()) === 0) {
+    return { ok: false, reason: `Precondition not observed: ${weaponName} attack button missing.` };
+  }
+  await clickTracked(gcPage, atkBtn, counter, `${labelPrefix}-shift-attack`, { modifiers: ["Shift"] });
+  await gcPage.waitForTimeout(550);
+
+  let dialogOpened = false;
+  const rollDlgBtn = gcPage
+    .locator(
+      'dialog[open]:not(.closing) footer button[data-action="ok"], dialog[open]:not(.closing) footer button[data-action="roll"], dialog[open]:not(.closing) footer button[type="submit"]:not([data-action="cancel"])'
+    )
+    .last();
+  if ((await rollDlgBtn.count()) > 0 && (await rollDlgBtn.isVisible().catch(() => false))) {
+    dialogOpened = true;
+    await clickTracked(gcPage, rollDlgBtn, counter, `${labelPrefix}-attack-dialog-roll`);
+    await gcPage.waitForTimeout(550);
+  }
+
+  const atkInfo = await gcPage.evaluate(prev => {
+    const s = new Set(prev);
+    const m = [...globalThis.game.messages.values()]
+      .reverse()
+      .find(msg => !s.has(msg.id) && msg.flags?.spycraft2?.checkKind === "attack");
+    return m
+      ? {
+          id: m.id,
+          weaponName: m.flags?.spycraft2?.weaponName ?? m.flavor ?? "",
+          resolved: Boolean(m.flags?.spycraft2?.attackResolution)
+        }
+      : null;
+  }, beforeIds);
+  if (!atkInfo) return { ok: false, reason: `Precondition not observed: ${mode} attack card did not post.` };
+  createdIds.push(atkInfo.id);
+
+  if (!atkInfo.resolved) {
+    const coverSel = gcPage
+      .locator(`#chat .chat-log .chat-message[data-message-id="${atkInfo.id}"] select.sc2-inline-cover`)
+      .first();
+    if ((await coverSel.count()) > 0) await coverSel.selectOption({ label: "No cover" }).catch(() => {});
+    const resBtn = gcPage
+      .locator(`#chat .chat-log .chat-message[data-message-id="${atkInfo.id}"] .sc2-primary-action`)
+      .first();
+    if ((await resBtn.count()) === 0) {
+      return { ok: false, reason: `Precondition not observed: Resolve button missing on ${atkInfo.id}.` };
+    }
+    await resBtn.scrollIntoViewIfNeeded().catch(() => {});
+    await clickTracked(gcPage, resBtn, counter, `${labelPrefix}-resolve`);
+    await gcPage.waitForTimeout(700);
+  }
+  return { ok: true, atkInfo, dialogOpened };
+}
+
 export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, report, only }) {
   let reactivateCombat = false;
   await dismissWelcomeTourAndModals(gcPage);
@@ -407,7 +490,14 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           if ((await gcResolve.count()) > 0) {
             await gcResolve.scrollIntoViewIfNeeded().catch(() => {});
             await gcResolve.click({ timeout: 5000 });
-            await player1Page.waitForTimeout(600);
+            await player1Page
+              .waitForFunction(
+                id => Boolean(globalThis.game.messages.get(id)?.flags?.spycraft2?.attackResolution),
+                atkMsgId,
+                { timeout: 6000 }
+              )
+              .catch(() => {});
+            await player1Page.waitForTimeout(200);
           }
         }
 
@@ -904,8 +994,16 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
             reachOpened,
             spentNothing: afterBaton.msgCount === beforeBaton.msgCount && afterBaton.used === beforeBaton.used
           };
-          await gcPage.evaluate(() => globalThis.game.user?.updateTokenTargets?.([]));
-          await gcPage.waitForTimeout(200);
+          await closeOpenWindows(gcPage);
+          await gcPage.evaluate(async fx => {
+            const g = globalThis.game;
+            g.user?.updateTokenTargets?.([]);
+            const { openGCConsole } = await import("/systems/spycraft2/module/apps/gc/console.mjs");
+            await openGCConsole({ window: true });
+            const combat = g.combats.get(fx.combatId);
+            await combat?.combatant?.actor?.sheet?.render?.({ force: true });
+          }, fixtures);
+          await gcPage.waitForTimeout(350);
         }
 
         const counter = createInteractionCounter("GC1");
@@ -918,86 +1016,21 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         }, setup.targetTokId);
         counter.recordClick("target-token");
 
-        // 2. Attack (Shift-click named Service Pistol on NPC sheet)
-        const atkBtn = gcPage
-          .locator(`.spycraft2.sheet.npc [data-item-id="${setup.pistolId}"] [data-action="rollAttack"]`)
-          .first();
-        if ((await atkBtn.count()) === 0) {
-          return { ok: false, reason: `Precondition not observed: ${setup.pistolName} attack button missing.` };
-        }
-        await clickTracked(gcPage, atkBtn, counter, "npc-shift-attack", { modifiers: ["Shift"] });
-        await gcPage.waitForTimeout(550);
-
-        let dialogOpened = false;
-        const rollDlgBtn = gcPage
-          .locator(
-            'dialog[open]:not(.closing) footer button[data-action="ok"], dialog[open]:not(.closing) footer button[data-action="roll"], dialog[open]:not(.closing) footer button[type="submit"]:not([data-action="cancel"])'
-          )
-          .last();
-        if ((await rollDlgBtn.count()) > 0 && (await rollDlgBtn.isVisible().catch(() => false))) {
-          dialogOpened = true;
-          await clickTracked(gcPage, rollDlgBtn, counter, "npc-attack-dialog-roll");
-          await gcPage.waitForTimeout(550);
-        }
-
-        const atkInfo = await gcPage.evaluate(prev => {
-          const s = new Set(prev);
-          const m = [...globalThis.game.messages.values()]
-            .reverse()
-            .find(msg => !s.has(msg.id) && msg.flags?.spycraft2?.checkKind === "attack");
-          return m
-            ? {
-                id: m.id,
-                weaponName: m.flags?.spycraft2?.weaponName ?? m.flavor ?? "",
-                resolved: Boolean(m.flags?.spycraft2?.attackResolution)
-              }
-            : null;
-        }, setup.beforeIds);
-        if (!atkInfo) return { ok: false, reason: `Precondition not observed: ${mode} attack card did not post.` };
-        createdMsgIds.push(atkInfo.id);
-
-        // 3. Resolve on chat card if not already auto-resolved
-        if (!atkInfo.resolved) {
-          const coverSel = gcPage
-            .locator(`.chat-message[data-message-id="${atkInfo.id}"] select.sc2-inline-cover`)
-            .first();
-          if ((await coverSel.count()) > 0) {
-            await coverSel.selectOption({ label: "No cover" }).catch(() => {});
-          }
-          const resolveBtn = gcPage
-            .locator(`.chat-message[data-message-id="${atkInfo.id}"] .sc2-primary-action`)
-            .first();
-          if ((await resolveBtn.count()) === 0) {
-            return { ok: false, reason: `Precondition not observed: Resolve button missing on ${atkInfo.id}.` };
-          }
-          await clickTracked(gcPage, resolveBtn, counter, "resolve-attack");
-          await gcPage.waitForTimeout(600);
-        }
+        // 2-3. Attack (Shift-click named Service Pistol) + Resolve if not auto-resolved
+        const stepRes = await runNpcAttackAndResolve(gcPage, counter, {
+          weaponId: setup.pistolId,
+          weaponName: setup.pistolName,
+          beforeIds: setup.beforeIds,
+          mode,
+          labelPrefix: "npc",
+          createdIds: createdMsgIds
+        });
+        if (!stepRes.ok) return stepRes;
+        const { atkInfo, dialogOpened } = stepRes;
 
         // 4. Real Next turn click in the opened GC Console window
-        const nextBtn = gcPage.locator('.spycraft2 button[data-action="nextTurn"] >> visible=true').first();
-        if ((await nextBtn.count()) === 0) {
-          return { ok: false, reason: "Precondition not observed: visible GC Console Next turn button missing." };
-        }
-        await clickTracked(gcPage, nextBtn, counter, "next-turn");
-        await gcPage.waitForTimeout(450);
-        const turnAfterFirst = await gcPage.evaluate(
-          cid => globalThis.game.combats.get(cid)?.turn ?? null,
-          fixtures.combatId
-        );
-        if (turnAfterFirst === setup.turnBefore) {
-          const confirmBtn = gcPage
-            .locator(
-              'dialog[open]:not(.closing) footer button[data-action="ok"], dialog[open]:not(.closing) footer button[type="submit"]:not([data-action="cancel"])'
-            )
-            .last();
-          if ((await confirmBtn.count()) > 0 && (await confirmBtn.isVisible().catch(() => false))) {
-            await clickTracked(gcPage, confirmBtn, counter, "next-turn-confirm");
-          } else {
-            await clickTracked(gcPage, nextBtn, counter, "next-turn-second");
-          }
-          await gcPage.waitForTimeout(450);
-        }
+        const nextRes = await clickRealNextTurn(gcPage, counter, fixtures.combatId, setup.turnBefore, "next-turn");
+        if (!nextRes.ok) return nextRes;
 
         const dom = await readDomAccounting(gcPage);
         const snap = mergeDomIntoCounter(counter, dom);
@@ -1890,60 +1923,17 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         }, setup.targetTokId);
         counter.recordClick("hit-target");
 
-        // 2. Attack (Shift-click named Suppressed SMG)
-        const atkBtn = gcPage
-          .locator(`.spycraft2.sheet.npc [data-item-id="${setup.weaponId}"] [data-action="rollAttack"]`)
-          .first();
-        if ((await atkBtn.count()) === 0) {
-          return { ok: false, reason: `Precondition not observed: ${setup.weaponName} attack button missing.` };
-        }
-        await clickTracked(gcPage, atkBtn, counter, "hit-shift-attack", { modifiers: ["Shift"] });
-        await gcPage.waitForTimeout(550);
-
-        let dialogOpened = false;
-        const rollDlgBtn = gcPage
-          .locator(
-            'dialog[open]:not(.closing) footer button[data-action="ok"], dialog[open]:not(.closing) footer button[data-action="roll"], dialog[open]:not(.closing) footer button[type="submit"]:not([data-action="cancel"])'
-          )
-          .last();
-        if ((await rollDlgBtn.count()) > 0 && (await rollDlgBtn.isVisible().catch(() => false))) {
-          dialogOpened = true;
-          await clickTracked(gcPage, rollDlgBtn, counter, "hit-attack-dialog-roll");
-          await gcPage.waitForTimeout(550);
-        }
-
-        const atkInfo = await gcPage.evaluate(prev => {
-          const s = new Set(prev);
-          const m = [...globalThis.game.messages.values()]
-            .reverse()
-            .find(msg => !s.has(msg.id) && msg.flags?.spycraft2?.checkKind === "attack");
-          return m
-            ? {
-                id: m.id,
-                weaponName: m.flags?.spycraft2?.weaponName ?? m.flavor ?? "",
-                resolved: Boolean(m.flags?.spycraft2?.attackResolution)
-              }
-            : null;
-        }, setup.beforeIds);
-        if (!atkInfo) return { ok: false, reason: `Precondition not observed: ${mode} hit attack card did not post.` };
-        createdIds.push(atkInfo.id);
-
-        // 3. Resolve if not auto-resolved
-        if (!atkInfo.resolved) {
-          const coverSel = gcPage
-            .locator(`#chat .chat-log .chat-message[data-message-id="${atkInfo.id}"] select.sc2-inline-cover`)
-            .first();
-          if ((await coverSel.count()) > 0) await coverSel.selectOption({ label: "No cover" }).catch(() => {});
-          const resBtn = gcPage
-            .locator(`#chat .chat-log .chat-message[data-message-id="${atkInfo.id}"] .sc2-primary-action`)
-            .first();
-          if ((await resBtn.count()) === 0) {
-            return { ok: false, reason: `Precondition not observed: Resolve button missing on ${atkInfo.id}.` };
-          }
-          await resBtn.scrollIntoViewIfNeeded().catch(() => {});
-          await clickTracked(gcPage, resBtn, counter, "hit-resolve");
-          await gcPage.waitForTimeout(700);
-        }
+        // 2-3. Attack (Shift-click named Suppressed SMG) + Resolve if not auto-resolved
+        const stepRes = await runNpcAttackAndResolve(gcPage, counter, {
+          weaponId: setup.weaponId,
+          weaponName: setup.weaponName,
+          beforeIds: setup.beforeIds,
+          mode,
+          labelPrefix: "hit",
+          createdIds
+        });
+        if (!stepRes.ok) return stepRes;
+        const { atkInfo, dialogOpened } = stepRes;
 
         // 4. Roll damage
         const beforeDmg = await gcPage.evaluate(() => [...globalThis.game.messages.keys()]);
@@ -2009,29 +1999,8 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
           .catch(() => {});
 
         // 6. Real Next turn click in the opened GC Console window
-        const nextBtn = gcPage.locator('.spycraft2 button[data-action="nextTurn"] >> visible=true').first();
-        if ((await nextBtn.count()) === 0) {
-          return { ok: false, reason: "Precondition not observed: visible GC Console Next turn button missing." };
-        }
-        await clickTracked(gcPage, nextBtn, counter, "hit-next-turn");
-        await gcPage.waitForTimeout(450);
-        const turnAfterFirst = await gcPage.evaluate(
-          cid => globalThis.game.combats.get(cid)?.turn ?? null,
-          fixtures.combatId
-        );
-        if (turnAfterFirst === setup.turnBefore) {
-          const confirmBtn = gcPage
-            .locator(
-              'dialog[open]:not(.closing) footer button[data-action="ok"], dialog[open]:not(.closing) footer button[type="submit"]:not([data-action="cancel"])'
-            )
-            .last();
-          if ((await confirmBtn.count()) > 0 && (await confirmBtn.isVisible().catch(() => false))) {
-            await clickTracked(gcPage, confirmBtn, counter, "hit-next-turn-confirm");
-          } else {
-            await clickTracked(gcPage, nextBtn, counter, "hit-next-turn-second");
-          }
-          await gcPage.waitForTimeout(450);
-        }
+        const nextRes = await clickRealNextTurn(gcPage, counter, fixtures.combatId, setup.turnBefore, "hit-next-turn");
+        if (!nextRes.ok) return nextRes;
 
         const dom = await readDomAccounting(gcPage);
         const snap = mergeDomIntoCounter(counter, dom);
