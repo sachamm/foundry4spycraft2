@@ -926,9 +926,12 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
             return [...globalThis.game.messages.values()]
               .filter(m => !s.has(m.id) && m.flags?.spycraft2?.checkRequest)
               .map(m => {
-                const uuids = m.flags?.spycraft2?.checkRequest?.actorUuids ?? [];
+                const req = m.flags?.spycraft2?.checkRequest ?? {};
+                const uuids = req.actorUuids ?? [];
                 return {
                   id: m.id,
+                  requestId: req.id ?? null,
+                  p1Uuid,
                   actorUuids: uuids,
                   includesParty: Boolean(p1Uuid && p2Uuid && uuids.includes(p1Uuid) && uuids.includes(p2Uuid))
                 };
@@ -938,7 +941,7 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         );
         const reqMsgs1 = reqMsgs1Info.map(r => r.id);
         createdIds.push(...reqMsgs1);
-        if (reqMsgs1.length !== 1 || !reqMsgs1Info[0].includesParty) {
+        if (reqMsgs1.length !== 1 || !reqMsgs1Info[0].includesParty || !reqMsgs1Info[0].requestId) {
           return {
             status: "fail",
             reason: `Expected 1 Party check request naming both party agents, got ${JSON.stringify(reqMsgs1Info)}.`
@@ -972,11 +975,17 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         }
         await player1Page
           .waitForFunction(
-            prev => {
+            ({ prev, reqId, p1Uuid }) => {
               const s = new Set(prev);
-              return [...globalThis.game.messages.values()].some(m => !s.has(m.id) && m.flags?.spycraft2?.checkKind);
+              return [...globalThis.game.messages.values()].some(
+                m =>
+                  !s.has(m.id) &&
+                  m.flags?.spycraft2?.checkKind &&
+                  m.flags?.spycraft2?.checkRequestId === reqId &&
+                  m.flags?.spycraft2?.actorUuid === p1Uuid
+              );
             },
-            beforeReply,
+            { prev: beforeReply, reqId: reqMsgs1Info[0].requestId, p1Uuid: reqMsgs1Info[0].p1Uuid },
             { timeout: 6000 }
           )
           .catch(() => {});
@@ -984,12 +993,28 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           maxActivations: 2,
           requireNoMandatoryScroll: true
         });
-        const replies = await player1Page.evaluate(prev => {
-          const s = new Set(prev);
-          return [...globalThis.game.messages.values()]
-            .filter(m => !s.has(m.id) && m.flags?.spycraft2?.checkKind)
-            .map(m => m.id);
-        }, beforeReply);
+        const replyCheck1 = await player1Page.evaluate(
+          async ({ prev, reqMsgId, reqId, p1Uuid }) => {
+            const { requestStatus } = await import("/systems/spycraft2/module/apps/gc/request-check.mjs");
+            const s = new Set(prev);
+            const msgs = [...globalThis.game.messages.values()].filter(
+              m =>
+                !s.has(m.id) &&
+                m.flags?.spycraft2?.checkKind &&
+                m.flags?.spycraft2?.checkRequestId === reqId &&
+                m.flags?.spycraft2?.actorUuid === p1Uuid
+            );
+            const reqMsg = globalThis.game.messages.get(reqMsgId);
+            const statusRows = reqMsg ? requestStatus(reqMsg) : [];
+            const p1Row = statusRows.find(r => r.uuid === p1Uuid) ?? null;
+            return {
+              ids: msgs.map(m => m.id),
+              p1Rolled: Boolean(p1Row?.rolled)
+            };
+          },
+          { prev: beforeReply, reqMsgId: reqMsgs1[0], reqId: reqMsgs1Info[0].requestId, p1Uuid: reqMsgs1Info[0].p1Uuid }
+        );
+        const replies = replyCheck1.ids;
         createdIds.push(...replies);
 
         // Part B: Repeated Party check request (<= 2 activations from remembered defaults)
@@ -1028,6 +1053,7 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         const ok =
           reqMsgs1.length === 1 &&
           replies.length === 1 &&
+          replyCheck1.p1Rolled &&
           reqMsgs2.length === 1 &&
           gcEval1.pass &&
           p1Eval.pass &&
@@ -1036,8 +1062,8 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           status: ok ? "pass" : "fail",
           reason: ok
             ? ""
-            : `Party request failed (req1=${reqMsgs1.length} [${gcEval1.measured.activations}/3], reply=${replies.length} [${p1Eval.measured.activations}/2], repeat=${reqMsgs2.length} [${gcEval2.measured.activations}/2]).`,
-          evidence: { reqMsgs1, replies, reqMsgs2, gcEval1, p1Eval, gcEval2 }
+            : `Party request failed (req1=${reqMsgs1.length} [${gcEval1.measured.activations}/3], reply=${replies.length} p1Rolled=${replyCheck1.p1Rolled} [${p1Eval.measured.activations}/2], repeat=${reqMsgs2.length} [${gcEval2.measured.activations}/2]).`,
+          evidence: { reqMsgs1, replies, p1Rolled: replyCheck1.p1Rolled, reqMsgs2, gcEval1, p1Eval, gcEval2 }
         };
       } finally {
         await readDomAccounting(gcPage).catch(() => {});
@@ -1145,9 +1171,12 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
             return [...globalThis.game.messages.values()]
               .filter(m => !s.has(m.id) && m.flags?.spycraft2?.checkRequest)
               .map(m => {
-                const uuids = m.flags?.spycraft2?.checkRequest?.actorUuids ?? [];
+                const req = m.flags?.spycraft2?.checkRequest ?? {};
+                const uuids = req.actorUuids ?? [];
                 return {
                   id: m.id,
+                  requestId: req.id ?? null,
+                  p1Uuid,
                   actorUuids: uuids,
                   onlySelectedP1: Boolean(p1Uuid && uuids.length === 1 && uuids[0] === p1Uuid)
                 };
@@ -1157,7 +1186,7 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         );
         const reqMsgs = reqMsgsInfo.map(r => r.id);
         createdIds.push(...reqMsgs);
-        if (reqMsgs.length !== 1 || !reqMsgsInfo[0].onlySelectedP1) {
+        if (reqMsgs.length !== 1 || !reqMsgsInfo[0].onlySelectedP1 || !reqMsgsInfo[0].requestId) {
           return {
             status: "fail",
             reason: `Expected 1 Selected check request targeting only Player1, got ${JSON.stringify(reqMsgsInfo)}.`
@@ -1191,11 +1220,17 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         }
         await player1Page
           .waitForFunction(
-            prev => {
+            ({ prev, reqId, p1Uuid }) => {
               const s = new Set(prev);
-              return [...globalThis.game.messages.values()].some(m => !s.has(m.id) && m.flags?.spycraft2?.checkKind);
+              return [...globalThis.game.messages.values()].some(
+                m =>
+                  !s.has(m.id) &&
+                  m.flags?.spycraft2?.checkKind &&
+                  m.flags?.spycraft2?.checkRequestId === reqId &&
+                  m.flags?.spycraft2?.actorUuid === p1Uuid
+              );
             },
-            beforeReply,
+            { prev: beforeReply, reqId: reqMsgsInfo[0].requestId, p1Uuid: reqMsgsInfo[0].p1Uuid },
             { timeout: 6000 }
           )
           .catch(() => {});
@@ -1203,21 +1238,37 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           maxActivations: 2,
           requireNoMandatoryScroll: true
         });
-        const replies = await player1Page.evaluate(prev => {
-          const s = new Set(prev);
-          return [...globalThis.game.messages.values()]
-            .filter(m => !s.has(m.id) && m.flags?.spycraft2?.checkKind)
-            .map(m => m.id);
-        }, beforeReply);
+        const replyCheck = await player1Page.evaluate(
+          async ({ prev, reqMsgId, reqId, p1Uuid }) => {
+            const { requestStatus } = await import("/systems/spycraft2/module/apps/gc/request-check.mjs");
+            const s = new Set(prev);
+            const msgs = [...globalThis.game.messages.values()].filter(
+              m =>
+                !s.has(m.id) &&
+                m.flags?.spycraft2?.checkKind &&
+                m.flags?.spycraft2?.checkRequestId === reqId &&
+                m.flags?.spycraft2?.actorUuid === p1Uuid
+            );
+            const reqMsg = globalThis.game.messages.get(reqMsgId);
+            const statusRows = reqMsg ? requestStatus(reqMsg) : [];
+            const p1Row = statusRows.find(r => r.uuid === p1Uuid) ?? null;
+            return {
+              ids: msgs.map(m => m.id),
+              p1Rolled: Boolean(p1Row?.rolled)
+            };
+          },
+          { prev: beforeReply, reqMsgId: reqMsgs[0], reqId: reqMsgsInfo[0].requestId, p1Uuid: reqMsgsInfo[0].p1Uuid }
+        );
+        const replies = replyCheck.ids;
         createdIds.push(...replies);
 
-        const ok = reqMsgs.length === 1 && replies.length === 1 && gcEval.pass && p1Eval.pass;
+        const ok = reqMsgs.length === 1 && replies.length === 1 && replyCheck.p1Rolled && gcEval.pass && p1Eval.pass;
         return {
           status: ok ? "pass" : "fail",
           reason: ok
             ? ""
-            : `Selected check request failed (req=${reqMsgs.length} [${gcEval.measured.activations}/3], reply=${replies.length} [${p1Eval.measured.activations}/2]).`,
-          evidence: { reqMsgs, replies, gcEval, p1Eval }
+            : `Selected check request failed (req=${reqMsgs.length} [${gcEval.measured.activations}/3], reply=${replies.length} p1Rolled=${replyCheck.p1Rolled} [${p1Eval.measured.activations}/2]).`,
+          evidence: { reqMsgs, replies, p1Rolled: replyCheck.p1Rolled, gcEval, p1Eval }
         };
       } finally {
         await readDomAccounting(gcPage).catch(() => {});
@@ -2593,6 +2644,8 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         );
         const placeBtn = gcPage.locator('.gc-console button[data-action="placePreparedNpc"]:visible').first();
         const placeAction = (await placeBtn.count()) > 0 ? await placeBtn.getAttribute("data-action") : null;
+        const expectedPlaceCount =
+          (await placeBtn.count()) > 0 ? Number(await placeBtn.getAttribute("data-count")) || 0 : 0;
         let escCancelZeroWrites = false;
         let placeEval = null;
         let placedNew = [];
@@ -2626,11 +2679,17 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           placeCounter.recordClick("canvas-place-npc");
           await gcPage
             .waitForFunction(
-              ({ fx, prev }) => {
+              ({ fx, prev, expected }) => {
                 const s = new Set(prev);
-                return [...globalThis.game.scenes.get(fx.scenes.tactical).tokens.keys()].some(id => !s.has(id));
+                const matching = [...globalThis.game.scenes.get(fx.scenes.tactical).tokens.values()].filter(
+                  t =>
+                    !s.has(t.id) &&
+                    t.actorId === fx.npcs.ungradedStandard &&
+                    t.flags?.spycraft2?.preparedAntagonistKey === "g4-prep-npc"
+                );
+                return expected > 0 && matching.length >= expected;
               },
-              { fx: fixtures, prev: beforeTokIds },
+              { fx: fixtures, prev: beforeTokIds, expected: expectedPlaceCount },
               { timeout: 6000 }
             )
             .catch(() => {});
@@ -2638,24 +2697,36 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
             maxActivations: 2,
             requireNoMandatoryScroll: true
           });
-          placedNew = await gcPage.evaluate(
+          const placedSummary = await gcPage.evaluate(
             ({ fx, prev }) => {
               const s = new Set(prev);
-              return [...globalThis.game.scenes.get(fx.scenes.tactical).tokens.keys()].filter(id => !s.has(id));
+              const added = [...globalThis.game.scenes.get(fx.scenes.tactical).tokens.values()].filter(
+                t => !s.has(t.id)
+              );
+              const matching = added.filter(
+                t =>
+                  t.actorId === fx.npcs.ungradedStandard && t.flags?.spycraft2?.preparedAntagonistKey === "g4-prep-npc"
+              );
+              return { allAddedIds: added.map(t => t.id), matchingIds: matching.map(t => t.id) };
             },
             { fx: fixtures, prev: beforeTokIds }
           );
-          placedTokIds = placedNew;
+          placedNew = placedSummary.matchingIds;
+          placedTokIds = placedSummary.allAddedIds;
         }
 
         const mobOk = expectedMobPairs >= 2 && mobAttacks.length === expectedMobPairs && mobEval.pass;
-        const placeOk = escCancelZeroWrites && placedNew.length >= 1 && Boolean(placeEval?.pass);
+        const placeOk =
+          escCancelZeroWrites &&
+          expectedPlaceCount >= 2 &&
+          placedNew.length === expectedPlaceCount &&
+          Boolean(placeEval?.pass);
         const ok = mobOk && placeOk;
         return {
           status: ok ? "pass" : "fail",
           reason: ok
             ? ""
-            : `Mob/placement failed (mobOk=${mobOk} [attacks=${mobAttacks.length}/${expectedMobPairs}, ${mobEval.measured.activations}/2], placeOk=${placeOk} [escZero=${escCancelZeroWrites}, placed=${placedNew.length}, ${placeEval?.measured?.activations ?? "?"}/2]).`,
+            : `Mob/placement failed (mobOk=${mobOk} [attacks=${mobAttacks.length}/${expectedMobPairs}, ${mobEval.measured.activations}/2], placeOk=${placeOk} [escZero=${escCancelZeroWrites}, placed=${placedNew.length}/${expectedPlaceCount}, ${placeEval?.measured?.activations ?? "?"}/2]).`,
           evidence: {
             mobSetup,
             expectedMobPairs,
@@ -2663,6 +2734,7 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
             mobAttacks,
             mobEval,
             placeAction,
+            expectedPlaceCount,
             escCancelZeroWrites,
             placedNew,
             placeEval
@@ -2718,6 +2790,21 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
             .evaluate(
               ({ fx, ids }) => globalThis.game.combats.get(fx.combatId)?.deleteEmbeddedDocuments("Combatant", ids),
               { fx: fixtures, ids: extraMobCombatantIds }
+            )
+            .catch(() => {});
+        }
+        if (!combatRecreated && origCombatSnapshot?.combatants?.length) {
+          await gcPage
+            .evaluate(
+              async ({ fx, origCombatants }) => {
+                const combat = globalThis.game.combats.get(fx.combatId);
+                if (!combat) return;
+                const updates = origCombatants
+                  .filter(c => combat.combatants.get(c._id))
+                  .map(c => ({ _id: c._id, initiative: c.initiative ?? null }));
+                if (updates.length) await combat.updateEmbeddedDocuments("Combatant", updates);
+              },
+              { fx: fixtures, origCombatants: origCombatSnapshot.combatants }
             )
             .catch(() => {});
         }
@@ -2827,7 +2914,10 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
             prev => {
               const s = new Set(prev);
               return [...globalThis.game.messages.values()].some(
-                m => !s.has(m.id) && m.flags?.spycraft2?.suppression?.regionUuid
+                m =>
+                  !s.has(m.id) &&
+                  m.flags?.spycraft2?.suppression?.regionUuid &&
+                  m.flags?.spycraft2?.suppression?.placement === "paid"
               );
             },
             supSetup.beforeIds,
@@ -2838,13 +2928,26 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           maxActivations: 3,
           requireNoMandatoryScroll: true
         });
-        const supCard = await gcPage.evaluate(prev => {
-          const s = new Set(prev);
-          const m = [...globalThis.game.messages.values()]
-            .reverse()
-            .find(x => !s.has(x.id) && x.flags?.spycraft2?.suppression?.regionUuid);
-          return m ? { id: m.id, regionUuid: m.flags.spycraft2.suppression.regionUuid } : null;
-        }, supSetup.beforeIds);
+        const supCard = await gcPage.evaluate(
+          ({ prev, fx, weaponId }) => {
+            const s = new Set(prev);
+            const m = [...globalThis.game.messages.values()]
+              .reverse()
+              .find(x => !s.has(x.id) && x.flags?.spycraft2?.suppression?.regionUuid);
+            if (!m) return null;
+            const sup = m.flags.spycraft2.suppression;
+            const regionUuid = sup.regionUuid;
+            const w = globalThis.game.actors.get(fx.p1SampleId)?.items?.get(weaponId);
+            return {
+              id: m.id,
+              regionUuid,
+              placement: sup.placement ?? null,
+              regionExists: Boolean(globalThis.fromUuidSync?.(regionUuid)),
+              shotsLoaded: w?.system?.shotsLoaded ?? null
+            };
+          },
+          { prev: supSetup.beforeIds, fx: fixtures, weaponId: supSetup.weaponId }
+        );
         if (supCard) {
           createdMsgIds.push(supCard.id);
           fireRegionUuid = supCard.regionUuid;
@@ -2977,7 +3080,13 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           requireNoMandatoryScroll: true
         });
 
-        const supOk = Boolean(supCard?.regionUuid) && supEval.measured.dialogTransitions === 0 && supEval.pass;
+        const supOk =
+          Boolean(supCard?.regionUuid) &&
+          supCard.placement === "paid" &&
+          supCard.regionExists === true &&
+          supCard.shotsLoaded === 25 &&
+          supEval.measured.dialogTransitions === 0 &&
+          supEval.pass;
         const manOk = Boolean(manCard) && /bull rush/i.test(manCard.flavor) && manEval.pass;
         const ok = supOk && manOk;
         return {
