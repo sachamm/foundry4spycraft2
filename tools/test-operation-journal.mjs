@@ -14,7 +14,12 @@ import {
   registerOperationJournal
 } from "../module/services/operation-journal.mjs";
 import { initializeGCDice, recoverGCBookkeeping } from "../module/services/gc-dice.mjs";
-import { JOURNAL_RESOURCE_LOCK_ID } from "../module/services/transactions.mjs";
+import {
+  JOURNAL_RESOURCE_LOCK_ID,
+  JOURNAL_LOCK_QUIET_MS,
+  lockClock,
+  noteLock
+} from "../module/services/transactions.mjs";
 import { Refusal } from "../module/error-notices.mjs";
 
 function seedStore(entriesList) {
@@ -2845,4 +2850,143 @@ test("re-checking controller retries on new oldest actor when unbound oldest is 
     assert.equal(deletedDuringAcquire, true);
     assert.equal(server.actorRecords.get("actor-b").items.length, 0);
   });
+});
+
+test("#918: reconcileInterrupted skips active unexpired foreign leases before acquiring the journal lock", async () => {
+  let now = 10_000;
+  const store = seedStore([
+    {
+      operationId: "op-foreign-active",
+      eventId: "evt-foreign-active",
+      state: OPERATION_STATES.APPLYING,
+      claimToken: "foreign-tok",
+      claimOwner: "other-client",
+      writer: "gm-1",
+      leaseExpiresAt: now + 15_000
+    }
+  ]);
+  let lockCalls = 0;
+  store.withLock = async fn => {
+    lockCalls += 1;
+    return fn();
+  };
+
+  const journal = new OperationJournal({ store, clock: () => now });
+
+  // Before lease expiry: must skip without ever entering _serialize / withLock.
+  now += 5_000;
+  const beforeExpiry = await journal.reconcileInterrupted({
+    verify: () => ({ status: "needsReview", reason: "should not run" })
+  });
+  assert.deepEqual(beforeExpiry, []);
+  assert.equal(lockCalls, 0, "must not acquire journal lock for active unexpired foreign lease");
+  assert.equal((await journal.get("op-foreign-active")).state, OPERATION_STATES.APPLYING);
+
+  // After lease expiry: must acquire the lock and reconcile normally.
+  now += 11_000;
+  const afterExpiry = await journal.reconcileInterrupted({
+    verify: () => ({ status: "needsReview", reason: "lease expired" })
+  });
+  assert.equal(afterExpiry.length, 1);
+  assert.equal(afterExpiry[0].status, "needsReview");
+  assert.ok(lockCalls > 0, "must acquire journal lock once foreign lease expires");
+  assert.equal((await journal.get("op-foreign-active")).state, OPERATION_STATES.NEEDS_REVIEW);
+});
+
+test("#918: standby GC failover succeeds right after 15s lease expiry even with stuck journal lock from disconnected lead GC", async () => {
+  const clockBefore = lockClock.now;
+  let now = 7_000_000;
+  lockClock.now = () => now;
+  try {
+    const server = createNativeJournalServer({
+      gcActionDice: { controllerId: "actor-a", session: "s1", value: 2 }
+    });
+    server.settingRecords.get(`spycraft2.${OPERATION_JOURNAL_SETTING}`).value = {
+      version: 1,
+      seq: 1,
+      touchSeq: 1,
+      entries: {
+        "op-mid-write": {
+          operationId: "op-mid-write",
+          revision: 2,
+          eventId: "op-mid-write",
+          claimToken: "gm1-claim",
+          claimOwner: "gm-1-client",
+          leaseExpiresAt: now + 15_000,
+          parentId: null,
+          kind: "resolve",
+          writer: "gm-1",
+          state: OPERATION_STATES.APPLYING,
+          dependencies: [],
+          receipts: [{ stepId: "write-attack-resolution", status: "complete", at: now }],
+          workStarted: true,
+          workCompleted: false,
+          commitOrder: null,
+          journalOrder: 1,
+          createdAt: now,
+          updatedAt: now
+        }
+      },
+      eventIndex: { "op-mid-write": "op-mid-write" }
+    };
+
+    // Seed stuck JOURNAL_RESOURCE_LOCK_ID left by disconnected gm-1 on controller actor-a.
+    const stuckItem = {
+      _id: JOURNAL_RESOURCE_LOCK_ID,
+      name: "Spycraft resource transaction",
+      type: "gear",
+      system: { quantity: 0, weight: 0, carried: false },
+      flags: { spycraft2: { resourceLock: { token: "gm1-jlock", userId: "gm-1", started: now } } }
+    };
+    server.actorRecords.get("actor-a").items.push(structuredClone(stuckItem));
+
+    const standbyWorld = server.makeClientWorld({ userId: "gm-2" });
+    standbyWorld.users = {
+      activeGM: { id: "gm-2", isGM: true, active: true, isSelf: true },
+      get: id =>
+        id === "gm-1"
+          ? { id: "gm-1", isGM: true, active: false }
+          : { id: "gm-2", isGM: true, active: true, isSelf: true },
+      [Symbol.iterator]: function* () {
+        yield { id: "gm-1", isGM: true, active: false };
+        yield { id: "gm-2", isGM: true, active: true, isSelf: true };
+      }
+    };
+    const controller = standbyWorld.actors.get("actor-a");
+    noteLock({ ...stuckItem, id: JOURNAL_RESOURCE_LOCK_ID, parent: controller }, now);
+
+    await withFoundryGlobals(standbyWorld, async () => {
+      const journal = new OperationJournal({
+        store: createWorldJournalStore(standbyWorld),
+        world: () => standbyWorld,
+        clock: () => now,
+        requireLeadGC: true
+      });
+
+      // Pre-lease (at +5s): reconcile skips unexpired foreign lease without tripping the stuck journal lock.
+      now += 5_000;
+      const preLease = await journal.reconcileInterrupted({
+        verify: () => ({ status: "complete" })
+      });
+      assert.deepEqual(preLease, []);
+      assert.equal(
+        server.actorRecords.get("actor-a").items.length,
+        1,
+        "stuck journal lock untouched while lease is active"
+      );
+
+      // Post-lease (at +16s total, > 15s lease and > 8s JOURNAL_LOCK_QUIET_MS, well under 30s LOCK_QUIET_MS):
+      // reconcile clears the abandoned journal lock and completes failover on the first try.
+      now += 11_000;
+      assert.ok(16_000 >= JOURNAL_LOCK_QUIET_MS);
+      const postLease = await journal.reconcileInterrupted({
+        verify: () => ({ status: "complete" })
+      });
+      assert.equal(postLease.length, 1);
+      assert.equal(postLease[0].status, "reconciled-complete");
+      assert.equal(server.actorRecords.get("actor-a").items.length, 0, "abandoned journal lock cleared and released");
+    });
+  } finally {
+    lockClock.now = clockBefore;
+  }
 });
