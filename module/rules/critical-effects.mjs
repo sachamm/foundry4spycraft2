@@ -252,3 +252,33 @@ export function npcCriticalPrice(check, baseCost = 1, { laser = false, bloodbath
   }
   return { cost: Math.max(0, baseCost + adjustment), baseCost, sources };
 }
+
+/** Standard single-target critical hit presets eligible for the 1-click fast path. */
+export const STANDARD_CRITICAL_PRESETS = new Set(["hit.wounds", "hit.ouchAtZero", "hit.saves1"]);
+
+/** Explicit tooltip naming the standard critical hit effect and exact die cost for 1-click activation. */
+export function quickCriticalHint({
+  presetId,
+  cost,
+  surcharge = 0,
+  shakenLabel = "",
+  gcDice = false,
+  swapped = false
+} = {}) {
+  const effectLabel =
+    presetId === "hit.wounds"
+      ? loc`damage goes to wounds`
+      : presetId === "hit.ouchAtZero"
+        ? loc`Table of Ouch injury`
+        : presetId === "hit.saves1"
+          ? loc`1 failed Damage save`
+          : "";
+  if (!effectLabel) return "";
+  const noun = gcDice
+    ? countNoun(cost, loc`GC action die`, loc`GC action dice`)
+    : countNoun(cost, loc`action die`, loc`action dice`);
+  const costText = surcharge > 0 ? loc`${cost} ${noun}, ${shakenLabel} +${surcharge}` : loc`${cost} ${noun}`;
+  return swapped
+    ? loc`Click activates immediately: ${effectLabel} (${costText}). Shift-click to open the dialog.`
+    : loc`Shift-click activates immediately: ${effectLabel} (${costText}). Click to open the dialog.`;
+}

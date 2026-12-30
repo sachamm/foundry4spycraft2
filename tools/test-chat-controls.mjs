@@ -1874,6 +1874,21 @@ test("agent Shift-click critical activation falls back to dialog on ambiguous ca
         successConfirmed: true,
         attackResolution: { hit: true, targetUuid: target.uuid }
       }
+    },
+    {
+      name: "cover-only hit with resolvable targetUuid",
+      actorOverrides: {},
+      check: {
+        checkKind: "attack",
+        threatConfirmed: true,
+        successConfirmed: true,
+        attackResolution: { hit: true, targetUuid: target.uuid },
+        coverAwaiting: {
+          basis: { directHits: 0 },
+          criticalName: "Crate",
+          criticalTarget: { standard: true }
+        }
+      }
     }
   ];
 
@@ -1996,12 +2011,13 @@ test("Shift-click on NPC attack threat activates standard critical preset in one
   assert.equal(dialogOpens, 1);
   assert.equal(actor.calls.length, 0);
 
-  // Cover-only hit keeps null/dialog.
+  // Cover-only hit keeps null/dialog even when attackResolution carries a resolvable targetUuid.
   const coverMsg = message({
     actorUuid: actor.uuid,
     checkKind: "attack",
     threatConfirmed: true,
     successConfirmed: true,
+    attackResolution: { hit: true, targetUuid: target.uuid },
     coverAwaiting: {
       basis: { directHits: 0 },
       criticalName: "Crate",
@@ -2020,5 +2036,27 @@ test("Shift-click on NPC attack threat activates standard critical preset in one
   assert.equal(emptyPoolControl.hint, undefined);
   await emptyPoolControl.run({ shiftKey: true });
   assert.equal(dialogOpens, 3);
+  assert.equal(actor.calls.length, 0);
+
+  // Corrupted GC pool (counterReview) falls back to dialog.
+  gcPoolValue = -1;
+  const reviewPoolControl = getNpcThreatControl(msg);
+  assert.equal(reviewPoolControl.hint, undefined);
+  await reviewPoolControl.run({ shiftKey: true });
+  assert.equal(dialogOpens, 4);
+  assert.equal(actor.calls.length, 0);
+
+  // Swapped skipRollDialogs setting: plain click activates immediately, Shift-click opens dialog, hint flips.
+  gcPoolValue = 4;
+  const priorGet = game.settings.get;
+  game.settings.get = (ns, key) => (key === "skipRollDialogs" ? true : priorGet(ns, key));
+  const swappedControl = getNpcThreatControl(msg);
+  assert.match(swappedControl.hint ?? "", /^Click activates immediately:.*1 GC action die.*Shift-click to open/i);
+  await swappedControl.run({ shiftKey: false });
+  assert.equal(dialogOpens, 4);
+  assert.equal(actor.calls.length, 1);
+  actor.calls.length = 0;
+  await swappedControl.run({ shiftKey: true });
+  assert.equal(dialogOpens, 5);
   assert.equal(actor.calls.length, 0);
 });

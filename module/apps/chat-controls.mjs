@@ -46,10 +46,12 @@ import { applyUndo } from "./undo.mjs";
 import { actionDieBoostPlan, spendOrderApplying, spendOrderLimit, spendOrderOpen } from "../rules/action-dice.mjs";
 import { applySpendOrder, withdrawSpendOrder } from "./spend-order.mjs";
 import {
+  STANDARD_CRITICAL_PRESETS,
   applyCriticalChoice,
   criticalFundingReason,
   criticalHitChoices,
-  presetForTarget
+  presetForTarget,
+  quickCriticalHint
 } from "../rules/critical-effects.mjs";
 import { criticalPlan } from "../rules/criticals.mjs";
 import { cleaveLegacyTargetEligible } from "../rules/cleave.mjs";
@@ -504,25 +506,6 @@ core("spendOrderControl", 9132, ctx => {
   ];
 });
 
-const STANDARD_CRITICAL_PRESETS = new Set(["hit.wounds", "hit.ouchAtZero", "hit.saves1"]);
-
-function quickCriticalEffectLabel(presetId) {
-  if (presetId === "hit.wounds") return loc`damage goes to wounds`;
-  if (presetId === "hit.ouchAtZero") return loc`Table of Ouch injury`;
-  if (presetId === "hit.saves1") return loc`1 failed Damage save`;
-  return "";
-}
-
-function quickCriticalHint({ presetId, cost, surcharge = 0, shakenLabel = "" }) {
-  const effectLabel = quickCriticalEffectLabel(presetId);
-  if (!effectLabel) return "";
-  const noun = countNoun(cost, loc`action die`, loc`action dice`);
-  const costText = surcharge > 0 ? loc`${cost} ${noun}, ${shakenLabel} +${surcharge}` : loc`${cost} ${noun}`;
-  return readSetting("skipRollDialogs", false) === true
-    ? loc`Click activates immediately: ${effectLabel} (${costText}). Shift-click to open the dialog.`
-    : loc`Shift-click activates immediately: ${effectLabel} (${costText}). Click to open the dialog.`;
-}
-
 function quickAgentCritical(actor, check, message) {
   if (
     actor?.type !== "agent" ||
@@ -534,6 +517,8 @@ function quickAgentCritical(actor, check, message) {
     check.criticalDeclined ||
     check.resolved ||
     check.superseded ||
+    check.npcDefensePending ||
+    check.coverAwaiting?.basis?.directHits === 0 ||
     damageStarted(message)
   )
     return null;
@@ -578,7 +563,9 @@ function quickAgentCritical(actor, check, message) {
       presetId: preset.id,
       cost: priced.cost,
       surcharge: priced.surcharge ?? 0,
-      shakenLabel: shaken.label ?? ""
+      shakenLabel: shaken.label ?? "",
+      gcDice: false,
+      swapped: readSetting("skipRollDialogs", false) === true
     })
   };
 }

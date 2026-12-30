@@ -20,10 +20,12 @@ import { postUndo } from "../undo.mjs";
 import { resolveSkillResult } from "../../rules/checks.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
 import {
+  STANDARD_CRITICAL_PRESETS,
   criticalHitChoices,
   presetForTarget,
   applyCriticalChoice,
-  criticalFundingReason
+  criticalFundingReason,
+  quickCriticalHint
 } from "../../rules/critical-effects.mjs";
 import { criticalPlan } from "../../rules/criticals.mjs";
 import { currentCampaignRules } from "../../rules/gc/campaign.mjs";
@@ -279,24 +281,6 @@ rollPipeline.register({
     ];
   }
 });
-const STANDARD_CRITICAL_PRESETS = new Set(["hit.wounds", "hit.ouchAtZero", "hit.saves1"]);
-
-function quickNpcEffectLabel(presetId) {
-  if (presetId === "hit.wounds") return loc`damage goes to wounds`;
-  if (presetId === "hit.ouchAtZero") return loc`Table of Ouch injury`;
-  if (presetId === "hit.saves1") return loc`1 failed Damage save`;
-  return "";
-}
-
-function quickNpcCriticalHint(presetId, cost) {
-  const effectLabel = quickNpcEffectLabel(presetId);
-  if (!effectLabel) return "";
-  const costText = loc`${cost} ${countNoun(cost, loc`GC action die`, loc`GC action dice`)}`;
-  return readSetting("skipRollDialogs", false) === true
-    ? loc`Click activates immediately: ${effectLabel} (${costText}). Shift-click to open the dialog.`
-    : loc`Shift-click activates immediately: ${effectLabel} (${costText}). Click to open the dialog.`;
-}
-
 function quickNpcCritical(actor, check, message) {
   if (
     actor?.type !== "npc" ||
@@ -351,7 +335,12 @@ function quickNpcCritical(actor, check, message) {
     preset,
     plan,
     cost: plan.cost,
-    hint: quickNpcCriticalHint(preset.id, plan.cost)
+    hint: quickCriticalHint({
+      presetId: preset.id,
+      cost: plan.cost,
+      gcDice: true,
+      swapped: readSetting("skipRollDialogs", false) === true
+    })
   };
 }
 
