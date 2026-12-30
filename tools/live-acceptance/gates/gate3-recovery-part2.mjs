@@ -1540,46 +1540,60 @@ export async function runGate3Part2Checks({
     }
   );
 
-  // 12. Lead disconnect mid-write: close lead GC right after Resolve is clicked (mid-flight), standby promotes & verifies single outcome + P1/P2 visibility
+  // 12. Lead disconnect mid-write:
+  //   Case 1: before card write, different GC takes over -> pre-lease "already running" refusal + zero writes,
+  //           then after leaseExpiresAt completes the SAME entry with exact state & P1/P2 parity.
+  //   Case 2a: after card write, before confirmCheckOutcome, different GC takes over -> completes same entry,
+  //            successConfirmed === attackResolution.hit, Roll damage offered, nothing repeated.
+  //   Case 2b: after card write, before confirmCheckOutcome, SAME GC user reloads & finishes -> same invariants.
   await runCheck(
     report,
     only,
     {
       id: "g3-lead-disconnect-mid-write",
       title:
-        "Lead GC disconnects right after clicking Resolve; standby promotes and ensures single outcome & player parity"
+        "Lead GC mid-write disconnect/reload enforces active-lease refusal and completes same entry across takeover and same-GC reload"
     },
     async () => {
-      const disconnectedWasGc1 = lead === gc1;
-      const disconnectedUsername = disconnectedWasGc1 ? FIXTURE_NAMES.gc1 : FIXTURE_NAMES.gc2;
-      const disconnectedClientName = disconnectedWasGc1 ? FIXTURE_NAMES.gc1 : FIXTURE_NAMES.gc2;
-      let closedLead = false;
-      try {
-        const tgtTokId = await lead.page.evaluate(
-          fx =>
-            [...globalThis.game.scenes.get(fx.scenes.tactical).tokens].find(t => t.actorId === fx.npcs.gradedStandard)
-              ?.id ?? null,
-          fixtures
-        );
-        await setForcedD20(lead.page, 14);
-        const rolled = await rollRealAttack(lead.page, {
-          attackerId: fixtures.npcs.special,
-          targetTokenId: tgtTokId
+      let closedLeadMeta = null;
+      const reopenDisconnectedLead = async () => {
+        if (!closedLeadMeta) return;
+        const { wasGc1, username, clientName } = closedLeadMeta;
+        closedLeadMeta = null;
+        const reopened = await openClient(browser, {
+          baseUrl,
+          username,
+          clientName,
+          report,
+          noCanvas: false,
+          viewport: { width: 1366, height: 768 }
         });
-        await clearForcedD20(lead.page);
-        if (!rolled.msgId) {
-          return { status: "fail", reason: "Precondition not observed: attack card did not post before failover." };
-        }
-        await standby.page.waitForTimeout(450);
+        await dismissWelcomeTourAndModals(reopened.page);
+        await expandSidebar(reopened.page, "chat");
+        if (wasGc1) gc1 = reopened;
+        else gc2 = reopened;
+        ({ lead, standby } = await detectLeadPair(gc1, gc2));
+        if (handles) Object.assign(handles, { gc1, gc2, lead, standby });
+      };
 
-        const preSnap = await standby.page.evaluate(
-          async ({ fx, mId, tId }) => {
+      const waitLeaseExpired = async (page, leaseExpiresAt) => {
+        await page.evaluate(async targetMs => {
+          const deadline = Math.max(Number(targetMs) || 0, 0) + 400;
+          while (Date.now() < deadline) {
+            await new Promise(r => setTimeout(r, Math.min(350, Math.max(50, deadline - Date.now()))));
+          }
+        }, leaseExpiresAt);
+      };
+
+      const snapshotBefore = (page, mId, tId) =>
+        page.evaluate(
+          async ({ fx, mId: id, tId: tokId }) => {
             const { getOperationJournal } = await import("/systems/spycraft2/module/services/operation-journal.mjs");
             const g = globalThis.game;
             const entries = ((await getOperationJournal().readAll()) ?? {}).entries ?? {};
-            const msg = g.messages.get(mId);
+            const msg = g.messages.get(id);
             const atk = g.actors.get(fx.npcs.special);
-            const tgt = g.scenes.get(fx.scenes.tactical).tokens.get(tId)?.actor;
+            const tgt = g.scenes.get(fx.scenes.tactical).tokens.get(tokId)?.actor;
             return {
               origTotal: msg?.rolls?.[0]?.total ?? null,
               journalKeys: Object.keys(entries),
@@ -1597,18 +1611,147 @@ export async function runGate3Part2Checks({
               }))
             };
           },
-          { fx: fixtures, mId: rolled.msgId, tId: tgtTokId }
+          { fx: fixtures, mId, tId }
         );
+
+      const snapshotAfter = (page, mId, tId, preSnap) =>
+        page.evaluate(
+          async ({ fx, mId: id, tId: tokId, prevKeys, prevMsgIds, origTotal }) => {
+            const { isLeadGM } = await import("/systems/spycraft2/module/writers.mjs");
+            const { getOperationJournal } = await import("/systems/spycraft2/module/services/operation-journal.mjs");
+            const g = globalThis.game;
+            const entries = ((await getOperationJournal().readAll()) ?? {}).entries ?? {};
+            const prevSet = new Set(prevKeys);
+            const prevMsgSet = new Set(prevMsgIds);
+            const newKeys = Object.keys(entries).filter(k => !prevSet.has(k));
+            const msg = g.messages.get(id);
+            const atk = g.actors.get(fx.npcs.special);
+            const tgt = g.scenes.get(fx.scenes.tactical).tokens.get(tokId)?.actor;
+            const cardEl = document.querySelector(`.chat-message[data-message-id="${id}"]`);
+            const cardButtons = [...(cardEl?.querySelectorAll("button") ?? [])]
+              .filter(b => b.offsetParent !== null)
+              .map(b => (b.textContent ?? "").replace(/\s+/g, " ").trim());
+            const attackRes = msg?.flags?.spycraft2?.attackResolution ?? null;
+            const successConfirmed = msg?.flags?.spycraft2?.successConfirmed;
+            return {
+              isLead: isLeadGM(),
+              resolved: Boolean(attackRes),
+              attackHit: Boolean(attackRes?.hit),
+              successConfirmed: typeof successConfirmed === "boolean" ? successConfirmed : null,
+              rollTotalAfter: msg?.rolls?.[0]?.total ?? null,
+              rollUnchanged: (msg?.rolls?.[0]?.total ?? null) === origTotal,
+              journalEntryCount: newKeys.length,
+              newJournalKeys: newKeys,
+              entryStates: Object.fromEntries(newKeys.map(k => [k, entries[k]?.state ?? null])),
+              entryState: newKeys.length === 1 ? (entries[newKeys[0]]?.state ?? null) : null,
+              rollDamageOffered: cardButtons.some(b => /Roll damage/i.test(b)),
+              cardButtons,
+              msgCountAfter: g.messages.size,
+              addedMessages: [...g.messages.values()]
+                .filter(m => !prevMsgSet.has(m.id))
+                .map(m => ({
+                  id: m.id,
+                  isUndo: Boolean(m.flags?.spycraft2?.undo),
+                  undoLabel: m.flags?.spycraft2?.undo?.label ?? null
+                })),
+              ammoAfter: [...(atk?.items ?? [])]
+                .filter(i => i.type === "weapon")
+                .map(w => ({ id: w.id, loaded: w.system?.shotsLoaded ?? null })),
+              tgtVitAfter: tgt?.system?.vitality?.value ?? null,
+              tgtWndAfter: tgt?.system?.wounds?.value ?? null,
+              tgtDamageTrackAfter: structuredClone(tgt?.system?.damageTrack ?? null),
+              tgtEffectsAfter: [...(tgt?.effects ?? [])].map(e => ({
+                id: e.id,
+                statuses: [...(e.statuses ?? [])].sort()
+              }))
+            };
+          },
+          {
+            fx: fixtures,
+            mId,
+            tId,
+            prevKeys: preSnap.journalKeys,
+            prevMsgIds: preSnap.msgIds,
+            origTotal: preSnap.origTotal
+          }
+        );
+
+      const waitStandbyLead = async page => {
+        await page.evaluate(async () => {
+          const { isLeadGM } = await import("/systems/spycraft2/module/writers.mjs");
+          for (let i = 0; i < 100; i++) {
+            if (isLeadGM() === true) return;
+            await new Promise(r => setTimeout(r, 150));
+          }
+          throw new Error("Standby GC did not promote to active lead GM within 15s.");
+        });
+        await page.waitForTimeout(300);
+      };
+
+      const checkTargetAndMsgsExact = (preSnap, after) => {
+        const hadFlatFootedBefore = preSnap.tgtEffects.some(
+          e => e.statuses.length === 1 && e.statuses[0] === "flat-footed"
+        );
+        const expectedEffectsAfter = preSnap.tgtEffects.filter(
+          e => !(e.statuses.length === 1 && e.statuses[0] === "flat-footed")
+        );
+        const addedMsgsOk =
+          after.addedMessages.length === 1 &&
+          after.addedMessages[0].isUndo === true &&
+          after.msgCountAfter === preSnap.msgCount + 1;
+        return (
+          hadFlatFootedBefore &&
+          preSnap.tgtVit === after.tgtVitAfter &&
+          preSnap.tgtWnd === after.tgtWndAfter &&
+          JSON.stringify(preSnap.tgtDamageTrack) === JSON.stringify(after.tgtDamageTrackAfter) &&
+          JSON.stringify(expectedEffectsAfter) === JSON.stringify(after.tgtEffectsAfter) &&
+          addedMsgsOk
+        );
+      };
+
+      try {
+        const guardTokIds = await lead.page.evaluate(
+          fx =>
+            [...globalThis.game.scenes.get(fx.scenes.tactical).tokens]
+              .filter(t => t.actorId === fx.npcs.gradedStandard)
+              .map(t => t.id),
+          fixtures
+        );
+        if (guardTokIds.length < 3) {
+          return {
+            status: "fail",
+            reason: `Precondition not observed: need 3 Dock Guard tokens for mid-write variants (found ${guardTokIds.length}).`
+          };
+        }
+
+        // =========================================================================
+        // CASE 1: Before card write, different GC takes over
+        //   - Pre-lease press refused ("already running") with zero writes
+        //   - Post-lease press completes the SAME entry with exact state & P1/P2 parity
+        // =========================================================================
+        const tgtTok1 = guardTokIds[0];
+        await setForcedD20(lead.page, 14);
+        const rolled1 = await rollRealAttack(lead.page, {
+          attackerId: fixtures.npcs.special,
+          targetTokenId: tgtTok1
+        });
+        await clearForcedD20(lead.page);
+        if (!rolled1.msgId) {
+          return { status: "fail", reason: "Precondition not observed: Case 1 attack card did not post." };
+        }
+        await standby.page.waitForTimeout(450);
+
+        const preSnap1 = await snapshotBefore(standby.page, rolled1.msgId, tgtTok1);
         const [p1Before, p2Before] = await Promise.all([
-          captureRecipientCards(p1Page, [rolled.msgId]),
-          captureRecipientCards(p2Page, [rolled.msgId])
+          captureRecipientCards(p1Page, [rolled1.msgId]),
+          captureRecipientCards(p2Page, [rolled1.msgId])
         ]);
 
         // Deterministic mid-write hold on lead.page:
         // journal.execute writes state="applying" to the server BEFORE calling applyResolutionWrite (ChatMessage.update).
-        // Hold ChatMessage.prototype.update on lead.page when writing attackResolution for rolled.msgId so the
+        // Hold ChatMessage.prototype.update on lead.page when writing attackResolution for rolled1.msgId so the
         // intermediate "applying" journal entry is guaranteed on the server before lead.context closes.
-        const leadClick = await lead.page.evaluate(mId => {
+        const leadClick1 = await lead.page.evaluate(mId => {
           const origUpdate = globalThis.ChatMessage.prototype.update;
           globalThis.ChatMessage.prototype.update = function (data, ...rest) {
             if (this.id === mId && data && Object.hasOwn(data, "flags.spycraft2.attackResolution")) {
@@ -1633,17 +1776,17 @@ export async function runGate3Part2Checks({
             btn.removeEventListener("click", onCap, { capture: true });
           }
           return { found: true, delivered };
-        }, rolled.msgId);
-        if (!leadClick.delivered) {
+        }, rolled1.msgId);
+        if (!leadClick1.delivered) {
           return {
             status: "fail",
-            reason: "Precondition not observed: Resolve click not delivered on lead GC.",
-            evidence: { leadClick }
+            reason: "Precondition not observed: Case 1 Resolve click not delivered on lead GC.",
+            evidence: { leadClick1 }
           };
         }
 
         // Confirm from standby.page that the intermediate "applying" journal entry reached the server BEFORE disconnect!
-        const intermediate = await standby.page.evaluate(
+        const intermediate1 = await standby.page.evaluate(
           async ({ mId, prevKeys }) => {
             const { getOperationJournal } = await import("/systems/spycraft2/module/services/operation-journal.mjs");
             const prev = new Set(prevKeys);
@@ -1656,6 +1799,7 @@ export async function runGate3Part2Checks({
                   observed: true,
                   applyingKey,
                   state: entries[applyingKey]?.state ?? null,
+                  leaseExpiresAt: Number(entries[applyingKey]?.leaseExpiresAt ?? 0),
                   cardResolvedYet: Boolean(globalThis.game.messages.get(mId)?.flags?.spycraft2?.attackResolution)
                 };
               }
@@ -1663,204 +1807,421 @@ export async function runGate3Part2Checks({
             }
             return { observed: false };
           },
-          { mId: rolled.msgId, prevKeys: preSnap.journalKeys }
+          { mId: rolled1.msgId, prevKeys: preSnap1.journalKeys }
         );
-        if (!intermediate.observed || intermediate.cardResolvedYet) {
+        if (!intermediate1.observed || intermediate1.cardResolvedYet || !intermediate1.leaseExpiresAt) {
           return {
             status: "fail",
-            reason: `Precondition not observed: intermediate mid-write journal state ('applying' before card resolution) not observed from standby (${JSON.stringify(intermediate)}).`,
-            evidence: { leadClick, intermediate }
+            reason: `Precondition not observed: Case 1 intermediate 'applying' state before card write not observed (${JSON.stringify(intermediate1)}).`,
+            evidence: { leadClick1, intermediate1 }
           };
         }
 
-        // Now disconnect lead GC mid-write!
+        // Disconnect lead GC mid-write!
+        const wasGc1Case1 = lead === gc1;
+        closedLeadMeta = {
+          wasGc1: wasGc1Case1,
+          username: wasGc1Case1 ? FIXTURE_NAMES.gc1 : FIXTURE_NAMES.gc2,
+          clientName: wasGc1Case1 ? FIXTURE_NAMES.gc1 : FIXTURE_NAMES.gc2
+        };
         await lead.context.close();
-        closedLead = true;
+        await waitStandbyLead(standby.page);
 
-        // Wait for standby GC to promote to active lead GM (bounded async poll inside evaluate)
-        await standby.page.evaluate(async () => {
-          const { isLeadGM } = await import("/systems/spycraft2/module/writers.mjs");
-          for (let i = 0; i < 100; i++) {
-            if (isLeadGM() === true) return;
-            await new Promise(r => setTimeout(r, 150));
-          }
-          throw new Error("Standby GC did not promote to active lead GM within 15s.");
-        });
-        await standby.page.waitForTimeout(500);
-
-        // Promoted standby completes settlement once.
-        const midResolved = await standby.page.evaluate(
-          mId => Boolean(globalThis.game.messages.get(mId)?.flags?.spycraft2?.attackResolution),
-          rolled.msgId
-        );
-        let standbyCompleted = false;
-        if (!midResolved) {
-          const standbyBtn = standby.page
-            .locator(`.chat-message[data-message-id="${rolled.msgId}"] button.sc2-primary-action`)
-            .filter({ hasText: /Resolve/i })
-            .first();
-          if ((await standbyBtn.count()) === 0) {
-            return {
-              status: "fail",
-              reason: "Precondition not observed: Resolve button missing on promoted standby GC."
-            };
-          }
-          await standbyBtn.click({ timeout: 5000 });
-          standbyCompleted = true;
-          await standby.page.evaluate(
-            async ({ mId, prevKeys }) => {
-              const { getOperationJournal } = await import("/systems/spycraft2/module/services/operation-journal.mjs");
-              const prev = new Set(prevKeys);
-              for (let i = 0; i < 40; i++) {
-                const entries = ((await getOperationJournal().readAll()) ?? {}).entries ?? {};
-                const added = Object.keys(entries).filter(k => !prev.has(k));
-                if (
-                  Boolean(globalThis.game.messages.get(mId)?.flags?.spycraft2?.attackResolution) &&
-                  added.length > 0 &&
-                  added.every(k => entries[k]?.state === "complete")
-                ) {
-                  return;
-                }
-                await new Promise(r => setTimeout(r, 150));
-              }
-            },
-            { mId: rolled.msgId, prevKeys: preSnap.journalKeys }
-          );
-          await standby.page.waitForTimeout(250);
-        }
-
-        const failover = await standby.page.evaluate(
-          async ({ fx, mId, tId, prevKeys, prevMsgIds, origTotal }) => {
-            const { isLeadGM } = await import("/systems/spycraft2/module/writers.mjs");
+        // Pre-lease press on promoted standby MUST refuse with "already running" and zero writes!
+        const preLeaseAttempt = await standby.page.evaluate(
+          async ({ fx, mId, tId, prevKeys, leaseExp }) => {
             const { getOperationJournal } = await import("/systems/spycraft2/module/services/operation-journal.mjs");
-            const g = globalThis.game;
-            const entries = ((await getOperationJournal().readAll()) ?? {}).entries ?? {};
-            const prevSet = new Set(prevKeys);
-            const prevMsgSet = new Set(prevMsgIds);
-            const newKeys = Object.keys(entries).filter(k => !prevSet.has(k));
-            const msg = g.messages.get(mId);
-            const atk = g.actors.get(fx.npcs.special);
-            const tgt = g.scenes.get(fx.scenes.tactical).tokens.get(tId)?.actor;
-            return {
-              isLead: isLeadGM(),
-              resolved: Boolean(msg?.flags?.spycraft2?.attackResolution),
-              rollTotalAfter: msg?.rolls?.[0]?.total ?? null,
-              rollUnchanged: (msg?.rolls?.[0]?.total ?? null) === origTotal,
-              journalEntryCount: newKeys.length,
-              newJournalKeys: newKeys,
-              entryStates: Object.fromEntries(newKeys.map(k => [k, entries[k]?.state ?? null])),
-              entryState: newKeys.length === 1 ? (entries[newKeys[0]]?.state ?? null) : null,
-              msgCountAfter: g.messages.size,
-              addedMessages: [...g.messages.values()]
-                .filter(m => !prevMsgSet.has(m.id))
-                .map(m => ({
-                  id: m.id,
-                  isUndo: Boolean(m.flags?.spycraft2?.undo),
-                  undoLabel: m.flags?.spycraft2?.undo?.label ?? null
-                })),
-              ammoAfter: [...(atk?.items ?? [])]
-                .filter(i => i.type === "weapon")
-                .map(w => ({ id: w.id, loaded: w.system?.shotsLoaded ?? null })),
-              tgtVitAfter: tgt?.system?.vitality?.value ?? null,
-              tgtWndAfter: tgt?.system?.wounds?.value ?? null,
-              tgtDamageTrackAfter: structuredClone(tgt?.system?.damageTrack ?? null),
-              tgtEffectsAfter: [...(tgt?.effects ?? [])].map(e => ({
-                id: e.id,
-                statuses: [...(e.statuses ?? [])].sort()
-              }))
-            };
+            const nowBefore = Date.now();
+            const warns = [];
+            const origWarn = globalThis.ui?.notifications?.warn;
+            if (origWarn) {
+              globalThis.ui.notifications.warn = function (msg, ...rest) {
+                warns.push(String(msg ?? ""));
+                return origWarn.call(this, msg, ...rest);
+              };
+            }
+            try {
+              const card = document.querySelector(`.chat-message[data-message-id="${mId}"]`);
+              const btn = [...(card?.querySelectorAll("button.sc2-primary-action") ?? [])].find(b =>
+                /Resolve/i.test(b.textContent ?? "")
+              );
+              if (!btn) return { ok: false, reason: "Resolve button missing before lease expiry." };
+              btn.click();
+              await new Promise(r => setTimeout(r, 650));
+              const feedback = [...(card?.querySelectorAll(".sc2-action-feedback") ?? [])]
+                .map(el => (el.textContent ?? "").replace(/\s+/g, " ").trim())
+                .filter(Boolean);
+              const entries = ((await getOperationJournal().readAll()) ?? {}).entries ?? {};
+              const prevSet = new Set(prevKeys);
+              const added = Object.keys(entries).filter(k => !prevSet.has(k));
+              const g = globalThis.game;
+              const msg = g.messages.get(mId);
+              const tgt = g.scenes.get(fx.scenes.tactical).tokens.get(tId)?.actor;
+              return {
+                ok: true,
+                beforeLease: nowBefore < leaseExp,
+                warns,
+                feedback,
+                refusedAlreadyRunning: [...warns, ...feedback].some(t => /already running/i.test(t)),
+                cardResolvedYet: Boolean(msg?.flags?.spycraft2?.attackResolution),
+                journalKeysAdded: added,
+                msgCount: g.messages.size,
+                tgtEffectsCount: tgt?.effects?.size ?? 0
+              };
+            } finally {
+              if (origWarn) globalThis.ui.notifications.warn = origWarn;
+            }
           },
           {
             fx: fixtures,
-            mId: rolled.msgId,
-            tId: tgtTokId,
-            prevKeys: preSnap.journalKeys,
-            prevMsgIds: preSnap.msgIds,
-            origTotal: preSnap.origTotal
+            mId: rolled1.msgId,
+            tId: tgtTok1,
+            prevKeys: preSnap1.journalKeys,
+            leaseExp: intermediate1.leaseExpiresAt
           }
         );
-        const [p1After, p2After] = await Promise.all([
-          captureRecipientCards(p1Page, [rolled.msgId]),
-          captureRecipientCards(p2Page, [rolled.msgId])
-        ]);
+        const preLeaseOk =
+          preLeaseAttempt.ok &&
+          preLeaseAttempt.beforeLease &&
+          preLeaseAttempt.refusedAlreadyRunning &&
+          !preLeaseAttempt.cardResolvedYet &&
+          preLeaseAttempt.journalKeysAdded.length === 1 &&
+          preLeaseAttempt.journalKeysAdded[0] === intermediate1.applyingKey &&
+          preLeaseAttempt.msgCount === preSnap1.msgCount &&
+          preLeaseAttempt.tgtEffectsCount === preSnap1.tgtEffects.length;
 
-        const playersParity =
+        // Now wait until the unfinished entry's leaseExpiresAt passes, then click Resolve to complete the SAME entry!
+        await waitLeaseExpired(standby.page, intermediate1.leaseExpiresAt);
+        const standbyBtn1 = standby.page
+          .locator(`.chat-message[data-message-id="${rolled1.msgId}"] button.sc2-primary-action`)
+          .filter({ hasText: /Resolve/i })
+          .first();
+        if ((await standbyBtn1.count()) === 0) {
+          return {
+            status: "fail",
+            reason: "Precondition not observed: Case 1 Resolve button missing after lease expiry."
+          };
+        }
+        await standbyBtn1.click({ timeout: 5000 });
+        await standby.page.evaluate(
+          async ({ mId, key }) => {
+            const { getOperationJournal } = await import("/systems/spycraft2/module/services/operation-journal.mjs");
+            for (let i = 0; i < 40; i++) {
+              const entries = ((await getOperationJournal().readAll()) ?? {}).entries ?? {};
+              const msg = globalThis.game.messages.get(mId);
+              if (
+                Boolean(msg?.flags?.spycraft2?.attackResolution) &&
+                typeof msg?.flags?.spycraft2?.successConfirmed === "boolean" &&
+                entries[key]?.state === "complete"
+              ) {
+                return;
+              }
+              await new Promise(r => setTimeout(r, 150));
+            }
+          },
+          { mId: rolled1.msgId, key: intermediate1.applyingKey }
+        );
+        await standby.page.waitForTimeout(250);
+
+        const failover1 = await snapshotAfter(standby.page, rolled1.msgId, tgtTok1, preSnap1);
+        const [p1After, p2After] = await Promise.all([
+          captureRecipientCards(p1Page, [rolled1.msgId]),
+          captureRecipientCards(p2Page, [rolled1.msgId])
+        ]);
+        const playersParity1 =
           recipientCardsMatch(p1Before, p2Before, {
             expectResolved: false,
-            expectedTotal: preSnap.origTotal,
+            expectedTotal: preSnap1.origTotal,
             expectedCount: 1
           }) &&
           recipientCardsMatch(p1After, p2After, {
             expectResolved: true,
-            expectedTotal: preSnap.origTotal,
+            expectedTotal: preSnap1.origTotal,
             expectedCount: 1
           }) &&
           p1After[0].visibleText !== p1Before[0].visibleText;
-        const hadFlatFootedBefore = preSnap.tgtEffects.some(
-          e => e.statuses.length === 1 && e.statuses[0] === "flat-footed"
-        );
-        const expectedEffectsAfter = preSnap.tgtEffects.filter(
-          e => !(e.statuses.length === 1 && e.statuses[0] === "flat-footed")
-        );
-        const addedMsgsOk =
-          failover.addedMessages.length === 1 &&
-          failover.addedMessages[0].isUndo === true &&
-          failover.msgCountAfter === preSnap.msgCount + 1;
-        const targetStateExact =
-          hadFlatFootedBefore &&
-          preSnap.tgtVit === failover.tgtVitAfter &&
-          preSnap.tgtWnd === failover.tgtWndAfter &&
-          JSON.stringify(preSnap.tgtDamageTrack) === JSON.stringify(failover.tgtDamageTrackAfter) &&
-          JSON.stringify(expectedEffectsAfter) === JSON.stringify(failover.tgtEffectsAfter) &&
-          addedMsgsOk;
+        const targetStateExact1 = checkTargetAndMsgsExact(preSnap1, failover1);
+        const case1Ok =
+          preLeaseOk &&
+          failover1.isLead &&
+          failover1.resolved &&
+          failover1.successConfirmed === failover1.attackHit &&
+          failover1.rollDamageOffered &&
+          failover1.rollUnchanged &&
+          failover1.journalEntryCount === 1 &&
+          failover1.newJournalKeys[0] === intermediate1.applyingKey &&
+          failover1.entryState === "complete" &&
+          JSON.stringify(preSnap1.ammo) === JSON.stringify(failover1.ammoAfter) &&
+          targetStateExact1 &&
+          playersParity1;
 
-        const ok =
-          intermediate.observed &&
-          failover.isLead &&
-          failover.resolved &&
-          failover.rollUnchanged &&
-          failover.journalEntryCount === 1 &&
-          failover.entryState === "complete" &&
-          JSON.stringify(preSnap.ammo) === JSON.stringify(failover.ammoAfter) &&
-          targetStateExact &&
-          playersParity;
+        // Reconnect the closed GC before Case 2a!
+        await reopenDisconnectedLead();
 
+        // =========================================================================
+        // CASE 2a: After card write, before confirmCheckOutcome, DIFFERENT GC takes over
+        // =========================================================================
+        const tgtTok2a = guardTokIds[1];
+        await setForcedD20(lead.page, 14);
+        const rolled2a = await rollRealAttack(lead.page, {
+          attackerId: fixtures.npcs.special,
+          targetTokenId: tgtTok2a
+        });
+        await clearForcedD20(lead.page);
+        if (!rolled2a.msgId) {
+          return { status: "fail", reason: "Precondition not observed: Case 2a attack card did not post." };
+        }
+        await standby.page.waitForTimeout(450);
+
+        const preSnap2a = await snapshotBefore(standby.page, rolled2a.msgId, tgtTok2a);
+        const leadClick2a = await lead.page.evaluate(mId => {
+          const ActorCls = globalThis.CONFIG?.Actor?.documentClass ?? globalThis.Actor;
+          const origConfirm = ActorCls.prototype.confirmCheckOutcome;
+          ActorCls.prototype.confirmCheckOutcome = function (message, ...rest) {
+            if (message?.id === mId) {
+              globalThis.__sc2ConfirmHeld2a = true;
+              return new Promise(() => {});
+            }
+            return origConfirm.call(this, message, ...rest);
+          };
+          const card = document.querySelector(`.chat-message[data-message-id="${mId}"]`);
+          const btn = [...(card?.querySelectorAll("button.sc2-primary-action") ?? [])].find(b =>
+            /Resolve/i.test(b.textContent ?? "")
+          );
+          if (!btn) return { found: false, delivered: false };
+          btn.click();
+          return { found: true, delivered: true };
+        }, rolled2a.msgId);
+        if (!leadClick2a.delivered) {
+          return { status: "fail", reason: "Precondition not observed: Case 2a Resolve click not delivered." };
+        }
+
+        const intermediate2a = await standby.page.evaluate(
+          async ({ mId, prevKeys }) => {
+            const { getOperationJournal } = await import("/systems/spycraft2/module/services/operation-journal.mjs");
+            const prev = new Set(prevKeys);
+            for (let i = 0; i < 60; i++) {
+              const entries = ((await getOperationJournal().readAll()) ?? {}).entries ?? {};
+              const added = Object.keys(entries).filter(k => !prev.has(k));
+              const applyingKey = added.find(k => entries[k]?.state === "applying");
+              const msg = globalThis.game.messages.get(mId);
+              const hasRes = Boolean(msg?.flags?.spycraft2?.attackResolution);
+              const hasConfirm = typeof msg?.flags?.spycraft2?.successConfirmed === "boolean";
+              if (applyingKey && hasRes && !hasConfirm) {
+                return {
+                  observed: true,
+                  applyingKey,
+                  state: entries[applyingKey]?.state ?? null,
+                  leaseExpiresAt: Number(entries[applyingKey]?.leaseExpiresAt ?? 0),
+                  hasRes,
+                  hasConfirm
+                };
+              }
+              await new Promise(r => setTimeout(r, 100));
+            }
+            return { observed: false };
+          },
+          { mId: rolled2a.msgId, prevKeys: preSnap2a.journalKeys }
+        );
+        if (!intermediate2a.observed || !intermediate2a.leaseExpiresAt) {
+          return {
+            status: "fail",
+            reason: `Precondition not observed: Case 2a half-settled state (attackResolution written, successConfirmed unset, journal applying) not observed (${JSON.stringify(intermediate2a)}).`,
+            evidence: { leadClick2a, intermediate2a }
+          };
+        }
+
+        // Disconnect lead GC and let standby take over after leaseExpiresAt!
+        const wasGc1Case2a = lead === gc1;
+        closedLeadMeta = {
+          wasGc1: wasGc1Case2a,
+          username: wasGc1Case2a ? FIXTURE_NAMES.gc1 : FIXTURE_NAMES.gc2,
+          clientName: wasGc1Case2a ? FIXTURE_NAMES.gc1 : FIXTURE_NAMES.gc2
+        };
+        await lead.context.close();
+        await waitStandbyLead(standby.page);
+        await waitLeaseExpired(standby.page, intermediate2a.leaseExpiresAt);
+
+        const standbyBtn2a = standby.page
+          .locator(`.chat-message[data-message-id="${rolled2a.msgId}"] button.sc2-primary-action`)
+          .filter({ hasText: /Resolve/i })
+          .first();
+        if ((await standbyBtn2a.count()) === 0) {
+          return {
+            status: "fail",
+            reason: "Precondition not observed: Case 2a primary Resolve button missing on standby GC card."
+          };
+        }
+        await standbyBtn2a.click({ timeout: 5000 });
+        await standby.page.evaluate(
+          async ({ mId, key }) => {
+            const { getOperationJournal } = await import("/systems/spycraft2/module/services/operation-journal.mjs");
+            for (let i = 0; i < 40; i++) {
+              const entries = ((await getOperationJournal().readAll()) ?? {}).entries ?? {};
+              const msg = globalThis.game.messages.get(mId);
+              if (typeof msg?.flags?.spycraft2?.successConfirmed === "boolean" && entries[key]?.state === "complete") {
+                return;
+              }
+              await new Promise(r => setTimeout(r, 150));
+            }
+          },
+          { mId: rolled2a.msgId, key: intermediate2a.applyingKey }
+        );
+        await standby.page.waitForTimeout(250);
+
+        const failover2a = await snapshotAfter(standby.page, rolled2a.msgId, tgtTok2a, preSnap2a);
+        const case2aOk =
+          failover2a.isLead &&
+          failover2a.resolved &&
+          failover2a.successConfirmed === failover2a.attackHit &&
+          failover2a.rollDamageOffered &&
+          failover2a.rollUnchanged &&
+          failover2a.journalEntryCount === 1 &&
+          failover2a.newJournalKeys[0] === intermediate2a.applyingKey &&
+          failover2a.entryState === "complete" &&
+          JSON.stringify(preSnap2a.ammo) === JSON.stringify(failover2a.ammoAfter) &&
+          checkTargetAndMsgsExact(preSnap2a, failover2a);
+
+        // Reconnect the closed GC before Case 2b!
+        await reopenDisconnectedLead();
+
+        // =========================================================================
+        // CASE 2b: After card write, before confirmCheckOutcome, SAME GC user reloads and finishes
+        // =========================================================================
+        const tgtTok2b = guardTokIds[2];
+        await setForcedD20(lead.page, 14);
+        const rolled2b = await rollRealAttack(lead.page, {
+          attackerId: fixtures.npcs.special,
+          targetTokenId: tgtTok2b
+        });
+        await clearForcedD20(lead.page);
+        if (!rolled2b.msgId) {
+          return { status: "fail", reason: "Precondition not observed: Case 2b attack card did not post." };
+        }
+        await standby.page.waitForTimeout(450);
+
+        const preSnap2b = await snapshotBefore(standby.page, rolled2b.msgId, tgtTok2b);
+        const leadClick2b = await lead.page.evaluate(mId => {
+          const ActorCls = globalThis.CONFIG?.Actor?.documentClass ?? globalThis.Actor;
+          const origConfirm = ActorCls.prototype.confirmCheckOutcome;
+          ActorCls.prototype.confirmCheckOutcome = function (message, ...rest) {
+            if (message?.id === mId) {
+              globalThis.__sc2ConfirmHeld2b = true;
+              return new Promise(() => {});
+            }
+            return origConfirm.call(this, message, ...rest);
+          };
+          const card = document.querySelector(`.chat-message[data-message-id="${mId}"]`);
+          const btn = [...(card?.querySelectorAll("button.sc2-primary-action") ?? [])].find(b =>
+            /Resolve/i.test(b.textContent ?? "")
+          );
+          if (!btn) return { found: false, delivered: false };
+          btn.click();
+          return { found: true, delivered: true };
+        }, rolled2b.msgId);
+        if (!leadClick2b.delivered) {
+          return { status: "fail", reason: "Precondition not observed: Case 2b Resolve click not delivered." };
+        }
+
+        const intermediate2b = await standby.page.evaluate(
+          async ({ mId, prevKeys }) => {
+            const { getOperationJournal } = await import("/systems/spycraft2/module/services/operation-journal.mjs");
+            const prev = new Set(prevKeys);
+            for (let i = 0; i < 60; i++) {
+              const entries = ((await getOperationJournal().readAll()) ?? {}).entries ?? {};
+              const added = Object.keys(entries).filter(k => !prev.has(k));
+              const applyingKey = added.find(k => entries[k]?.state === "applying");
+              const msg = globalThis.game.messages.get(mId);
+              const hasRes = Boolean(msg?.flags?.spycraft2?.attackResolution);
+              const hasConfirm = typeof msg?.flags?.spycraft2?.successConfirmed === "boolean";
+              if (applyingKey && hasRes && !hasConfirm) {
+                return {
+                  observed: true,
+                  applyingKey,
+                  state: entries[applyingKey]?.state ?? null,
+                  leaseExpiresAt: Number(entries[applyingKey]?.leaseExpiresAt ?? 0),
+                  hasRes,
+                  hasConfirm
+                };
+              }
+              await new Promise(r => setTimeout(r, 100));
+            }
+            return { observed: false };
+          },
+          { mId: rolled2b.msgId, prevKeys: preSnap2b.journalKeys }
+        );
+        if (!intermediate2b.observed || !intermediate2b.leaseExpiresAt) {
+          return {
+            status: "fail",
+            reason: `Precondition not observed: Case 2b half-settled state not observed (${JSON.stringify(intermediate2b)}).`,
+            evidence: { leadClick2b, intermediate2b }
+          };
+        }
+
+        // Reload the SAME GC user's page (clears the patched confirmCheckOutcome hold and reconnects as same user)!
+        const sameGcPage = lead.page;
+        await sameGcPage.reload({ waitUntil: "domcontentloaded" });
+        await sameGcPage.waitForFunction(() => globalThis.game?.ready === true, null, { timeout: 30000 });
+        await dismissWelcomeTourAndModals(sameGcPage);
+        await expandSidebar(sameGcPage, "chat");
+        ({ lead, standby } = await detectLeadPair(gc1, gc2));
+        if (handles) Object.assign(handles, { gc1, gc2, lead, standby });
+        await waitLeaseExpired(sameGcPage, intermediate2b.leaseExpiresAt);
+
+        const sameGcBtn2b = sameGcPage
+          .locator(`.chat-message[data-message-id="${rolled2b.msgId}"] button.sc2-primary-action`)
+          .filter({ hasText: /Resolve/i })
+          .first();
+        if ((await sameGcBtn2b.count()) === 0) {
+          return {
+            status: "fail",
+            reason: "Precondition not observed: Case 2b primary Resolve button missing on reloaded same-GC card."
+          };
+        }
+        await sameGcBtn2b.click({ timeout: 5000 });
+        await sameGcPage.evaluate(
+          async ({ mId, key }) => {
+            const { getOperationJournal } = await import("/systems/spycraft2/module/services/operation-journal.mjs");
+            for (let i = 0; i < 40; i++) {
+              const entries = ((await getOperationJournal().readAll()) ?? {}).entries ?? {};
+              const msg = globalThis.game.messages.get(mId);
+              if (typeof msg?.flags?.spycraft2?.successConfirmed === "boolean" && entries[key]?.state === "complete") {
+                return;
+              }
+              await new Promise(r => setTimeout(r, 150));
+            }
+          },
+          { mId: rolled2b.msgId, key: intermediate2b.applyingKey }
+        );
+        await sameGcPage.waitForTimeout(250);
+
+        const failover2b = await snapshotAfter(sameGcPage, rolled2b.msgId, tgtTok2b, preSnap2b);
+        const case2bOk =
+          failover2b.isLead &&
+          failover2b.resolved &&
+          failover2b.successConfirmed === failover2b.attackHit &&
+          failover2b.rollDamageOffered &&
+          failover2b.rollUnchanged &&
+          failover2b.journalEntryCount === 1 &&
+          failover2b.newJournalKeys[0] === intermediate2b.applyingKey &&
+          failover2b.entryState === "complete" &&
+          JSON.stringify(preSnap2b.ammo) === JSON.stringify(failover2b.ammoAfter) &&
+          checkTargetAndMsgsExact(preSnap2b, failover2b);
+
+        const ok = case1Ok && case2aOk && case2bOk;
         return {
           status: ok ? "pass" : "fail",
           reason: ok
             ? ""
-            : `Lead disconnect mid-write recovery failed (intermediate=${intermediate.observed}, entryCount=${failover.journalEntryCount}, entryState=${failover.entryState}, targetStateExact=${targetStateExact}, playersParity=${playersParity}).`,
+            : `Lead disconnect mid-write recovery failed (case1Ok=${case1Ok} [preLeaseOk=${preLeaseOk}, entries=${failover1.journalEntryCount}, state=${failover1.entryState}, targetExact=${targetStateExact1}, parity=${playersParity1}], case2aOk=${case2aOk} [entries=${failover2a.journalEntryCount}, state=${failover2a.entryState}, confirmed=${failover2a.successConfirmed}, dmgBtn=${failover2a.rollDamageOffered}], case2bOk=${case2bOk} [entries=${failover2b.journalEntryCount}, state=${failover2b.entryState}, confirmed=${failover2b.successConfirmed}, dmgBtn=${failover2b.rollDamageOffered}]).`,
           evidence: {
-            disconnectedUsername,
-            leadClick,
-            intermediate,
-            midResolved,
-            standbyCompleted,
-            preSnap,
-            failover,
-            p1Before,
-            p2Before,
-            p1After,
-            p2After
+            case1: { intermediate1, preLeaseAttempt, failover1, p1Before, p2Before, p1After, p2After },
+            case2a: { intermediate2a, failover2a },
+            case2b: { intermediate2b, failover2b }
           }
         };
       } finally {
-        if (closedLead) {
-          const reopened = await openClient(browser, {
-            baseUrl,
-            username: disconnectedUsername,
-            clientName: disconnectedClientName,
-            report,
-            noCanvas: false,
-            viewport: { width: 1366, height: 768 }
-          });
-          await dismissWelcomeTourAndModals(reopened.page);
-          await expandSidebar(reopened.page, "chat");
-          if (disconnectedWasGc1) gc1 = reopened;
-          else gc2 = reopened;
-          ({ lead, standby } = await detectLeadPair(gc1, gc2));
-          if (handles) Object.assign(handles, { gc1, gc2, lead, standby });
-        }
+        await reopenDisconnectedLead();
       }
     }
   );
