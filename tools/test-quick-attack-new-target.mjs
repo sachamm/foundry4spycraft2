@@ -107,10 +107,11 @@ function makeToken(actor, { id, x = 0, y = 0, hidden = false, disposition = -1 }
   return tok;
 }
 
-function setupScene(t, { gm = false, weaponOverrides = {}, actorSystem = {} } = {}) {
+function setupScene(t, { gm = false, weaponOverrides = {}, actorSystem = {}, dialog } = {}) {
   const world = installFoundry({
     user: { id: gm ? "gm-1" : "player-1", isGM: gm },
-    settings: { skipRollDialogs: false }
+    settings: { skipRollDialogs: false },
+    ...(dialog ? { dialog } : {})
   });
   t.after(world.restore);
 
@@ -587,4 +588,85 @@ test("#902 restoreChoices with allowKeys filters out old target choices in dialo
     globalThis.document = prevDoc;
     globalThis.CSS = prevCSS;
   }
+});
+
+test("#902 dialog fallback after Shift-click keeps freshly submitted choices for the new target", async t => {
+  let targetBUuid = "";
+  const { hero, weapon, targetA, targetB, tokB, cards } = setupScene(t, {
+    actorSystem: { activeFeatNames: ["CQB Mastery"] },
+    dialog: async () => ({
+      targetActorUuid: targetBUuid,
+      distanceFeet: 10,
+      targetOpponentConfirmed: true,
+      attackAction: "standard",
+      fireMode: "single"
+    })
+  });
+  targetBUuid = targetB.uuid;
+  const key = choiceKey("attack", hero, weapon.id);
+  noteAttackTarget(hero, weapon, targetA.uuid);
+  rememberChoices(key, { attackAction: "standard", fireMode: "burst" });
+
+  // Canvas unavailable -> Shift-click on new target B falls back to the attack dialog.
+  globalThis.canvas.ready = false;
+  game.user.targets = new Set([tokB]);
+
+  const opts = quickAttackOptions(hero, weapon);
+  const card = await hero.rollAttack(weapon, opts);
+  assert.ok(card, "attack rolled after dialog submission");
+  assert.equal(cards.length, 1);
+  assert.deepEqual(
+    rememberedChoices(key),
+    { attackAction: "standard", fireMode: "single" },
+    "freshly submitted choices for target B must not be pruned by quickNewTargetCommitted"
+  );
+});
+
+test("#902 Agent sheet and NPC sheet Shift-click with no single target pass quickNoTarget and emit one notice", async t => {
+  const { world, hero, weapon, targetA, tokA, tokB } = setupScene(t);
+  class StubSheet {}
+  globalThis.foundry.applications.api.HandlebarsApplicationMixin ??= Base => Base;
+  globalThis.foundry.applications.api.ApplicationV2 ??= StubSheet;
+  globalThis.foundry.applications.sheets ??= { ActorSheetV2: StubSheet, ItemSheetV2: StubSheet };
+  const { SpycraftAgentSheet, SpycraftNpcSheet } = await import("../module/sheets/actor-sheet.mjs");
+  const key = choiceKey("attack", hero, weapon.id);
+  noteAttackTarget(hero, weapon, targetA.uuid);
+  rememberChoices(key, { damageConversion: "subdual", allOutPenalty: 3 });
+
+  game.user.targets = new Set([tokA, tokB]);
+  const received = [];
+  const origRollAttack = hero.rollAttack.bind(hero);
+  hero.rollAttack = async (item, options, commit) => {
+    received.push(options);
+    return origRollAttack(item, options, commit);
+  };
+
+  const fakeSheet = {
+    actor: hero,
+    _item: () => weapon,
+    _roundCombatant: () => null,
+    commitHudAttack: (_cost, post) => post()
+  };
+
+  // Agent sheet (also used by Token HUD run("rollAttack"))
+  world.notices.length = 0;
+  await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.rollAttack.call(fakeSheet, { shiftKey: true }, {});
+  assert.equal(received.at(-1)?.quickNoTarget, true, "Agent sheet passes quickNoTarget: true");
+  assert.equal(received.at(-1)?.askContext, true, "Agent sheet opens dialog");
+  assert.equal(
+    world.notices.filter(n => /No single target/i.test(n.message)).length,
+    1,
+    "Agent sheet emits exactly one No single target notice"
+  );
+
+  // NPC sheet
+  world.notices.length = 0;
+  await SpycraftNpcSheet.DEFAULT_OPTIONS.actions.rollAttack.call(fakeSheet, { shiftKey: true }, {});
+  assert.equal(received.at(-1)?.quickNoTarget, true, "NPC sheet passes quickNoTarget: true");
+  assert.equal(received.at(-1)?.askContext, true, "NPC sheet opens dialog");
+  assert.equal(
+    world.notices.filter(n => /No single target/i.test(n.message)).length,
+    1,
+    "NPC sheet emits exactly one No single target notice"
+  );
 });

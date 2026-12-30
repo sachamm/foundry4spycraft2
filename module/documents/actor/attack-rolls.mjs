@@ -296,6 +296,7 @@ export const ActorAttackRolls = Base =>
         } catch (error) {
           // Something the roll needs could not be remembered or measured (for example the distance, with no
           // single target on the map): the dialog opens so it can be entered, instead of the click doing nothing.
+          quickNewTargetCommitted = false;
           globalThis.ui?.notifications?.info(
             loc`${item.name}: the quick roll needs more detail (${error.message}) Opening the attack dialog.`
           );
@@ -322,6 +323,7 @@ export const ActorAttackRolls = Base =>
           (!initialCQB.known ||
             (initialCQB.mastery && initialCQB.within && typeof options.targetOpponentConfirmed !== "boolean")))
       ) {
+        quickNewTargetCommitted = false;
         const needsCQB = cqbRangePlan(this.system, item.system, options).active;
         // A GC's melee attack on a target beyond Reach is settled here, in the same dialog, not by a second one after.
         const beyond = beyondReachAtOpen(this, item, options),
