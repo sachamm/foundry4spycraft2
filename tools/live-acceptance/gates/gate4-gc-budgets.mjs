@@ -1134,45 +1134,44 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         );
         const afterTime = await gcPage.evaluate(() => Number(globalThis.game.time?.worldTime ?? 0));
 
-        // Part B: Dramatic Conflict next stage (<= 1) — pause active fight so Play view renders Conflicts & Wrap-up
+        // Part B: Dramatic Conflict next stage (<= 1, 0 dialogs, 0 scroll) — between-fights Play view (#908)
         let origConflicts = null;
-        let origCombatState = null;
+        let savedCombat = null;
         const conflictBefore = await gcPage.evaluate(async fx => {
           const { startConflict } = await import("/systems/spycraft2/module/rules/gc/conflict.mjs");
           const { saveConflict } = await import("/systems/spycraft2/module/apps/gc/state.mjs");
           const g = globalThis.game;
           const combat = g.combats.get(fx.combatId);
-          const combatPrev = combat ? { round: combat.round, turn: combat.turn } : null;
-          if (combat) await combat.update({ round: 0, turn: null });
+          const combatObj = combat ? combat.toObject() : null;
+          if (combatObj) delete combatObj._id;
+          if (combat) await combat.delete();
           const prev = structuredClone(g.settings.get("spycraft2", "conflicts") ?? {});
-          const entries = Object.entries(prev ?? {});
-          const existing = entries.find(([, c]) => c && !c.ended);
-          if (existing) {
-            return { id: existing[0], round: Number(existing[1].round ?? 1), prev, combatPrev };
-          }
-          const created = startConflict("chase", {
-            name: "Gate 4 Chase",
-            predator: { name: "Agent", bonus: 5 },
-            prey: { name: "Courier", bonus: 4 }
-          });
+          const created = {
+            ...startConflict("chase", {
+              name: "Gate 4 Chase",
+              predator: { name: "Agent", bonus: 5 },
+              prey: { name: "Courier", bonus: 4 }
+            }),
+            step: "outside"
+          };
           await saveConflict("g4-chase", created);
-          return { id: "g4-chase", round: Number(created.round ?? 1), prev, combatPrev };
+          return { id: "g4-chase", round: Number(created.round ?? 1), prev, combatObj };
         }, fixtures);
         origConflicts = conflictBefore.prev;
-        origCombatState = conflictBefore.combatPrev;
+        savedCombat = conflictBefore.combatObj;
         const playTab = gcPage.locator('.gc-console button[data-action="shellView"][data-view="play"]:visible').first();
         if ((await playTab.count()) > 0) {
           await playTab.click({ timeout: 4000 }).catch(() => {});
           await gcPage.waitForTimeout(450);
         }
-        // Expand Conflicts section in setup if collapsed so advanceConflict is visible
-        const conflictsSummary = gcPage
-          .locator('.gc-console details[data-section="conflicts"]:not([open]) > summary:visible')
-          .first();
-        if ((await conflictsSummary.count()) > 0) {
-          await conflictsSummary.click({ timeout: 3000 }).catch(() => {});
-          await gcPage.waitForTimeout(250);
-        }
+        // Reset scroll to top on all Console ancestors before measuring Part B (#908 must render Conflicts open & above fold)
+        await gcPage.evaluate(() => {
+          for (const el of document.querySelectorAll(
+            ".gc-console, .gc-console .window-content, .gc-console .gc-console-body"
+          )) {
+            el.scrollTop = 0;
+          }
+        });
         const advBtn = gcPage.locator('.gc-console button[data-action="advanceConflict"]:visible').first();
         const conflictCounter = createInteractionCounter("GC1-conflict-stage");
         await startDomAccounting(gcPage);
@@ -1180,17 +1179,32 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         if ((await advBtn.count()) > 0) {
           await clickTracked(gcPage, advBtn, conflictCounter, "advance-conflict");
           conflictClicked = true;
-          await gcPage.waitForTimeout(450);
+          await gcPage
+            .waitForFunction(
+              ({ id, prevRound }) =>
+                Number(globalThis.game.settings.get("spycraft2", "conflicts")?.[id]?.round ?? prevRound) > prevRound,
+              { id: conflictBefore.id, prevRound: conflictBefore.round },
+              { timeout: 5000 }
+            )
+            .catch(() => {});
         }
-        const conflictEval = evaluateInteractionBudget(
-          mergeDomIntoCounter(conflictCounter, await readDomAccounting(gcPage)),
-          { maxActivations: 1, requireNoMandatoryScroll: true }
+        const conflictSnap = mergeDomIntoCounter(conflictCounter, await readDomAccounting(gcPage));
+        const conflictEval = evaluateInteractionBudget(conflictSnap, {
+          maxActivations: 1,
+          requireNoMandatoryScroll: true
+        });
+        const conflictRoundAfter = await gcPage.evaluate(
+          id => Number(globalThis.game.settings.get("spycraft2", "conflicts")?.[id]?.round ?? 0),
+          conflictBefore.id
         );
 
-        // Part C: Reaching Wrap-up work (<= 1) via real GC Console Wrap-up button / tab (scroll back to top first outside count)
+        // Part C: Reaching Wrap-up work (<= 1) via real GC Console Wrap-up button / tab (reset ALL scrollable ancestors)
         await gcPage.evaluate(() => {
-          const body = document.querySelector(".gc-console .gc-console-body, .gc-console .window-content");
-          if (body) body.scrollTop = 0;
+          for (const el of document.querySelectorAll(
+            ".gc-console, .gc-console .window-content, .gc-console .gc-console-body"
+          )) {
+            el.scrollTop = 0;
+          }
         });
         const wrapBtn = gcPage
           .locator(
@@ -1222,31 +1236,40 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
             .evaluate(c => globalThis.game.settings.set("spycraft2", "conflicts", c), origConflicts)
             .catch(() => {});
         }
-        if (origCombatState) {
-          await gcPage
-            .evaluate(
-              async ({ fx, st }) => {
-                await globalThis.game.combats.get(fx.combatId)?.update?.(st);
-              },
-              { fx: fixtures, st: origCombatState }
-            )
-            .catch(() => {});
+        if (savedCombat) {
+          const restoredCombatId = await gcPage
+            .evaluate(async cObj => {
+              const clean = structuredClone(cObj);
+              clean.round = 0;
+              clean.turn = null;
+              const recreated = await globalThis.Combat.create(clean);
+              if (recreated) await recreated.startCombat();
+              return recreated?.id ?? null;
+            }, savedCombat)
+            .catch(() => null);
+          if (restoredCombatId) fixtures.combatId = restoredCombatId;
         }
 
         const clockOk = afterTime > origTime && clockEval.pass;
-        const conflictOk = Boolean(conflictBefore) && conflictClicked && conflictEval.pass;
+        const conflictOk =
+          Boolean(conflictBefore) &&
+          conflictClicked &&
+          conflictRoundAfter === conflictBefore.round + 1 &&
+          conflictSnap.dialogTransitions === 0 &&
+          conflictEval.pass;
         const wrapOk = wrapClicked && wrapReached && wrapEval.pass;
         const ok = clockOk && conflictOk && wrapOk;
         return {
           status: ok ? "pass" : "fail",
           reason: ok
             ? ""
-            : `GC Console progression failed (clockOk=${clockOk} [${clockEval.measured.activations}/1], conflictOk=${conflictOk} [clicked=${conflictClicked}, ${conflictEval.measured.activations}/1], wrapOk=${wrapOk} [clicked=${wrapClicked}, reached=${wrapReached}, ${wrapEval.measured.activations}/1]).`,
+            : `GC Console progression failed (clockOk=${clockOk} [${clockEval.measured.activations}/1], conflictOk=${conflictOk} [clicked=${conflictClicked}, round=${conflictBefore.round}->${conflictRoundAfter}, dlg=${conflictSnap.dialogTransitions}, ${conflictEval.measured.activations}/1], wrapOk=${wrapOk} [clicked=${wrapClicked}, reached=${wrapReached}, ${wrapEval.measured.activations}/1]).`,
           evidence: {
             origTime,
             afterTime,
             clockEval,
             conflictBefore,
+            conflictRoundAfter,
             conflictClicked,
             conflictEval,
             wrapClicked,
@@ -1785,7 +1808,7 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         if (setup.atkMsgId) createdIds.push(setup.atkMsgId);
         if (!setup.ok) return { status: "fail", reason: setup.reason ?? "Burst attack setup failed." };
 
-        // Resolve and count Burst hits BEFORE starting the post-resolution damage budget counter
+        // Resolve BEFORE starting the post-resolution damage budget counter (Resolve sets attackResolution.hits = 3)
         const resBtn = gcPage
           .locator(`#chat .chat-log .chat-message[data-message-id="${setup.atkMsgId}"] .sc2-primary-action`)
           .first();
@@ -1797,14 +1820,7 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
             { timeout: 6000 }
           )
           .catch(() => {});
-        const countHitsBtn = gcPage
-          .locator(`#chat .chat-log .chat-message[data-message-id="${setup.atkMsgId}"] button`)
-          .filter({ hasText: /Count the shots that hit/i })
-          .first();
-        if ((await countHitsBtn.count()) > 0 && (await countHitsBtn.isVisible().catch(() => false))) {
-          await countHitsBtn.click({ timeout: 5000 });
-          await gcPage.waitForTimeout(500);
-        }
+        await gcPage.waitForTimeout(450);
 
         const beforeDmg = await gcPage.evaluate(() => [...globalThis.game.messages.keys()]);
         const counter = createInteractionCounter("GC1-3hit-burst");
@@ -2421,7 +2437,7 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           const g = globalThis.game;
           const scene = g.scenes.get(fx.scenes.tactical);
           const a = [...scene.tokens].find(t => t.actorId === fx.p1SampleId);
-          const d = [...scene.tokens].find(t => t.actorId === fx.p2SampleId);
+          const d = [...scene.tokens].find(t => t.actorId === fx.npcs.ungradedStandard);
           if (a && d) {
             await a.update({ x: 300, y: 1100, elevation: 0 }, { animate: false, teleport: true });
             await d.update({ x: 400, y: 1100, elevation: 0 }, { animate: false, teleport: true });
