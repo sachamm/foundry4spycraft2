@@ -1360,6 +1360,13 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         switchedScene = true;
         await gcPage.waitForTimeout(550);
 
+        const storyPlayTab = gcPage
+          .locator('.gc-console button[data-action="shellView"][data-view="play"]:visible')
+          .first();
+        if ((await storyPlayTab.count()) > 0) {
+          await storyPlayTab.click({ timeout: 4000 }).catch(() => {});
+          await gcPage.waitForTimeout(350);
+        }
         const nextBtn = gcPage.locator('.gc-console button[data-action="nextStoryScene"]:visible').first();
         if ((await nextBtn.count()) === 0) {
           return {
@@ -1887,16 +1894,18 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           .first();
         await batchApplyBtn.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
         if ((await batchApplyBtn.count()) === 0) {
-          const cardBtns = await gcPage.evaluate(
-            id =>
-              [...document.querySelectorAll(`#chat .chat-log .chat-message[data-message-id="${id}"] button`)].map(b =>
-                b.textContent?.trim()
+          const cardDiag = await gcPage.evaluate(
+            ({ id, atkId }) => ({
+              btns: [...document.querySelectorAll(`#chat .chat-log .chat-message[data-message-id="${id}"] button`)].map(
+                b => b.textContent?.trim()
               ),
-            latestDmgId
+              atkRes: globalThis.game.messages.get(atkId)?.flags?.spycraft2?.attackResolution ?? null
+            }),
+            { id: latestDmgId, atkId: setup.atkMsgId }
           );
           return {
             status: "fail",
-            reason: `Precondition not observed: batch Apply all button missing on latest 3-hit Burst damage card (btns=${JSON.stringify(cardBtns)}, dmgCount=${dmgCards.length}).`
+            reason: `Precondition not observed: batch Apply all button missing on latest 3-hit Burst damage card (btns=${JSON.stringify(cardDiag.btns)}, dmgCount=${dmgCards.length}, atkHits=${cardDiag.atkRes?.hits ?? null}).`
           };
         }
         await clickTracked(gcPage, batchApplyBtn, counter, "burst-apply-all");
@@ -2123,6 +2132,20 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
             .map(m => m.id);
         }, mobSetup.beforeIds);
         createdMsgIds.push(...mobAttacks);
+        // Wait for the mob attack's operation journal entry to complete before Part B deletes the combat,
+        // so trailing combatant action/receipt updates never race combat.delete().
+        await gcPage
+          .waitForFunction(
+            async () => {
+              const raw = globalThis.game.settings.get("spycraft2", "operationJournal");
+              const entries = Object.values(raw?.entries ?? {});
+              return !entries.some(e => e?.state === "inProgress" || e?.state === "pending");
+            },
+            null,
+            { timeout: 6000 }
+          )
+          .catch(() => {});
+        await gcPage.waitForTimeout(400);
 
         // Part B: Prepared NPC placement via real GC Console Play button (<= 2) + Escape cancel with zero writes!
         const origPlaceState = await gcPage.evaluate(async fx => {
