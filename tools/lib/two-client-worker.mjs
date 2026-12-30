@@ -29,6 +29,8 @@ let cachedActors = new Map();
 let currentNow = 200_000;
 const warnings = [];
 const infos = [];
+const renderedControls = new Map();
+let nextRenderedId = 1;
 
 Date.now = () => currentNow;
 
@@ -279,6 +281,44 @@ parentPort.on("message", async msg => {
         [];
       const ctrl = controls.find(c => c.label === label);
       if (!ctrl || typeof ctrl.run !== "function") throw new Error(`Control "${label}" not found`);
+      warnings.length = 0;
+      infos.length = 0;
+      const result = await ctrl.run();
+      parentPort.postMessage({
+        type: "cmd-res",
+        id: msg.id,
+        result,
+        warnings: [...warnings],
+        infos: [...infos]
+      });
+      return;
+    }
+    if (msg.cmd === "renderCardControl") {
+      const { messageId, label } = msg.args;
+      const message = cachedMessages.get(messageId);
+      const check = message?.flags?.spycraft2;
+      const actor = check?.actorUuid ? cachedActors.get(check.actorUuid) : null;
+      const controls =
+        rollPipeline.chatControls({ checkKind: check?.checkKind, message, check, actor, user: globalThis.game.user }) ??
+        [];
+      const ctrl = controls.find(c => c.label === label);
+      if (!ctrl || typeof ctrl.run !== "function") {
+        parentPort.postMessage({ type: "cmd-res", id: msg.id, result: null });
+        return;
+      }
+      const handleId = `ctrl-${nextRenderedId++}`;
+      renderedControls.set(handleId, ctrl);
+      parentPort.postMessage({
+        type: "cmd-res",
+        id: msg.id,
+        result: { handleId, label: ctrl.label, emphasis: ctrl.emphasis ?? null }
+      });
+      return;
+    }
+    if (msg.cmd === "invokeRenderedControl") {
+      const { handleId } = msg.args;
+      const ctrl = renderedControls.get(handleId);
+      if (!ctrl || typeof ctrl.run !== "function") throw new Error(`Rendered control ${handleId} not found`);
       warnings.length = 0;
       infos.length = 0;
       const result = await ctrl.run();

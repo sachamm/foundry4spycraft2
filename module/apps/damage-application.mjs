@@ -3237,7 +3237,6 @@ rollPipeline.register({
         });
       const halfSettled =
         isGM &&
-        isLeadGC() &&
         Boolean(check.attackResolution) &&
         typeof check.successConfirmed !== "boolean" &&
         !check.resolved &&

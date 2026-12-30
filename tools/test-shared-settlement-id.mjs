@@ -1424,3 +1424,75 @@ test("#898: leftover applying entry after confirmCheckOutcome is reconciled by r
     await host.close();
   }
 });
+
+test("#898: standby non-lead GC sees primary Resolve on half-settled card, refuses with zero writes while non-lead, then finishes on SAME rendered control after failover", async () => {
+  const host = new SharedWorldHost();
+  try {
+    // gm-1 is active lead GC; gm-2 is connected standby (non-lead) GC.
+    host.addActor({ uuid: "Actor.npc-1", name: "Mercenary", type: "npc" });
+    host.addActor({ uuid: "Actor.agent-1", name: "Agent", type: "agent", statuses: ["flat-footed"] });
+
+    const standby = await host.spawnClient("gm-2");
+    const resolution = { targetUuid: "Actor.agent-1", defense: 14, hit: true, hits: 1, total: 19 };
+    host.addMessage("atk-standby-ui", {
+      checkKind: "attack",
+      actorUuid: "Actor.npc-1",
+      rawTotal: 19,
+      effectiveTotal: 19,
+      attackContext: { ranged: true },
+      attackResolution: resolution,
+      operationRevision: 2
+    });
+    const opId = "ChatMessage.atk-standby-ui:resolve:rev2:r0";
+    host.setting.entries[opId] = {
+      operationId: opId,
+      revision: 2,
+      eventId: opId,
+      claimToken: "claim-gc1-standby",
+      claimOwner: "client-gc1-foreign",
+      leaseExpiresAt: host.now + 15_000,
+      parentId: null,
+      kind: "resolve",
+      writer: "gm-1",
+      state: OPERATION_STATES.APPLYING,
+      dependencies: [],
+      receipts: [{ stepId: "write-attack-resolution", status: "complete", at: host.now }],
+      workStarted: true,
+      workCompleted: false,
+      commitOrder: null,
+      journalOrder: 1,
+      createdAt: host.now,
+      updatedAt: host.now
+    };
+    host.setting.eventIndex[opId] = opId;
+
+    // 1. Render the card while gm-2 is NOT lead GC: primary Resolve must still appear.
+    const rendered = await standby.call("renderCardControl", { messageId: "atk-standby-ui", label: "Resolve" });
+    assert.ok(rendered.result, "standby non-lead GC must see the primary Resolve control at render time");
+    assert.equal(rendered.result.emphasis, "primary");
+
+    // 2. Pressing the control while still non-lead refuses with zero writes.
+    const nonLeadPress = await standby.call("invokeRenderedControl", { handleId: rendered.result.handleId });
+    assert.equal(nonLeadPress.result, false, "non-lead press must be refused");
+    assert.ok(
+      nonLeadPress.warnings.some(w => /lead GC/i.test(w)),
+      `expected lead-GC refusal warning, got: ${JSON.stringify(nonLeadPress.warnings)}`
+    );
+    assert.equal(host.stats.messageUpdates, 0, "non-lead press must not update card");
+    assert.equal(host.stats.confirmCalls, 0, "non-lead press must not confirm outcome");
+    assert.equal(host.stats.settingWrites, 0, "non-lead press must not write journal");
+
+    // 3. Lead GC disconnects and lease expires; press the SAME rendered control WITHOUT re-rendering the card.
+    host.users[0].active = false;
+    host.now += 16_000;
+    const takeoverPress = await standby.call("invokeRenderedControl", { handleId: rendered.result.handleId });
+    assert.deepEqual(takeoverPress.result, resolution, "same rendered control must finish settlement after failover");
+    assert.equal(host.setting.entries[opId].state, OPERATION_STATES.COMPLETE);
+    assert.equal(host.messages.get("atk-standby-ui").flags.spycraft2.successConfirmed, true);
+    assert.equal(host.stats.messageUpdates, 0, "must not repeat attackResolution message.update");
+    assert.equal(host.stats.confirmCalls, 1);
+    assert.equal(host.stats.flatFootedClears, 1);
+  } finally {
+    await host.close();
+  }
+});
