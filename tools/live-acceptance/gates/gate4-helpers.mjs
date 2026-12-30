@@ -132,16 +132,20 @@ export async function selectTracked(page, locator, value, counter, label) {
   if (needsScroll) counter.recordScroll(`mandatory-scroll:${label}`);
   const plan = await locator.evaluate((el, targetVal) => {
     if (!(el instanceof HTMLSelectElement)) return { ok: false, reason: "Element is not a <select>." };
-    const opts = [...el.options];
-    const targetIdx = opts.findIndex(o => o.value === targetVal && !o.disabled);
-    if (targetIdx < 0) return { ok: false, reason: `Option value "${targetVal}" not found or disabled.` };
-    return { ok: true, currentIdx: el.selectedIndex, targetIdx };
+    const enabled = [...el.options].filter(o => !o.disabled && !o.hidden);
+    const targetPos = enabled.findIndex(o => o.value === targetVal);
+    if (targetPos < 0) return { ok: false, reason: `Option value "${targetVal}" not found or disabled.` };
+    const curVal = el.value;
+    const currentPos = Math.max(
+      0,
+      enabled.findIndex(o => o.value === curVal)
+    );
+    return { ok: true, currentPos, targetPos, maxSteps: enabled.length };
   }, value);
   if (!plan.ok) throw new Error(`selectTracked(${label}): ${plan.reason}`);
   await locator.focus({ timeout: 5000 });
-  const delta = plan.targetIdx - plan.currentIdx;
-  const key = delta >= 0 ? "ArrowDown" : "ArrowUp";
-  for (let i = 0; i < Math.abs(delta); i++) {
+  const key = plan.targetPos >= plan.currentPos ? "ArrowDown" : "ArrowUp";
+  for (let i = 0; i < plan.maxSteps && (await locator.inputValue()) !== value; i++) {
     await page.keyboard.press(key);
   }
   const actual = await locator.inputValue();
