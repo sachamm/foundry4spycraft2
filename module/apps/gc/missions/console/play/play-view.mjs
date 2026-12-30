@@ -29,6 +29,26 @@ export function openRollsFold(total, storedOpen) {
   return { open: total > 0 && storedOpen === true, reset: !(total > 0) && storedOpen === true };
 }
 
+/**
+ * Which of Play's own sections (conflicts, clock, openRolls) start open. Active Dramatic Conflicts outside a fight
+ * auto-open keyed to `"running"` state so an explicit GC toggle to close them is respected while running, matching
+ * console-view.mjs state semantics.
+ */
+export function playOpenSections({ inFight = false, conflictsRunning = false } = {}, stored = {}) {
+  const conflictsActive = !inFight && !!conflictsRunning;
+  const conflictState = conflictsActive ? "running" : "idle";
+  const storedConflict = stored["play:conflicts"];
+  const stateMatches =
+    storedConflict && (storedConflict.state ? storedConflict.state === conflictState : !conflictsActive);
+  return {
+    conflicts: stateMatches ? storedConflict.open === true : conflictsActive,
+    clock: stored["play:clock"]?.open === true,
+    openRolls: stored["play:openRolls"]?.open === true,
+    states: { conflicts: conflictState },
+    resetConflicts: conflictState === "idle" && storedConflict?.state === "running"
+  };
+}
+
 /** The quick-add's kinds as the select shows them, and the example line each one puts in the empty field. */
 export const HAPPENED_LABELS = {
   objective: () => loc`Objective`,

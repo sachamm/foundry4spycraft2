@@ -10,6 +10,7 @@ import {
   FLEXIBLE_ROWS,
   allAtStake,
   openRollsFold,
+  playOpenSections,
   playPanel
 } from "../module/apps/gc/missions/console/play/play-view.mjs";
 import { rowStateChanges } from "../module/apps/gc/missions/plans/closing.mjs";
@@ -335,4 +336,111 @@ test("Combat template exposes doubleInitiative only during dramatic scenes (befo
   assert.doesNotMatch(startedStandard, /data-action="doubleInitiative"/);
   const preStartStandard = env.render(combatTemplate, base(false, false), { root: base(false, false) });
   assert.doesNotMatch(preStartStandard, /data-action="doubleInitiative"/);
+});
+
+test("#908 playOpenSections auto-opens conflicts when running outside a fight and respects explicit GC toggle", () => {
+  // Idle, no stored preference -> closed.
+  const idle = playOpenSections({ inFight: false, conflictsRunning: false }, {});
+  assert.equal(idle.conflicts, false);
+  assert.equal(idle.states.conflicts, "idle");
+  assert.equal(idle.resetConflicts, false);
+
+  // Running outside a fight, no stored preference -> auto-opens.
+  const running = playOpenSections({ inFight: false, conflictsRunning: true }, {});
+  assert.equal(running.conflicts, true);
+  assert.equal(running.states.conflicts, "running");
+  assert.equal(running.resetConflicts, false);
+
+  // Running outside a fight, legacy or idle stored closed -> still auto-opens.
+  assert.equal(
+    playOpenSections({ inFight: false, conflictsRunning: true }, { "play:conflicts": { open: false } }).conflicts,
+    true
+  );
+  assert.equal(
+    playOpenSections({ inFight: false, conflictsRunning: true }, { "play:conflicts": { open: false, state: "idle" } })
+      .conflicts,
+    true
+  );
+
+  // Running outside a fight, GC explicitly closed while running -> stays closed.
+  const closedWhileRunning = playOpenSections(
+    { inFight: false, conflictsRunning: true },
+    { "play:conflicts": { open: false, state: "running" } }
+  );
+  assert.equal(closedWhileRunning.conflicts, false);
+  assert.equal(closedWhileRunning.states.conflicts, "running");
+  assert.equal(closedWhileRunning.resetConflicts, false);
+
+  // Back to idle after GC closed while running -> closed and signals reset so the next conflict auto-opens.
+  const backToIdle = playOpenSections(
+    { inFight: false, conflictsRunning: false },
+    { "play:conflicts": { open: false, state: "running" } }
+  );
+  assert.equal(backToIdle.conflicts, false);
+  assert.equal(backToIdle.states.conflicts, "idle");
+  assert.equal(backToIdle.resetConflicts, true);
+
+  // During a fight -> stays closed by default even if a conflict is running.
+  const inFight = playOpenSections({ inFight: true, conflictsRunning: true }, {});
+  assert.equal(inFight.conflicts, false);
+  assert.equal(inFight.states.conflicts, "idle");
+});
+
+test("#908 active Dramatic Conflicts render above .gc-play-panel when promoted, leaving idle and fight layouts unchanged", () => {
+  const panel = playPanel(mission(), world());
+  const activeConflict = {
+    id: "c-chase",
+    canAdvance: true,
+    line: "Rooftop chase · Round 1",
+    nextLabel: "Next step",
+    advanceLabel: "Next step: Rooftop chase",
+    manageLabel: "Manage Rooftop chase"
+  };
+
+  // Promoted (!inFight && running > 0): conflicts frame renders once, above .gc-play-panel, open with advanceConflict.
+  const promotedOpen = playOpenSections({ inFight: false, conflictsRunning: true }, {});
+  const promoted = draw(panel, {
+    conflicts: [activeConflict],
+    conflictsNote: "1",
+    conflictsPromoted: true,
+    open: promotedOpen
+  });
+  assert.equal(promoted.match(/gc-play-frame-conflicts/g)?.length, 1, "conflicts frame rendered exactly once");
+  assert.ok(
+    promoted.indexOf("gc-play-frame-conflicts") < promoted.indexOf("gc-play-panel"),
+    "active conflicts frame renders above .gc-play-panel"
+  );
+  assert.ok(
+    promoted.indexOf('data-action="advanceConflict"') < promoted.indexOf("gc-play-panel"),
+    "advanceConflict button renders above .gc-play-panel"
+  );
+  assert.match(promoted, /<details class="gc-section" data-section="conflicts" data-section-state="running" open>/);
+
+  // Idle (running === 0): conflicts frame stays below .gc-play-panel and closed.
+  const idleOpen = playOpenSections({ inFight: false, conflictsRunning: false }, {});
+  const idleHtml = draw(panel, {
+    conflicts: [],
+    conflictsNote: "none",
+    conflictsPromoted: false,
+    open: idleOpen
+  });
+  assert.equal(idleHtml.match(/gc-play-frame-conflicts/g)?.length, 1);
+  assert.ok(
+    idleHtml.indexOf("gc-play-panel") < idleHtml.indexOf("gc-play-frame-conflicts"),
+    "idle conflicts frame remains below .gc-play-panel"
+  );
+  assert.match(idleHtml, /<details class="gc-section" data-section="conflicts" data-section-state="idle">/);
+
+  // In fight (inFight === true): conflicts frame is not promoted and stays closed by default.
+  const fightOpen = playOpenSections({ inFight: true, conflictsRunning: true }, {});
+  const fightHtml = draw(panel, {
+    inFight: true,
+    conflicts: [activeConflict],
+    conflictsNote: "1",
+    conflictsPromoted: false,
+    open: fightOpen
+  });
+  assert.equal(fightHtml.match(/gc-play-frame-conflicts/g)?.length, 1);
+  assert.doesNotMatch(fightHtml, /gc-play-panel/);
+  assert.match(fightHtml, /<details class="gc-section" data-section="conflicts" data-section-state="idle">/);
 });
