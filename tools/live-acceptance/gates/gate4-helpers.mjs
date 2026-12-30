@@ -166,6 +166,11 @@ export async function targetTokenOnCanvas(page, tokenId, counter, label = "canva
   await page.waitForTimeout(60);
   await page.mouse.move(screen.x, screen.y, { steps: 4 });
   await page.waitForTimeout(150);
+  await page.evaluate(() => {
+    if (document.activeElement && document.activeElement !== document.body) {
+      document.activeElement.blur?.();
+    }
+  });
   await page.keyboard.press("t");
   counter.recordKeyAction(label);
   await page.waitForTimeout(250);
