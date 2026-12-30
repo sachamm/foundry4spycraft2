@@ -13,6 +13,7 @@
  */
 import { matchesOnlyFilter } from "../lib/cli.mjs";
 import { addCheck } from "../lib/report.mjs";
+import { runGate3Part2Checks } from "./gate3-recovery-part2.mjs";
 import {
   clearForcedD20,
   closeOpenWindows,
@@ -227,8 +228,8 @@ async function rollRealAttack(
 }
 
 export async function runGate3ConcurrencyChecks({
-  browser: _browser,
-  baseUrl: _baseUrl,
+  browser,
+  baseUrl,
   gcClient,
   gc2Client,
   player1Client,
@@ -247,17 +248,35 @@ export async function runGate3ConcurrencyChecks({
   await dismissWelcomeTourAndModals(p1Page);
   await dismissWelcomeTourAndModals(p2Page);
   await unpauseGame(gc1.page);
-  await resetFixtureHealth(gc1.page, fixtures);
+  await resetFixtureHealth(gc1.page, fixtures, { extraPages: [gc2.page, p1Page, p2Page] });
   await expandSidebar(gc1.page, "chat");
   await expandSidebar(gc2.page, "chat");
 
-  const { lead } = await detectLeadPair(gc1, gc2);
-  const getLiveGcPage = () => (!lead?.page?.isClosed?.() ? lead.page : !gc1?.page?.isClosed?.() ? gc1.page : gc2?.page);
+  const { lead, standby } = await detectLeadPair(gc1, gc2);
+  const handles = { gc1, gc2, lead, standby };
+  const getLiveGcPage = () =>
+    !handles.lead?.page?.isClosed?.()
+      ? handles.lead.page
+      : !handles.gc1?.page?.isClosed?.()
+        ? handles.gc1.page
+        : handles.gc2?.page;
   const runCheck = (rep, onlyFilter, meta, fn) =>
     runCheckWithSweep(rep, onlyFilter, meta, fn, getLiveGcPage, async () => {
       const p = getLiveGcPage();
       if (p && !p.isClosed?.()) {
-        await resetFixtureHealth(p, fixtures, { extraPages: [p1Page, p2Page, gc2.page].filter(Boolean) });
+        await p
+          .evaluate(async cid => {
+            const c = globalThis.game?.combats?.get?.(cid);
+            if (!c) return;
+            for (const key of ["late", "groupPass", "mobAttack"]) {
+              if (c.flags?.spycraft2?.[key] !== undefined) await c.unsetFlag("spycraft2", key);
+            }
+          }, fixtures.combatId)
+          .catch(() => {});
+        const extras = [handles.gc1?.page, handles.gc2?.page, p1Page, p2Page].filter(
+          ep => ep && ep !== p && !ep.isClosed?.()
+        );
+        await resetFixtureHealth(p, fixtures, { extraPages: extras });
       }
     });
 
@@ -762,13 +781,6 @@ export async function runGate3ConcurrencyChecks({
     }
   );
 
-  await runCheck(
-    report,
-    only,
-    { id: "g3-penetrating-multihit-cover", title: "Penetrating multi-hit attack through cover (Part 2)" },
-    async () => ({ status: "not-tested", reason: "Deferred to Gate 3 Part 2 PR (stacked after #895)." })
-  );
-
   // 4. Large-target Strafe: real 2x2 Large token + keyboard square picker across two squares + Resolve verification
   await runCheck(
     report,
@@ -1104,7 +1116,8 @@ export async function runGate3ConcurrencyChecks({
             const fPack = g.packs.get("spycraft2.feats");
             const fIdx = await fPack.getIndex({ fields: ["name"] });
             const rockEntry = [...fIdx].find(e => /^rock and roll$/i.test(e.name));
-            if (!rockEntry) return { ok: false, reason: "Rock and Roll feat not found in spycraft2.feats" };
+            if (!rockEntry)
+              return { ok: false, origRifleProf, reason: "Rock and Roll feat not found in spycraft2.feats" };
             const fObj = (await fPack.getDocument(rockEntry._id)).toObject();
             delete fObj._id;
             fObj.system.granted = true;
@@ -1311,7 +1324,15 @@ export async function runGate3ConcurrencyChecks({
         if (case1.undoMsgId) moveUndoMsgIds.push(case1.undoMsgId);
         const c1DestOk = case1.posAfterMove.x === 300 && case1.posAfterMove.y === 700;
         const c1Feet = Number(case1.afterState?.feet ?? 0) - Number(case1.beforeState?.feet ?? 0);
-        const c1Phys = Object.values(case1.afterState?.physicalReceipts ?? {}).reduce((s, v) => s + Number(v || 0), 0);
+        const c1PhysBefore = Object.values(case1.beforeState?.physicalReceipts ?? {}).reduce(
+          (s, v) => s + Number(v || 0),
+          0
+        );
+        const c1PhysAfter = Object.values(case1.afterState?.physicalReceipts ?? {}).reduce(
+          (s, v) => s + Number(v || 0),
+          0
+        );
+        const c1Phys = c1PhysAfter - c1PhysBefore;
         const c1Ok = c1DestOk && c1Feet === 25 && c1Phys === 15 && case1.actionsDelta === 1;
 
         // Case 2: 2 diagonal steps strictly inside the fixture's `Conflicting Hazard Zone` (x=650..1050, y=500..900, x2):
@@ -1410,28 +1431,6 @@ export async function runGate3ConcurrencyChecks({
           .catch(() => {});
       }
     }
-  );
-
-  await runCheck(
-    report,
-    only,
-    { id: "g3-explosive-destination-invalidation", title: "Explosive blast destination invalidation (Part 2)" },
-    async () => ({ status: "not-tested", reason: "Deferred to Gate 3 Part 2 PR (stacked after #895)." })
-  );
-  await runCheck(
-    report,
-    only,
-    {
-      id: "g3-opposed-maneuver-displacement",
-      title: "Opposed Bull Rush displacement against wall, occupied, and open squares (Part 2)"
-    },
-    async () => ({ status: "not-tested", reason: "Deferred to Gate 3 Part 2 PR (stacked after #895)." })
-  );
-  await runCheck(
-    report,
-    only,
-    { id: "g3-two-gc-concurrent-races", title: "Simultaneous 2-GC turn, spend, settlement, and Undo races (Part 2)" },
-    async () => ({ status: "not-tested", reason: "Deferred to Gate 3 Part 2 PR (stacked after #895)." })
   );
 
   // 10. Simultaneous owner responses (Player1 + Player2 responding concurrently to a Party check request)
@@ -1698,19 +1697,6 @@ export async function runGate3ConcurrencyChecks({
         }
       }
     }
-  );
-
-  await runCheck(
-    report,
-    only,
-    { id: "g3-lead-disconnect-mid-write", title: "Lead GC disconnect mid-write and standby failover (Part 2)" },
-    async () => ({ status: "not-tested", reason: "Deferred to Gate 3 Part 2 PR (stacked after #895)." })
-  );
-  await runCheck(
-    report,
-    only,
-    { id: "g3-mob-reload-checkpoints", title: "Mob attack reload checkpoints and resume (Part 2)" },
-    async () => ({ status: "not-tested", reason: "Deferred to Gate 3 Part 2 PR (stacked after #895)." })
   );
 
   // 14. Stale linked-token drift: 2 linked tokens of one actor + open real Aim dialog -> advance turn -> submit stale control -> refusal with zero writes
@@ -2108,16 +2094,6 @@ export async function runGate3ConcurrencyChecks({
           .catch(() => {});
       }
     }
-  );
-
-  await runCheck(
-    report,
-    only,
-    {
-      id: "g3-suppressive-fire-crossing-expiry",
-      title: "Suppressive Fire real movement crossing and turn expiry (Part 2)"
-    },
-    async () => ({ status: "not-tested", reason: "Deferred to Gate 3 Part 2 PR (stacked after #895)." })
   );
 
   // 17. Reverse-order / conflicting Undo
@@ -2548,6 +2524,24 @@ export async function runGate3ConcurrencyChecks({
       }
     });
   }
+
+  ({ gc1, gc2 } = await runGate3Part2Checks({
+    browser,
+    baseUrl,
+    handles,
+    gc1,
+    gc2,
+    lead,
+    standby,
+    p1Page,
+    p2Page,
+    fixtures,
+    report,
+    only,
+    runCheck,
+    rollRealAttack,
+    detectLeadPair
+  }));
 
   return { gcClient: gc1, gc2Client: gc2 };
 }

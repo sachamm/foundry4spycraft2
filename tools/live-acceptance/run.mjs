@@ -154,6 +154,11 @@ async function main() {
     }
 
     if (harnessSmoke) {
+      if (opts.explicitGates || opts.gates.includes(3)) {
+        throw new Error(
+          "Cannot run Gate 3 (or any explicit --gate) in --only=harness-smoke mode; run --gate=3 without --only=harness-smoke."
+        );
+      }
       const t0 = Date.now();
       browser = await launchAcceptBrowser({ headed: opts.headed });
 
@@ -186,7 +191,7 @@ async function main() {
 
       // Step 3: Open GC1, seed all deterministic fixtures, and strictly verify them.
       console.log("Seeding and verifying deterministic #834 live fixtures...");
-      let gcClient = await openClient(browser, {
+      const gcClient = await openClient(browser, {
         baseUrl: foundry.server.url,
         username: "Gamemaster",
         clientName: FIXTURE_NAMES.gc1,
