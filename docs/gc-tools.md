@@ -327,7 +327,7 @@ Fluid initiative can be turned off in the system settings.
 1. The tracker row of the acting combatant shows the half actions it has left; rows also say "flat-footed", and
    the wound state of characters whose sheet you may open.
 2. Open the acting character's sheet (shortcut below) and roll from its Play tab or stat block. A plain click opens
-   the roll's dialog; a Shift-click rolls at once with the last choices.
+   the roll's dialog; a Shift-click rolls at once with your safe weapon choices (dropping target-specific choices and re-measuring from the map when targeting someone new, or opening the dialog with a short reason when cover, target, or a confirmation is missing).
 3. Work down the chat card: the guide at the top names the state (Pending, Hit, Miss and so on) and the main
    button is the next step. Press **Finish** when nothing is left to do on the card.
 4. Record spent actions from the combatant's context menu if the roll did not do so, then press **Next turn**.

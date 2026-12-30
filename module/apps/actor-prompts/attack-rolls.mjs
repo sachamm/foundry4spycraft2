@@ -10,7 +10,15 @@ import { esc } from "../../html.mjs";
 import { characterName, numberedName } from "../../rules/token-numbers.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
 import { loadRollDialogTemplate } from "../../rolls/dialog-templates.mjs";
-import { addQuickRollCue, restoreChoices, choiceKey, verifyVehicleMounted } from "../remembered-choices.mjs";
+import {
+  addQuickRollCue,
+  restoreChoices,
+  choiceKey,
+  dialogTargetChanged,
+  NEW_TARGET_SAFE_CHOICES,
+  quickAttackHasTarget,
+  verifyVehicleMounted
+} from "../remembered-choices.mjs";
 import { buildDialogPills } from "../modifier-pills.mjs";
 import { mountDialogModifierPills } from "./pill-strip-bridge.mjs";
 import { actorToken, measureAttack, measureInto } from "../map.mjs";
@@ -61,7 +69,15 @@ registerActorPrompts({
       rejectClose: false,
       ok: { label: loc`Roll ${item.name} attack` },
       render: (event, dialog) => {
-        restoreChoices(choiceKey("attack", actor, item.id), dialog?.element ?? event?.target);
+        const mapTargets = [...(globalThis.game?.user?.targets ?? [])];
+        const openTargetUuid =
+          options?.targetActorUuid || (quickAttackHasTarget(actor, mapTargets) ? mapTargets[0].actor.uuid : "");
+        const allowKeys = dialogTargetChanged(actor, item, openTargetUuid, {
+          fromQuickFallback: options?.quickNoTarget === true
+        })
+          ? NEW_TARGET_SAFE_CHOICES
+          : null;
+        restoreChoices(choiceKey("attack", actor, item.id), dialog?.element ?? event?.target, { allowKeys });
         addQuickRollCue(dialog?.element ?? event?.target);
         measureInto(actor, {
           melee: !cqbRangedWeapon(item.system),

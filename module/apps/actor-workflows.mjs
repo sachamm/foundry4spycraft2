@@ -52,6 +52,7 @@ import { reachContextInput } from "./reach.mjs";
 import {
   choiceKey,
   noteAttackTarget,
+  pruneChoicesForNewTarget,
   quickAssumptions,
   quickTargetChanged,
   rememberChoices,
@@ -99,6 +100,7 @@ registerActorWorkflows({
   oldSchoolContext,
   payActionDieBenefitLocked,
   payMultipartActionDiceLocked,
+  pruneChoicesForNewTarget,
   queueCriticalActivation,
   quickAssumptions,
   quickTargetChanged,
