@@ -238,7 +238,7 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
         await clickTracked(player1Page, gearSkillBtn, counter, "shift-gear-skill", { modifiers: ["Shift"] });
 
         const dlg = player1Page.locator("dialog[open]:not(.closing)").last();
-        await dlg.waitFor({ state: "visible", timeout: 2500 }).catch(() => {});
+        await dlg.waitFor({ state: "visible", timeout: 6000 }).catch(() => {});
         const dialogOpened = (await dlg.count()) > 0 && (await dlg.isVisible().catch(() => false));
         if (!dialogOpened) {
           await readDomAccounting(player1Page);

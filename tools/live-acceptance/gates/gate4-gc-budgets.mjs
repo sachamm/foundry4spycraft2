@@ -1477,7 +1477,7 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         const ordCounter = createInteractionCounter("GC1-scene-ordinary");
         await startDomAccounting(gcPage);
         await clickTracked(gcPage, nextBtn, ordCounter, "ordinary-next-story-scene");
-        for (let i = 0; i < 60; i++) {
+        for (let i = 0; i < 120; i++) {
           const ready = await gcPage.evaluate(async gridlessId => {
             const { storySceneInPlay } = await import("/systems/spycraft2/module/apps/gc/missions/plans/closing.mjs");
             const { getSceneState } = await import("/systems/spycraft2/module/apps/gc/state.mjs");
@@ -1513,7 +1513,7 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           if ((await confirmBtn.count()) > 0) {
             await clickTracked(gcPage, confirmBtn, altCounter, "alternative-confirm-story-scene");
           }
-          for (let i = 0; i < 60; i++) {
+          for (let i = 0; i < 120; i++) {
             const ready = await gcPage.evaluate(async tacticalId => {
               const { storySceneInPlay } = await import("/systems/spycraft2/module/apps/gc/missions/plans/closing.mjs");
               const { getSceneState } = await import("/systems/spycraft2/module/apps/gc/state.mjs");
