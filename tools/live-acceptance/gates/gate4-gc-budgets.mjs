@@ -18,6 +18,7 @@ import {
   readDomAccounting,
   runGate4Check,
   seedRealPriorAttack,
+  selectTracked,
   startDomAccounting,
   targetTokenOnCanvas
 } from "./gate4-helpers.mjs";
@@ -605,6 +606,7 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           }
           const { markActionSpent } = await import("/systems/spycraft2/module/apps/gc/combat.mjs");
           const combat = g.combats.get(fx.combatId);
+          const origTurn = combat?.turn ?? null;
           // Ensure a clean, single-token combatant (different from Special NPC attacker) is acting with full actions spent
           const p1Idx = combat.turns.findIndex(c => c.actorId === fx.p1SampleId);
           if (p1Idx >= 0 && combat.turn !== p1Idx) await combat.update({ turn: p1Idx });
@@ -616,7 +618,9 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           const expectedNextId = combat.turns[(combat.turn + 1) % combat.turns.length]?.id ?? null;
           const { openGCConsole } = await import("/systems/spycraft2/module/apps/gc/console.mjs");
           await openGCConsole({ window: true });
-          return { prevPool, beforePool, atkMsgId: mId, turnBefore: combat.turn, expectedNextId };
+          const atkM = mId ? g.messages.get(mId) : null;
+          const origTotal = Number(atkM?.flags?.spycraft2?.effectiveTotal ?? atkM?.rolls?.[0]?.total ?? 0);
+          return { prevPool, beforePool, atkMsgId: mId, origTotal, origTurn, turnBefore: combat.turn, expectedNextId };
         }, fixtures);
         origPool = setup.prevPool;
         atkMsgId = setup.atkMsgId;
@@ -637,8 +641,18 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         await clickTracked(gcPage, boostBtn, spendCounter, "gc-boost-card");
         await gcPage
           .waitForFunction(
-            before => Number(globalThis.game.settings.get("spycraft2", "gcActionDice")?.value ?? before) < before,
-            setup.beforePool,
+            ({ before, mId, prevTotal }) => {
+              const poolNow = Number(globalThis.game.settings.get("spycraft2", "gcActionDice")?.value ?? before);
+              const f = globalThis.game.messages.get(mId)?.flags?.spycraft2;
+              return (
+                poolNow < before &&
+                Array.isArray(f?.gcBoosts) &&
+                f.gcBoosts.length > 0 &&
+                Number(f?.boostTotal ?? 0) > 0 &&
+                Number(f?.effectiveTotal ?? 0) > prevTotal
+              );
+            },
+            { before: setup.beforePool, mId: atkMsgId, prevTotal: setup.origTotal },
             { timeout: 6000 }
           )
           .catch(() => {});
@@ -646,12 +660,18 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           mergeDomIntoCounter(spendCounter, await readDomAccounting(gcPage)),
           { maxActivations: 1, requireNoMandatoryScroll: true }
         );
-        const afterPool = await gcPage.evaluate(() =>
-          Number(globalThis.game.settings.get("spycraft2", "gcActionDice")?.value ?? -1)
-        );
+        const gcBoostResult = await gcPage.evaluate(mId => {
+          const f = globalThis.game.messages.get(mId)?.flags?.spycraft2 ?? {};
+          return {
+            afterPool: Number(globalThis.game.settings.get("spycraft2", "gcActionDice")?.value ?? -1),
+            gcBoosts: Array.isArray(f.gcBoosts) ? [...f.gcBoosts] : [],
+            boostTotal: Number(f.boostTotal ?? 0),
+            effectiveTotal: Number(f.effectiveTotal ?? 0)
+          };
+        }, atkMsgId);
+        const afterPool = gcBoostResult.afterPool;
 
-        // Part B: Settled Next (<= 1) — wait for GC boost update to finish (never delete atkMsgId mid-update!)
-        await gcPage.waitForTimeout(450);
+        // Part B: Settled Next (<= 1)
         const nextCounter = createInteractionCounter("GC1-settled-next");
         await startDomAccounting(gcPage);
         const nextRes = await clickRealNextTurn(
@@ -688,15 +708,27 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         await startDomAccounting(gcPage);
         if ((await confirmDiceBtn.count()) > 0 && (await confirmDiceBtn.isVisible().catch(() => false))) {
           await clickTracked(gcPage, confirmDiceBtn, confirmCounter, "confirm-gc-dice");
-          await gcPage.waitForTimeout(350);
-          diceConfirmed = true;
+          await gcPage
+            .waitForFunction(
+              () => Number(globalThis.game.settings.get("spycraft2", "gcActionDice")?.value ?? 0) > 0,
+              null,
+              { timeout: 5000 }
+            )
+            .catch(() => {});
+          diceConfirmed = await gcPage.evaluate(
+            () => Number(globalThis.game.settings.get("spycraft2", "gcActionDice")?.value ?? 0) > 0
+          );
         }
         const confirmEval = evaluateInteractionBudget(
           mergeDomIntoCounter(confirmCounter, await readDomAccounting(gcPage)),
           { maxActivations: 1, requireNoMandatoryScroll: true }
         );
 
-        const spendOk = afterPool === setup.beforePool - 1 && spendEval.pass;
+        const cardBoosted =
+          gcBoostResult.gcBoosts.length >= 1 &&
+          gcBoostResult.boostTotal > 0 &&
+          gcBoostResult.effectiveTotal > setup.origTotal;
+        const spendOk = afterPool === setup.beforePool - 1 && cardBoosted && spendEval.pass;
         const nextOk = nextRes.ok && nextEval.pass;
         const confirmOk = diceConfirmed && confirmEval.pass;
         const ok = spendOk && nextOk && confirmOk;
@@ -704,10 +736,11 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           status: ok ? "pass" : "fail",
           reason: ok
             ? ""
-            : `GC die/Next/confirm failed (spendOk=${spendOk} [${spendEval.measured.activations}/1], nextOk=${nextOk} [${nextEval.measured.activations}/1], confirmOk=${confirmOk} [${confirmEval.measured.activations}/1]).`,
+            : `GC die/Next/confirm failed (spendOk=${spendOk} [pool=${afterPool}/${setup.beforePool - 1}, boosted=${cardBoosted}, ${spendEval.measured.activations}/1], nextOk=${nextOk} [${nextEval.measured.activations}/1], confirmOk=${confirmOk} [confirmed=${diceConfirmed}, ${confirmEval.measured.activations}/1]).`,
           evidence: {
             beforePool: setup.beforePool,
-            afterPool,
+            origTotal: setup.origTotal,
+            ...gcBoostResult,
             spendEval,
             nextRes,
             nextEval,
@@ -968,12 +1001,16 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         const dlg = gcPage.locator("dialog[open]:not(.closing)").last();
         await dlg.waitFor({ state: "visible", timeout: 5000 });
 
-        // 2. Choose "Selected" audience via real Playwright selectOption (counted!)
+        // 2. Choose "Selected" audience via real scroll-tracked keyboard input (counted!)
         const audSel = dlg.locator('select[name="audience"], select[name="who"]').first();
-        if ((await audSel.count()) > 0) {
-          await audSel.selectOption("selected");
-          gcCounter.recordClick("select-audience-selected");
+        if ((await audSel.count()) === 0) {
+          await readDomAccounting(gcPage);
+          return {
+            status: "fail",
+            reason: "Precondition not observed: audience <select> missing in Selected check request dialog."
+          };
         }
+        await selectTracked(gcPage, audSel, "selected", gcCounter, "select-audience-selected");
 
         // 3. Submit request
         const submitBtn = dlg
@@ -2491,11 +2528,15 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         const manDlg = gcPage.locator("dialog[open]:not(.closing)").last();
         await manDlg.waitFor({ state: "visible", timeout: 5000 });
         const checkSel = manDlg.locator('select[name="check"]').first();
-        if ((await checkSel.count()) > 0) {
-          await checkSel.selectOption("bull-rush");
-          manCounter.recordClick("select-bull-rush");
-          await gcPage.waitForTimeout(250);
+        if ((await checkSel.count()) === 0) {
+          await readDomAccounting(gcPage);
+          return {
+            status: "fail",
+            reason: "Precondition not observed: maneuver check <select> missing in Athletics dialog."
+          };
         }
+        await selectTracked(gcPage, checkSel, "bull-rush", manCounter, "select-bull-rush");
+        await gcPage.waitForTimeout(250);
         const onFoot = manDlg.locator('input[name="bullRushAttackOnFootConfirmed"]').first();
         if ((await onFoot.count()) > 0) {
           if (!(await onFoot.isVisible().catch(() => false))) {
@@ -2511,8 +2552,10 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           if ((await oppSel.count()) > 0 && (await oppSel.isVisible().catch(() => false))) {
             const optCount = await oppSel.locator("option").count();
             if (optCount > 1) {
-              await oppSel.selectOption({ index: 1 });
-              manCounter.recordClick("select-bull-rush-opponent");
+              const oppVal = await oppSel.locator("option").nth(1).getAttribute("value");
+              if (oppVal !== null) {
+                await selectTracked(gcPage, oppSel, oppVal, manCounter, "select-bull-rush-opponent");
+              }
             }
           }
           if (!(await onFoot.isChecked().catch(() => false))) {
