@@ -873,7 +873,19 @@ function makeId(prefix = "op") {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-const hasCompletedReceipt = entry => (entry?.receipts ?? []).some(r => r?.status === "complete");
+const hasCompletedReceipt = entry => {
+  const latestByStep = new Map();
+  for (const r of entry?.receipts ?? []) {
+    if (!r || typeof r !== "object") continue;
+    const stepId = String(r.stepId ?? "");
+    if (!stepId) continue;
+    latestByStep.set(stepId, String(r.status ?? "complete"));
+  }
+  for (const status of latestByStep.values()) {
+    if (status === "complete") return true;
+  }
+  return false;
+};
 const hasPartialOrCompletedWork = entry => Boolean(entry?.workCompleted) || hasCompletedReceipt(entry);
 const requiresReconciliationBeforeRetry = entry =>
   entry?.state === OPERATION_STATES.NEEDS_REVIEW ||
@@ -1527,7 +1539,7 @@ export class OperationJournal {
         return { status: "complete", entry: completed.entry, result: safeResult };
       } catch (error) {
         // A Refusal after work already succeeded or completed an earlier step leaves effects that require reconciliation.
-        const hasCompletedEffect = workCompleted || receipts.some(r => r?.status === "complete");
+        const hasCompletedEffect = workCompleted || hasCompletedReceipt({ receipts });
         const nextState =
           error instanceof Refusal && !hasCompletedEffect ? OPERATION_STATES.DECLINED : OPERATION_STATES.INTERRUPTED;
         const failed = await this.transition(opId, nextState, {
@@ -1620,6 +1632,8 @@ export class OperationJournal {
     actors = [],
     messages = [],
     resolveResources = null,
+    operationIds = null,
+    allowVerifiedRetry = false,
     requireLeadGC = undefined
   } = {}) {
     if (typeof verify !== "function") throw new Refusal(loc`A verification callback is required for reconciliation.`);
@@ -1627,6 +1641,12 @@ export class OperationJournal {
     if (authFail) return [authFail];
     const actingWriter = writer ?? this._world()?.user?.id ?? "unknown";
     const world = this._world();
+    const filterIds =
+      operationIds instanceof Set
+        ? operationIds
+        : Array.isArray(operationIds) && operationIds.length
+          ? new Set(operationIds.map(String))
+          : null;
     const resolveParticipants = entry => {
       const fromCallback = typeof resolveResources === "function" ? resolveResources(clone(entry)) : null;
       const known = this._coord.knownResources.get(entry.operationId);
@@ -1660,13 +1680,14 @@ export class OperationJournal {
     const candidateIds = Object.values(data.entries)
       .filter(
         entry =>
-          [
+          (!filterIds || filterIds.has(entry.operationId)) &&
+          ([
             OPERATION_STATES.CLAIMED,
             OPERATION_STATES.APPLYING,
             OPERATION_STATES.INTERRUPTED,
             OPERATION_STATES.UNDOING
           ].includes(entry.state) ||
-          (entry.state === OPERATION_STATES.DECLINED && hasPartialOrCompletedWork(entry))
+            (entry.state === OPERATION_STATES.DECLINED && hasPartialOrCompletedWork(entry)))
       )
       .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
       .map(e => e.operationId);
@@ -1691,13 +1712,23 @@ export class OperationJournal {
         }
         const now = this._clock();
         const ownedByOtherClient = Boolean(fresh.claimOwner && fresh.claimOwner !== this._instanceId);
-        // Do not steal an active operation whose lease is currently held by another live client.
-        if (ACTIVE_LEASE_STATES.has(fresh.state) && ownedByOtherClient && (fresh.leaseExpiresAt ?? 0) > now) {
+        const writerOffline =
+          Boolean(fresh.writer && actingWriter && fresh.writer !== actingWriter) &&
+          world?.users?.get?.(fresh.writer)?.active === false;
+        // Do not steal an active operation whose lease is currently held by another live online client.
+        if (
+          ACTIVE_LEASE_STATES.has(fresh.state) &&
+          ownedByOtherClient &&
+          !writerOffline &&
+          (fresh.leaseExpiresAt ?? 0) > now
+        ) {
           return null;
         }
         const expiredForeignActiveLease =
           Boolean(fresh.expiredForeignLease) ||
-          (ACTIVE_LEASE_STATES.has(fresh.state) && ownedByOtherClient && (fresh.leaseExpiresAt ?? 0) <= now);
+          (ACTIVE_LEASE_STATES.has(fresh.state) &&
+            ownedByOtherClient &&
+            (writerOffline || (fresh.leaseExpiresAt ?? 0) <= now));
         // Acquire a persisted exclusive recovery claim via CAS before invoking verify() or retryStep().
         const recoveryToken = makeId("rec");
         const claimedForRecovery = {
@@ -1871,7 +1902,7 @@ export class OperationJournal {
               });
               return;
             }
-            if (expiredForeignActiveLease) {
+            if (expiredForeignActiveLease && !allowVerifiedRetry) {
               // Never automatically replay side effects for an active operation whose previous owner's
               // lease expired while its callback could still be suspended; require explicit GC review.
               const res = await this.transition(opId, OPERATION_STATES.NEEDS_REVIEW, {
@@ -1937,13 +1968,31 @@ export class OperationJournal {
               });
               return item;
             };
-            const stopRetryHeartbeat = this._startLeaseHeartbeat(opId, recoveryToken);
+            const retryController = typeof AbortController === "function" ? new AbortController() : null;
+            const assertRetryLease = async () => {
+              const cur = (await this._store.read()).entries[opId];
+              if (!cur || cur.claimToken !== recoveryToken || !ACTIVE_LEASE_STATES.has(cur.state)) {
+                const refusal = new Refusal(loc`Operation ownership changed before this step could apply.`);
+                retryController?.abort?.(refusal);
+                throw refusal;
+              }
+            };
+            const runRetryStep = async stepFn => {
+              await assertRetryLease();
+              return stepFn();
+            };
+            const stopRetryHeartbeat = this._startLeaseHeartbeat(opId, recoveryToken, retryController);
             try {
               let lastResult = current.result;
               for (const stepId of remaining) {
                 // Recheck accumulated completion receipts before each retry in case an earlier step completed it.
                 if (receipts.some(r => String(r.stepId) === stepId && r.status === "complete")) continue;
-                lastResult = await retryStep(clone(current), stepId, { recordReceipt });
+                lastResult = await retryStep(clone(current), stepId, {
+                  recordReceipt,
+                  assertLease: assertRetryLease,
+                  runStep: runRetryStep,
+                  signal: retryController?.signal ?? null
+                });
                 if (!receipts.some(r => String(r.stepId) === stepId && r.status === "complete")) {
                   await recordReceipt({ stepId, status: "complete", summary: loc`Retried ${stepId}` });
                 }

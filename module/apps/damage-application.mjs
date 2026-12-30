@@ -134,7 +134,7 @@ import {
 } from "./gc/post-hit-defense.mjs";
 import { npcDefenseFinalizedSnapshot } from "../rules/gc/post-hit-defense.mjs";
 import { queueResources } from "../services/transactions.mjs";
-import { getOperationJournal, selectCardOperationId } from "../services/operation-journal.mjs";
+import { OPERATION_STATES, getOperationJournal, selectCardOperationId } from "../services/operation-journal.mjs";
 import { eligibleAttackDamageHits } from "./attack-damage-benefits.mjs";
 import { eligibleSideStanceHits } from "./side-stance-damage.mjs";
 import { damageApplicationKey } from "../rules/attack-damage-hits.mjs";
@@ -1318,16 +1318,59 @@ export async function recheckBoostedAttack(message) {
 
 /** Attack cards whose cover question this client has sent to the GC and not yet heard back on. */
 const coverAsked = new Set();
-const messageInstanceIds = new WeakMap();
-let nextMessageInstanceId = 0;
-function journalMessageKey(message) {
-  if (!message || typeof message !== "object") return "msg";
-  let key = messageInstanceIds.get(message);
-  if (!key) {
-    key = `${message.uuid || message.id || "msg"}#${++nextMessageInstanceId}`;
-    messageInstanceIds.set(message, key);
+
+function settlementCardKey(check, message) {
+  return check?.attackContext?.operationId || message?.uuid || message?.id || "msg";
+}
+
+function receiptStepCompleted(entry, stepId) {
+  let latest = null;
+  for (const r of entry?.receipts ?? []) {
+    if (String(r?.stepId ?? "") === stepId) latest = String(r?.status ?? "complete");
   }
-  return key;
+  return latest === "complete";
+}
+
+function hasUnfinishedWork(entry) {
+  if (!entry) return false;
+  if (
+    entry.state === OPERATION_STATES.CLAIMED ||
+    entry.state === OPERATION_STATES.APPLYING ||
+    entry.state === OPERATION_STATES.NEEDS_REVIEW
+  ) {
+    return true;
+  }
+  return (
+    (entry.state === OPERATION_STATES.INTERRUPTED || entry.state === OPERATION_STATES.DECLINED) &&
+    (Boolean(entry.workCompleted) ||
+      receiptStepCompleted(entry, "write-attack-resolution") ||
+      receiptStepCompleted(entry, "confirm-outcome"))
+  );
+}
+
+function findUnfinishedSettlementEntry(entries, { baseOpId, reopenCount, reviewPart, currentRev, nextRev }) {
+  const map = entries && typeof entries === "object" ? entries : {};
+  const reviewSuffix = reviewPart ? `:${reviewPart}` : "";
+  const prefixes = [];
+  if (currentRev > 0)
+    prefixes.push({ rev: currentRev, base: `${baseOpId}:rev${currentRev}:r${reopenCount}${reviewSuffix}` });
+  prefixes.push({ rev: nextRev, base: `${baseOpId}:rev${nextRev}:r${reopenCount}${reviewSuffix}` });
+  for (const { rev, base } of prefixes) {
+    const attemptPrefix = `${base}:attempt:`;
+    const candidates = Object.values(map).filter(
+      e =>
+        e &&
+        hasUnfinishedWork(e) &&
+        (e.operationId === base || (typeof e.operationId === "string" && e.operationId.startsWith(attemptPrefix)))
+    );
+    if (candidates.length) {
+      candidates.sort(
+        (a, b) => (b.journalOrder ?? 0) - (a.journalOrder ?? 0) || (b.updatedAt ?? 0) - (a.updatedAt ?? 0)
+      );
+      return { entry: candidates[0], entryRev: rev };
+    }
+  }
+  return null;
 }
 
 export async function settleAttackResolution(
@@ -1390,10 +1433,12 @@ export async function settleAttackResolution(
   }
   if (!alreadySettled) {
     const journal = getOperationJournal();
-    const baseOpId = `${check.attackContext?.operationId || journalMessageKey(message)}:resolve`;
+    const cardKey = settlementCardKey(check, message);
+    const baseOpId = `${cardKey}:resolve`;
     const reopenCount = Array.isArray(check.npcDefenseReopenHistory) ? check.npcDefenseReopenHistory.length : 0;
     const priorOperationRevision = check?.operationRevision;
-    const nextOperationRevision = (Number(check?.operationRevision) || Number(check?.attackContext?.revision) || 1) + 1;
+    const currentOperationRevision = Number(check?.operationRevision) || 0;
+    const nextOperationRevision = (currentOperationRevision || Number(check?.attackContext?.revision) || 1) + 1;
     const reviewPart = [
       coverReviewId ? `cover:${coverReviewId}` : "",
       npcDefenseReviewId ? `npc:${npcDefenseReviewId}` : ""
@@ -1411,70 +1456,210 @@ export async function settleAttackResolution(
             !!(target?.statuses?.has("flat-footed") || target?.statuses?.has("flatFooted"))
           )
         : null;
-    const applyResolutionWrite = async recordReceipt => {
+    const writeResolutionCard = async (rev, runStep = null) => {
+      const doStep = fn => (typeof runStep === "function" ? runStep(fn) : fn());
+      await doStep(() =>
+        message.update({
+          "flags.spycraft2.attackResolution": resolution,
+          ...(before?.targetName && !Object.hasOwn(resolution, "targetName")
+            ? Object.fromEntries([deletionEntry("flags.spycraft2.attackResolution.targetName")])
+            : {}),
+          ...(before?.targetNameHidden && !Object.hasOwn(resolution, "targetNameHidden")
+            ? Object.fromEntries([deletionEntry("flags.spycraft2.attackResolution.targetNameHidden")])
+            : {}),
+          "flags.spycraft2.operationRevision": rev,
+          ...(npcDefenseReviewId ? { "flags.spycraft2.gcPostHitDefense": resolution.gcDefenseBoost } : {}),
+          ...(finalizedSnapshot ? { "flags.spycraft2.npcDefenseFinalized": finalizedSnapshot } : {})
+        })
+      );
+    };
+    const rollbackResolutionCard = async () => {
       await message.update({
-        "flags.spycraft2.attackResolution": resolution,
-        ...(before?.targetName && !Object.hasOwn(resolution, "targetName")
-          ? Object.fromEntries([deletionEntry("flags.spycraft2.attackResolution.targetName")])
+        ...(before
+          ? { "flags.spycraft2.attackResolution": before }
+          : { ...Object.fromEntries([deletionEntry("flags.spycraft2.attackResolution")]) }),
+        ...(priorOperationRevision !== undefined
+          ? { "flags.spycraft2.operationRevision": priorOperationRevision }
+          : { ...Object.fromEntries([deletionEntry("flags.spycraft2.operationRevision")]) }),
+        ...(npcDefenseReviewId
+          ? beforeBoost
+            ? { "flags.spycraft2.gcPostHitDefense": beforeBoost }
+            : { ...Object.fromEntries([deletionEntry("flags.spycraft2.gcPostHitDefense")]) }
           : {}),
-        ...(before?.targetNameHidden && !Object.hasOwn(resolution, "targetNameHidden")
-          ? Object.fromEntries([deletionEntry("flags.spycraft2.attackResolution.targetNameHidden")])
-          : {}),
-        "flags.spycraft2.operationRevision": nextOperationRevision,
-        ...(npcDefenseReviewId ? { "flags.spycraft2.gcPostHitDefense": resolution.gcDefenseBoost } : {}),
-        ...(finalizedSnapshot ? { "flags.spycraft2.npcDefenseFinalized": finalizedSnapshot } : {})
+        ...(finalizedSnapshot ? Object.fromEntries([deletionEntry("flags.spycraft2.npcDefenseFinalized")]) : {})
       });
+    };
+    const confirmOutcomeStep = async ({
+      runStep = null,
+      recordReceipt = null,
+      signal = null,
+      rollbackOnFailure = true
+    } = {}) => {
+      if (completingCover) return;
+      const doStep = fn => (typeof runStep === "function" ? runStep(fn) : fn());
       try {
-        if (!completingCover) {
-          await attacker.confirmCheckOutcome(message, {
+        await doStep(() =>
+          attacker.confirmCheckOutcome(message, {
             succeeded: outcome.hit,
             difficultyClass: defense,
             ...(npcDefenseReviewId ? { npcDefenseReviewId } : {})
-          });
-        }
+          })
+        );
       } catch (error) {
-        await message.update({
-          ...(before
-            ? { "flags.spycraft2.attackResolution": before }
-            : { ...Object.fromEntries([deletionEntry("flags.spycraft2.attackResolution")]) }),
-          ...(priorOperationRevision !== undefined
-            ? { "flags.spycraft2.operationRevision": priorOperationRevision }
-            : { ...Object.fromEntries([deletionEntry("flags.spycraft2.operationRevision")]) }),
-          ...(npcDefenseReviewId
-            ? beforeBoost
-              ? { "flags.spycraft2.gcPostHitDefense": beforeBoost }
-              : { ...Object.fromEntries([deletionEntry("flags.spycraft2.gcPostHitDefense")]) }
-            : {}),
-          ...(finalizedSnapshot ? Object.fromEntries([deletionEntry("flags.spycraft2.npcDefenseFinalized")]) : {})
-        });
+        if (rollbackOnFailure && !signal?.aborted) {
+          await rollbackResolutionCard();
+          if (recordReceipt) {
+            await recordReceipt({
+              stepId: "write-attack-resolution",
+              status: "rolled-back",
+              summary: loc`Rolled back`
+            });
+          }
+        }
         throw new Refusal(error.message);
       }
       if (recordReceipt) {
-        await recordReceipt({ stepId: "write-attack-resolution", summary: loc`Attack settled` });
-        if (!completingCover) {
-          await recordReceipt({ stepId: "confirm-outcome", summary: loc`Outcome confirmed` });
-        }
+        await recordReceipt({ stepId: "confirm-outcome", summary: loc`Outcome confirmed` });
       }
+    };
+    const applyResolutionWrite = async ({ recordReceipt = null, runStep = null, signal = null } = {}) => {
+      await writeResolutionCard(nextOperationRevision, runStep);
+      if (recordReceipt) {
+        await recordReceipt({ stepId: "write-attack-resolution", summary: loc`Attack settled` });
+      }
+      await confirmOutcomeStep({ runStep, recordReceipt, signal, rollbackOnFailure: true });
       return true;
     };
     if (globalThis.game?.user?.isGM) {
-      const liveCheck = (globalThis.game?.messages?.get?.(message.id) ?? message)?.flags?.spycraft2 ?? check;
-      const isRecordedOnCard = Number(liveCheck?.operationRevision) >= nextOperationRevision;
-      const evtId = selectCardOperationId((await journal.readAll())?.entries, baseEventId, { isRecordedOnCard });
-      const commit = await journal.execute({
-        operationId: evtId,
-        eventId: evtId,
-        parentId: check.attackContext?.operationId || null,
-        kind: "resolve",
-        requireLeadGC: true,
-        work: ({ recordReceipt }) => applyResolutionWrite(recordReceipt)
+      const readLiveCheck = () => (globalThis.game?.messages?.get?.(message.id) ?? message)?.flags?.spycraft2 ?? check;
+      let handledByRecovery = false;
+      const allEntries = (await journal.readAll())?.entries ?? {};
+      const unfinished = findUnfinishedSettlementEntry(allEntries, {
+        baseOpId,
+        reopenCount,
+        reviewPart,
+        currentRev: currentOperationRevision,
+        nextRev: nextOperationRevision
       });
-      if (commit.status !== "complete" && commit.status !== "deduplicated") {
-        return refuse(commit.reason || loc`This attack could not be settled right now. Review the card and try again.`);
+      if (unfinished) {
+        const { entry: abandoned, entryRev } = unfinished;
+        if (abandoned.state === OPERATION_STATES.NEEDS_REVIEW) {
+          return refuse(loc`This attack settlement was interrupted and needs GC review before trying again.`);
+        }
+        let reconciledMatchingSettlement = false;
+        const outcomes = await journal.reconcileInterrupted({
+          operationIds: [abandoned.operationId],
+          allowVerifiedRetry: true,
+          verify: async entry => {
+            const live = readLiveCheck();
+            const cardHasResolution = Boolean(live?.attackResolution) && Number(live?.operationRevision) >= entryRev;
+            const cardMatchesResolution =
+              cardHasResolution && JSON.stringify(live.attackResolution) === JSON.stringify(resolution);
+            const cardHasOutcome = completingCover || typeof live?.successConfirmed === "boolean";
+            const cardMatchesOutcome = completingCover || live?.successConfirmed === outcome.hit;
+            const hasWriteReceipt = receiptStepCompleted(entry, "write-attack-resolution");
+            const hasConfirmReceipt = receiptStepCompleted(entry, "confirm-outcome");
+
+            if (cardHasResolution && cardHasOutcome) {
+              if (cardMatchesResolution && cardMatchesOutcome) {
+                reconciledMatchingSettlement = true;
+                return { status: "complete" };
+              }
+              if (entryRev === currentOperationRevision) {
+                return { status: "complete" };
+              }
+              return {
+                status: "needsReview",
+                reason: loc`This attack card already holds a different settlement. Review the card before trying again.`
+              };
+            }
+            if (cardHasResolution && !cardHasOutcome) {
+              if (hasConfirmReceipt) {
+                return {
+                  status: "needsReview",
+                  reason: loc`This attack settlement is out of sync with the card. Review the card before trying again.`
+                };
+              }
+              if (!cardMatchesResolution) {
+                return {
+                  status: "needsReview",
+                  reason: loc`Another GC already wrote a different settlement to this card. Review the card before trying again.`
+                };
+              }
+              reconciledMatchingSettlement = true;
+              return { status: "retry", unfinishedSteps: ["confirm-outcome"] };
+            }
+            if (!cardHasResolution && !cardHasOutcome) {
+              if (hasWriteReceipt || hasConfirmReceipt) {
+                return {
+                  status: "needsReview",
+                  reason: loc`This attack settlement is out of sync with the card. Review the card before trying again.`
+                };
+              }
+              reconciledMatchingSettlement = true;
+              return {
+                status: "retry",
+                unfinishedSteps: completingCover
+                  ? ["write-attack-resolution"]
+                  : ["write-attack-resolution", "confirm-outcome"]
+              };
+            }
+            return {
+              status: "needsReview",
+              reason: loc`This attack settlement was interrupted in an unexpected state. Review the card before trying again.`
+            };
+          },
+          retryStep: async (_entry, stepId, { recordReceipt, runStep, signal }) => {
+            if (stepId === "write-attack-resolution") {
+              await writeResolutionCard(entryRev, runStep);
+              await recordReceipt({ stepId: "write-attack-resolution", summary: loc`Attack settled` });
+              return true;
+            }
+            if (stepId === "confirm-outcome") {
+              await confirmOutcomeStep({
+                runStep,
+                recordReceipt,
+                signal,
+                rollbackOnFailure: entryRev !== currentOperationRevision
+              });
+              return true;
+            }
+            return true;
+          }
+        });
+        if (!outcomes.length) {
+          return refuse(loc`Another user is already running this operation.`);
+        }
+        const rec = outcomes[0];
+        if (rec.status === "reconciled-complete" || rec.status === "retried-complete") {
+          handledByRecovery = reconciledMatchingSettlement;
+        } else {
+          return refuse(
+            rec.reason || loc`This attack settlement was interrupted and needs GC review before trying again.`
+          );
+        }
+      }
+      if (!handledByRecovery) {
+        const liveCheck = readLiveCheck();
+        const isRecordedOnCard = Number(liveCheck?.operationRevision) >= nextOperationRevision;
+        const evtId = selectCardOperationId((await journal.readAll())?.entries, baseEventId, { isRecordedOnCard });
+        const commit = await journal.execute({
+          operationId: evtId,
+          eventId: evtId,
+          parentId: check.attackContext?.operationId || null,
+          kind: "resolve",
+          requireLeadGC: true,
+          work: ctx => applyResolutionWrite(ctx)
+        });
+        if (commit.status !== "complete" && commit.status !== "deduplicated") {
+          return refuse(
+            commit.reason || loc`This attack could not be settled right now. Review the card and try again.`
+          );
+        }
       }
     } else {
       try {
-        await applyResolutionWrite(null);
+        await applyResolutionWrite();
       } catch (error) {
         return refuseOrThrow(error);
       }
