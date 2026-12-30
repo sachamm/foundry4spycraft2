@@ -386,6 +386,13 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
       } finally {
         await clearForcedD20(gcPage).catch(() => {});
         await readDomAccounting(gcPage).catch(() => {});
+        await gcPage
+          .evaluate(() => {
+            for (const app of globalThis.foundry?.applications?.instances?.values?.() ?? []) {
+              if (app.element?.classList?.contains("gc-console")) app.setPosition?.({ height: "auto" });
+            }
+          })
+          .catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});
         await resetFixtureHealth(gcPage, fixtures, { extraPages: [player1Page] }).catch(() => {});
         for (const id of createdMsgIds) {
@@ -610,6 +617,13 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
       } finally {
         await clearForcedD20(gcPage).catch(() => {});
         await readDomAccounting(gcPage).catch(() => {});
+        await gcPage
+          .evaluate(() => {
+            for (const app of globalThis.foundry?.applications?.instances?.values?.() ?? []) {
+              if (app.element?.classList?.contains("gc-console")) app.setPosition?.({ height: "auto" });
+            }
+          })
+          .catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});
         await resetFixtureHealth(gcPage, fixtures, { extraPages: [player1Page] }).catch(() => {});
         for (const id of createdIds) {
@@ -809,6 +823,13 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
       } finally {
         await clearForcedD20(gcPage).catch(() => {});
         await readDomAccounting(gcPage).catch(() => {});
+        await gcPage
+          .evaluate(() => {
+            for (const app of globalThis.foundry?.applications?.instances?.values?.() ?? []) {
+              if (app.element?.classList?.contains("gc-console")) app.setPosition?.({ height: "auto" });
+            }
+          })
+          .catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});
         if (origPool !== null) {
           await gcPage
@@ -2096,6 +2117,13 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
       } finally {
         await clearForcedD20(gcPage).catch(() => {});
         await readDomAccounting(gcPage).catch(() => {});
+        await gcPage
+          .evaluate(() => {
+            for (const app of globalThis.foundry?.applications?.instances?.values?.() ?? []) {
+              if (app.element?.classList?.contains("gc-console")) app.setPosition?.({ height: "auto" });
+            }
+          })
+          .catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});
         await gcPage
           .evaluate(
@@ -2420,6 +2448,13 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         };
       } finally {
         await readDomAccounting(gcPage).catch(() => {});
+        await gcPage
+          .evaluate(() => {
+            for (const app of globalThis.foundry?.applications?.instances?.values?.() ?? []) {
+              if (app.element?.classList?.contains("gc-console")) app.setPosition?.({ height: "auto" });
+            }
+          })
+          .catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});
         if (placedTokIds.length) {
           await gcPage
@@ -2731,6 +2766,13 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
       } finally {
         await clearForcedD20(gcPage).catch(() => {});
         await readDomAccounting(gcPage).catch(() => {});
+        await gcPage
+          .evaluate(() => {
+            for (const app of globalThis.foundry?.applications?.instances?.values?.() ?? []) {
+              if (app.element?.classList?.contains("gc-console")) app.setPosition?.({ height: "auto" });
+            }
+          })
+          .catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});
         await gcPage
           .evaluate(
