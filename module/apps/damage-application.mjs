@@ -1358,7 +1358,7 @@ function sameResolution(a, b) {
   );
 }
 
-function hasUnfinishedResolveJournalEntry(check, message) {
+function hasUnfinishedResolveJournalEntry(check, message, { plainOnly = false } = {}) {
   const world = globalThis.game;
   if (!world?.settings?.get) return false;
   let data;
@@ -1370,14 +1370,17 @@ function hasUnfinishedResolveJournalEntry(check, message) {
   const entries = data?.entries;
   if (!entries || typeof entries !== "object") return false;
   const rev = Number(check?.operationRevision) || 0;
-  const prefix = `${settlementCardKey(check, message)}:resolve:${rev > 0 ? `rev${rev}:` : ""}`;
-  return Object.values(entries).some(
-    e =>
-      e &&
-      typeof e.operationId === "string" &&
-      e.operationId.startsWith(prefix) &&
-      hasUnfinishedWork(e, { includeNeedsReview: true })
-  );
+  const reopenCount = Array.isArray(check?.npcDefenseReopenHistory) ? check.npcDefenseReopenHistory.length : 0;
+  const basePrefix = `${settlementCardKey(check, message)}:resolve:${rev > 0 ? `rev${rev}:` : ""}`;
+  const plainBase = rev > 0 ? `${basePrefix}r${reopenCount}` : null;
+  return Object.values(entries).some(e => {
+    if (!e || typeof e.operationId !== "string" || !e.operationId.startsWith(basePrefix)) return false;
+    if (plainOnly) {
+      if (e.state === OPERATION_STATES.NEEDS_REVIEW) return false;
+      if (plainBase && e.operationId !== plainBase && !e.operationId.startsWith(`${plainBase}:attempt:`)) return false;
+    }
+    return hasUnfinishedWork(e, { includeNeedsReview: !plainOnly });
+  });
 }
 
 function hasUnfinishedWork(entry, { includeNeedsReview = false } = {}) {
@@ -1439,7 +1442,8 @@ export async function reconcileSettledAttackEntry(message) {
     !live?.attackResolution ||
     typeof live?.successConfirmed !== "boolean" ||
     live.successConfirmed !== Boolean(live.attackResolution.hit) ||
-    currentRev < 1
+    currentRev < 1 ||
+    !hasUnfinishedResolveJournalEntry(live, message)
   )
     return false;
   const journal = getOperationJournal();
@@ -1650,8 +1654,9 @@ export async function settleAttackResolution(
             const cardHasResolution = Boolean(live?.attackResolution) && Number(live?.operationRevision) >= entryRev;
             const cardMatchesResolution = cardHasResolution && sameResolution(live.attackResolution, resolution);
             const cardHasOutcome =
+              cardHasResolution &&
               typeof live?.successConfirmed === "boolean" &&
-              (!cardHasResolution || live.successConfirmed === Boolean(live.attackResolution.hit));
+              live.successConfirmed === Boolean(live.attackResolution.hit);
             const cardMatchesOutcome = !needsOutcome || live?.successConfirmed === outcome.hit;
             const hasWriteReceipt = receiptStepCompleted(entry, "write-attack-resolution");
             const hasConfirmReceipt = receiptStepCompleted(entry, "confirm-outcome");
@@ -3288,7 +3293,7 @@ rollPipeline.register({
         !check.resolved &&
         !check.coverAwaiting &&
         !check.npcDefensePending &&
-        hasUnfinishedResolveJournalEntry(check, message);
+        hasUnfinishedResolveJournalEntry(check, message, { plainOnly: true });
       if (halfSettled) {
         controls.push({
           label: loc`Resolve`,

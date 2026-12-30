@@ -1784,3 +1784,69 @@ test("#898: Item 7 three-client failover — A offline, B recovers and hangs onl
     await host.close();
   }
 });
+
+test("#898: correction rev2->rev3 interrupted BEFORE message.update recovers cleanly via reviewRecovery without dead-ending on rev2 successConfirmed", async () => {
+  const host = new SharedWorldHost();
+  try {
+    host.users = [{ id: "gm-1", isGM: true, active: true }];
+    host.addActor({ uuid: "Actor.npc-1", name: "Mercenary", type: "npc" });
+    host.addActor({ uuid: "Actor.agent-1", name: "Agent", type: "agent" });
+
+    const reloaded = await host.spawnClient("gm-1");
+    const rev2Hit = { targetUuid: "Actor.agent-1", defense: 14, hit: true, hits: 1, total: 19 };
+    const rev3Miss = { targetUuid: "Actor.agent-1", defense: 22, hit: false, hits: 0, total: 19 };
+    // Card is still at rev2 (hit, successConfirmed: true); rev3 correction was interrupted BEFORE message.update.
+    host.addMessage("atk-corr-p1", {
+      checkKind: "attack",
+      actorUuid: "Actor.npc-1",
+      rawTotal: 19,
+      effectiveTotal: 19,
+      attackContext: { ranged: true },
+      attackResolution: rev2Hit,
+      operationRevision: 2,
+      successConfirmed: true
+    });
+    const opId = "ChatMessage.atk-corr-p1:resolve:rev3:r0";
+    host.setting.entries[opId] = {
+      operationId: opId,
+      revision: 2,
+      eventId: opId,
+      claimToken: "claim-corr-p1",
+      claimOwner: "client-old-corr",
+      leaseExpiresAt: host.now + 15_000,
+      parentId: null,
+      kind: "resolve",
+      writer: "gm-1",
+      state: OPERATION_STATES.APPLYING,
+      dependencies: [],
+      receipts: [],
+      workStarted: true,
+      workCompleted: false,
+      commitOrder: null,
+      journalOrder: 1,
+      createdAt: host.now,
+      updatedAt: host.now
+    };
+    host.setting.eventIndex[opId] = opId;
+
+    host.now += 16_000;
+    const finished = await reloaded.call("settleAttackResolution", {
+      messageId: "atk-corr-p1",
+      attackerUuid: "Actor.npc-1",
+      targetUuid: "Actor.agent-1",
+      resolution: rev3Miss,
+      options: { reviewRecovery: true }
+    });
+    assert.deepEqual(
+      finished.result,
+      rev3Miss,
+      "interrupted rev3 correction before message.update must recover cleanly"
+    );
+    assert.equal(host.setting.entries[opId].state, OPERATION_STATES.COMPLETE);
+    assert.deepEqual(host.messages.get("atk-corr-p1").flags.spycraft2.attackResolution, rev3Miss);
+    assert.equal(host.messages.get("atk-corr-p1").flags.spycraft2.operationRevision, 3);
+    assert.equal(host.messages.get("atk-corr-p1").flags.spycraft2.successConfirmed, false);
+  } finally {
+    await host.close();
+  }
+});
