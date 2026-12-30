@@ -1,4 +1,4 @@
-import { parentPort, workerData } from "node:worker_threads";
+import { parentPort, threadId, workerData } from "node:worker_threads";
 import { escapeHTML } from "./fake-foundry.mjs";
 
 let nextReqId = 1;
@@ -146,7 +146,7 @@ let randCounter = 0;
 globalThis.foundry = {
   utils: {
     escapeHTML,
-    randomID: () => `${workerData.userId}-rand-${++randCounter}`
+    randomID: () => `${workerData.userId}-t${threadId}-rand-${++randCounter}`
   }
 };
 globalThis.ui = {
@@ -207,7 +207,9 @@ globalThis.game.spycraft2 = {
   }
 };
 
-const { settleAttackResolution } = await import("../../module/apps/damage-application.mjs");
+const { settleAttackResolution, reconcileSettledAttackEntry } =
+  await import("../../module/apps/damage-application.mjs");
+const { rollPipeline } = await import("../../module/rules/roll-pipeline.mjs");
 const { reportIncomingDefense } = await import("../../module/apps/target-response.mjs");
 const { registerRelay } = await import("../../module/apps/gc-relay.mjs");
 const { getOperationJournal } = await import("../../module/services/operation-journal.mjs");
@@ -243,6 +245,61 @@ parentPort.on("message", async msg => {
         warnings: [...warnings],
         infos: [...infos],
         instanceId: getOperationJournal()._instanceId
+      });
+      return;
+    }
+    if (msg.cmd === "cardControls") {
+      const { messageId } = msg.args;
+      const message = cachedMessages.get(messageId);
+      const check = message?.flags?.spycraft2;
+      const actor = check?.actorUuid ? cachedActors.get(check.actorUuid) : null;
+      const controls =
+        rollPipeline.chatControls({ checkKind: check?.checkKind, message, check, actor, user: globalThis.game.user }) ??
+        [];
+      parentPort.postMessage({
+        type: "cmd-res",
+        id: msg.id,
+        result: controls.map(c => ({
+          label: c.label,
+          emphasis: c.emphasis ?? null,
+          placement: c.placement ?? null,
+          key: c.key ?? null,
+          disabled: c.disabled ?? null
+        }))
+      });
+      return;
+    }
+    if (msg.cmd === "runCardControl") {
+      const { messageId, label } = msg.args;
+      const message = cachedMessages.get(messageId);
+      const check = message?.flags?.spycraft2;
+      const actor = check?.actorUuid ? cachedActors.get(check.actorUuid) : null;
+      const controls =
+        rollPipeline.chatControls({ checkKind: check?.checkKind, message, check, actor, user: globalThis.game.user }) ??
+        [];
+      const ctrl = controls.find(c => c.label === label);
+      if (!ctrl || typeof ctrl.run !== "function") throw new Error(`Control "${label}" not found`);
+      warnings.length = 0;
+      infos.length = 0;
+      const result = await ctrl.run();
+      parentPort.postMessage({
+        type: "cmd-res",
+        id: msg.id,
+        result,
+        warnings: [...warnings],
+        infos: [...infos]
+      });
+      return;
+    }
+    if (msg.cmd === "reconcileSettledAttackEntry") {
+      const { messageId } = msg.args;
+      const message = cachedMessages.get(messageId);
+      const result =
+        typeof reconcileSettledAttackEntry === "function" ? await reconcileSettledAttackEntry(message) : false;
+      parentPort.postMessage({
+        type: "cmd-res",
+        id: msg.id,
+        result
       });
       return;
     }

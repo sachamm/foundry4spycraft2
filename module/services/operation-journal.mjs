@@ -1634,6 +1634,7 @@ export class OperationJournal {
     messages = [],
     resolveResources = null,
     operationIds = null,
+    includeNeedsReview = false,
     allowVerifiedRetry = false,
     requireLeadGC = undefined
   } = {}) {
@@ -1678,16 +1679,18 @@ export class OperationJournal {
       return { recActors, recMessages };
     };
     const data = await this._store.read();
+    const candidateStates = [
+      OPERATION_STATES.CLAIMED,
+      OPERATION_STATES.APPLYING,
+      OPERATION_STATES.INTERRUPTED,
+      OPERATION_STATES.UNDOING,
+      ...(includeNeedsReview ? [OPERATION_STATES.NEEDS_REVIEW] : [])
+    ];
     const candidateIds = Object.values(data.entries)
       .filter(
         entry =>
           (!filterIds || filterIds.has(entry.operationId)) &&
-          ([
-            OPERATION_STATES.CLAIMED,
-            OPERATION_STATES.APPLYING,
-            OPERATION_STATES.INTERRUPTED,
-            OPERATION_STATES.UNDOING
-          ].includes(entry.state) ||
+          (candidateStates.includes(entry.state) ||
             (entry.state === OPERATION_STATES.DECLINED && hasPartialOrCompletedWork(entry)))
       )
       .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
@@ -1701,12 +1704,7 @@ export class OperationJournal {
         const fresh = latestData.entries[opId];
         if (
           !fresh ||
-          (![
-            OPERATION_STATES.CLAIMED,
-            OPERATION_STATES.APPLYING,
-            OPERATION_STATES.INTERRUPTED,
-            OPERATION_STATES.UNDOING
-          ].includes(fresh.state) &&
+          (!candidateStates.includes(fresh.state) &&
             !(fresh.state === OPERATION_STATES.DECLINED && hasPartialOrCompletedWork(fresh)))
         ) {
           return null;
@@ -1720,11 +1718,14 @@ export class OperationJournal {
         const writerOffline =
           Boolean(fresh.writer && actingWriter && fresh.writer !== actingWriter) &&
           world?.users?.get?.(fresh.writer)?.active === false;
+        const sameWriter = Boolean(fresh.writer && actingWriter && fresh.writer === actingWriter);
         const expiredForeignActiveLease =
           Boolean(fresh.expiredForeignLease) ||
           (ACTIVE_LEASE_STATES.has(fresh.state) && ownedByOtherClient && (fresh.leaseExpiresAt ?? 0) <= now);
-        const foreignWriterDisconnected = Boolean(
-          ownedByOtherClient && writerOffline && (fresh.leaseExpiresAt ?? 0) <= now
+        const canVerifiedRetry = Boolean(
+          allowVerifiedRetry &&
+          (includeNeedsReview ||
+            (ownedByOtherClient && (fresh.leaseExpiresAt ?? 0) <= now && (writerOffline || sameWriter)))
         );
         // Acquire a persisted exclusive recovery claim via CAS before invoking verify() or retryStep().
         const recoveryToken = makeId("rec");
@@ -1750,15 +1751,15 @@ export class OperationJournal {
           return null;
         }
         this._coord.inFlightOps.add(opId);
-        return { entry: claimedForRecovery, recoveryToken, expiredForeignActiveLease, foreignWriterDisconnected };
+        return { entry: claimedForRecovery, recoveryToken, expiredForeignActiveLease, canVerifiedRetry };
       });
       if (!reserved) continue;
 
       try {
-        const { entry, recoveryToken, expiredForeignActiveLease, foreignWriterDisconnected } = reserved;
+        const { entry, recoveryToken, expiredForeignActiveLease, canVerifiedRetry } = reserved;
         const stepToApplying = async cur => {
           let current = cur;
-          if (current.state === OPERATION_STATES.DECLINED) {
+          if (current.state === OPERATION_STATES.DECLINED || current.state === OPERATION_STATES.NEEDS_REVIEW) {
             const c = await this.transition(opId, OPERATION_STATES.CLAIMED, {
               expectedRevision: current.revision,
               expectedClaimToken: recoveryToken,
@@ -1899,7 +1900,7 @@ export class OperationJournal {
               });
               return;
             }
-            if (expiredForeignActiveLease && !(allowVerifiedRetry && foreignWriterDisconnected)) {
+            if (expiredForeignActiveLease && !canVerifiedRetry) {
               // Never automatically replay side effects for an active operation whose previous owner's
               // lease expired while its callback could still be suspended; require explicit GC review.
               const res = await this.transition(opId, OPERATION_STATES.NEEDS_REVIEW, {

@@ -1037,3 +1037,390 @@ test("#898: confirmCheckOutcome refusal rolls back message.update, marks DECLINE
     await host.close();
   }
 });
+
+test("#898: same GC user reloads BEFORE message.update — one press after lease expiry finishes the same entry", async () => {
+  const host = new SharedWorldHost();
+  try {
+    host.users = [{ id: "gm-1", isGM: true, active: true }];
+    host.addActor({ uuid: "Actor.npc-1", name: "Mercenary", type: "npc" });
+    host.addActor({ uuid: "Actor.agent-1", name: "Agent", type: "agent" });
+
+    // New browser instance for the SAME user (gm-1) after reload.
+    const reloaded = await host.spawnClient("gm-1");
+    const resolution = { targetUuid: "Actor.agent-1", defense: 14, hit: true, hits: 1, total: 19 };
+    host.addMessage("atk-same-p1", {
+      checkKind: "attack",
+      actorUuid: "Actor.npc-1",
+      effectiveTotal: 19,
+      attackContext: { ranged: true }
+    });
+    const opId = "ChatMessage.atk-same-p1:resolve:rev2:r0";
+    host.setting.entries[opId] = {
+      operationId: opId,
+      revision: 2,
+      eventId: opId,
+      claimToken: "claim-old-tab",
+      claimOwner: "client-old-tab",
+      leaseExpiresAt: host.now + 15_000,
+      parentId: null,
+      kind: "resolve",
+      writer: "gm-1",
+      state: OPERATION_STATES.APPLYING,
+      dependencies: [],
+      receipts: [],
+      workStarted: true,
+      workCompleted: false,
+      commitOrder: null,
+      journalOrder: 1,
+      createdAt: host.now,
+      updatedAt: host.now
+    };
+    host.setting.eventIndex[opId] = opId;
+
+    host.now += 16_000;
+    const res = await reloaded.call("settleAttackResolution", {
+      messageId: "atk-same-p1",
+      attackerUuid: "Actor.npc-1",
+      targetUuid: "Actor.agent-1",
+      resolution
+    });
+    assert.deepEqual(res.result, resolution, "single Resolve after reload must finish the original entry");
+    assert.deepEqual(
+      Object.keys(host.setting.entries).filter(k => k.startsWith("ChatMessage.atk-same-p1:")),
+      [opId],
+      "must complete original entry without creating :attempt:2 or leaving needsReview"
+    );
+    assert.equal(host.setting.entries[opId].state, OPERATION_STATES.COMPLETE);
+    assert.equal(host.stats.confirmCalls, 1);
+  } finally {
+    await host.close();
+  }
+});
+
+test("#898: same GC user reloads BETWEEN message.update and confirmCheckOutcome — one press finishes same entry without repeating message.update", async () => {
+  const host = new SharedWorldHost();
+  try {
+    host.users = [{ id: "gm-1", isGM: true, active: true }];
+    host.addActor({ uuid: "Actor.npc-1", name: "Mercenary", type: "npc" });
+    host.addActor({ uuid: "Actor.agent-1", name: "Agent", type: "agent", statuses: ["flat-footed"] });
+
+    const reloaded = await host.spawnClient("gm-1");
+    const resolution = { targetUuid: "Actor.agent-1", defense: 14, hit: true, hits: 1, total: 19 };
+    host.addMessage("atk-same-p2", {
+      checkKind: "attack",
+      actorUuid: "Actor.npc-1",
+      effectiveTotal: 19,
+      attackContext: { ranged: true },
+      attackResolution: resolution,
+      operationRevision: 2
+    });
+    const opId = "ChatMessage.atk-same-p2:resolve:rev2:r0";
+    host.setting.entries[opId] = {
+      operationId: opId,
+      revision: 2,
+      eventId: opId,
+      claimToken: "claim-old-tab-p2",
+      claimOwner: "client-old-tab",
+      leaseExpiresAt: host.now + 15_000,
+      parentId: null,
+      kind: "resolve",
+      writer: "gm-1",
+      state: OPERATION_STATES.APPLYING,
+      dependencies: [],
+      receipts: [{ stepId: "write-attack-resolution", status: "complete", at: host.now }],
+      workStarted: true,
+      workCompleted: false,
+      commitOrder: null,
+      journalOrder: 1,
+      createdAt: host.now,
+      updatedAt: host.now
+    };
+    host.setting.eventIndex[opId] = opId;
+
+    host.now += 16_000;
+    const res = await reloaded.call("settleAttackResolution", {
+      messageId: "atk-same-p2",
+      attackerUuid: "Actor.npc-1",
+      targetUuid: "Actor.agent-1",
+      resolution
+    });
+    assert.deepEqual(
+      res.result,
+      resolution,
+      "returning same user must finish half-settled entry without permanent dead end"
+    );
+    assert.deepEqual(
+      Object.keys(host.setting.entries).filter(k => k.startsWith("ChatMessage.atk-same-p2:")),
+      [opId]
+    );
+    assert.equal(host.setting.entries[opId].state, OPERATION_STATES.COMPLETE);
+    assert.equal(host.stats.messageUpdates, 0, "must not repeat message.update");
+    assert.equal(host.stats.confirmCalls, 1, "confirmCheckOutcome runs once");
+    assert.equal(host.stats.flatFootedClears, 1);
+  } finally {
+    await host.close();
+  }
+});
+
+test("#898: same GC user second open tab — old tab waking up after lease takeover is fenced by claimToken before confirmCheckOutcome", async () => {
+  const host = new SharedWorldHost();
+  try {
+    host.users = [{ id: "gm-1", isGM: true, active: true }];
+    host.addActor({ uuid: "Actor.npc-1", name: "Mercenary", type: "npc" });
+    host.addActor({ uuid: "Actor.agent-1", name: "Agent", type: "agent" });
+
+    const tab1 = await host.spawnClient("gm-1");
+    const tab2 = await host.spawnClient("gm-1");
+    const resolution = { targetUuid: "Actor.agent-1", defense: 14, hit: true, hits: 1, total: 19 };
+    host.addMessage("atk-same-2tab", {
+      checkKind: "attack",
+      actorUuid: "Actor.npc-1",
+      effectiveTotal: 19,
+      attackContext: { ranged: true }
+    });
+
+    // Pause tab1 right after message.update (before confirmCheckOutcome).
+    let tab1Updated;
+    let releaseTab1;
+    const afterUpdate = new Promise(resolve => {
+      tab1Updated = resolve;
+    });
+    const holdTab1 = new Promise(resolve => {
+      releaseTab1 = resolve;
+    });
+    let paused = false;
+    host.hooks.onMessageUpdate = async ({ id }) => {
+      if (id === "atk-same-2tab" && !paused) {
+        paused = true;
+        // Let the update apply, then hold before returning so tab1 suspends before confirmCheckOutcome.
+        setTimeout(() => tab1Updated(), 0);
+        await holdTab1;
+      }
+    };
+
+    const pTab1 = tab1.call("settleAttackResolution", {
+      messageId: "atk-same-2tab",
+      attackerUuid: "Actor.npc-1",
+      targetUuid: "Actor.agent-1",
+      resolution
+    });
+    await afterUpdate;
+    // Apply the card update on the host as if message.update landed right before tab1 froze.
+    host.applyPatch("atk-same-2tab", {
+      "flags.spycraft2.attackResolution": resolution,
+      "flags.spycraft2.operationRevision": 2
+    });
+
+    // Lease expires; tab2 takes over and finishes confirmCheckOutcome.
+    host.now += 16_000;
+    const resTab2 = await tab2.call("settleAttackResolution", {
+      messageId: "atk-same-2tab",
+      attackerUuid: "Actor.npc-1",
+      targetUuid: "Actor.agent-1",
+      resolution
+    });
+    assert.deepEqual(resTab2.result, resolution, "tab2 must finish after lease expiry");
+    assert.equal(host.stats.confirmCalls, 1);
+
+    // Now tab1 wakes up: its claimToken no longer matches, so it must fail before confirmCheckOutcome and must NOT roll back tab2's card!
+    releaseTab1();
+    const resTab1 = await pTab1;
+    assert.equal(resTab1.result, false, "resumed stale tab1 must be fenced");
+    assert.equal(host.stats.confirmCalls, 1, "stale tab1 must not run confirmCheckOutcome a second time");
+    assert.equal(
+      host.messages.get("atk-same-2tab").flags.spycraft2.successConfirmed,
+      true,
+      "stale tab1 must not roll back card"
+    );
+    assert.equal(host.setting.entries["ChatMessage.atk-same-2tab:resolve:rev2:r0"]?.state, OPERATION_STATES.COMPLETE);
+  } finally {
+    await host.close();
+  }
+});
+
+test("#898: hung-online different GC moves to needsReview, and explicit reviewRecovery finishes the same entry cleanly", async () => {
+  const host = new SharedWorldHost();
+  try {
+    host.users.reverse(); // gm-2 activeGM while gm-1 is still marked active
+    host.addActor({ uuid: "Actor.npc-1", name: "Mercenary", type: "npc" });
+    host.addActor({ uuid: "Actor.agent-1", name: "Agent", type: "agent" });
+
+    const clientB = await host.spawnClient("gm-2");
+    const resolution = { targetUuid: "Actor.agent-1", defense: 14, hit: true, hits: 1, total: 19 };
+    host.addMessage("atk-hung-out", {
+      checkKind: "attack",
+      actorUuid: "Actor.npc-1",
+      effectiveTotal: 19,
+      attackContext: { ranged: true },
+      attackResolution: resolution,
+      operationRevision: 2
+    });
+    const opId = "ChatMessage.atk-hung-out:resolve:rev2:r0";
+    host.setting.entries[opId] = {
+      operationId: opId,
+      revision: 2,
+      eventId: opId,
+      claimToken: "claim-hung-p2",
+      claimOwner: "client-hung-gc1",
+      leaseExpiresAt: host.now + 15_000,
+      parentId: null,
+      kind: "resolve",
+      writer: "gm-1",
+      state: OPERATION_STATES.APPLYING,
+      dependencies: [],
+      receipts: [{ stepId: "write-attack-resolution", status: "complete", at: host.now }],
+      workStarted: true,
+      workCompleted: false,
+      commitOrder: null,
+      journalOrder: 1,
+      createdAt: host.now,
+      updatedAt: host.now
+    };
+    host.setting.eventIndex[opId] = opId;
+
+    host.now += 16_000;
+    // First normal Resolve moves to needsReview (hung online writer).
+    const first = await clientB.call("settleAttackResolution", {
+      messageId: "atk-hung-out",
+      attackerUuid: "Actor.npc-1",
+      targetUuid: "Actor.agent-1",
+      resolution
+    });
+    assert.equal(first.result, false);
+    assert.equal(host.setting.entries[opId].state, OPERATION_STATES.NEEDS_REVIEW);
+
+    // Explicit GC review ("Correct the result..." -> Resolve, passing reviewRecovery: true) recovers the same entry!
+    const reviewed = await clientB.call("settleAttackResolution", {
+      messageId: "atk-hung-out",
+      attackerUuid: "Actor.npc-1",
+      targetUuid: "Actor.agent-1",
+      resolution,
+      options: { reviewRecovery: true }
+    });
+    assert.deepEqual(reviewed.result, resolution, "explicit GC review must recover the needsReview entry");
+    assert.deepEqual(
+      Object.keys(host.setting.entries).filter(k => k.startsWith("ChatMessage.atk-hung-out:")),
+      [opId]
+    );
+    assert.equal(host.setting.entries[opId].state, OPERATION_STATES.COMPLETE);
+    assert.equal(host.stats.messageUpdates, 0);
+    assert.equal(host.stats.confirmCalls, 1);
+  } finally {
+    await host.close();
+  }
+});
+
+test("#898: card between message.update and confirmCheckOutcome renders primary Resolve control for lead GC", async () => {
+  const host = new SharedWorldHost();
+  try {
+    host.users[0].active = false; // gm-2 is lead GC
+    host.addActor({ uuid: "Actor.npc-1", name: "Mercenary", type: "npc" });
+    host.addActor({ uuid: "Actor.agent-1", name: "Agent", type: "agent" });
+
+    const clientB = await host.spawnClient("gm-2");
+    const resolution = { targetUuid: "Actor.agent-1", defense: 14, hit: true, hits: 1, total: 19 };
+    host.addMessage("atk-half-ui", {
+      checkKind: "attack",
+      actorUuid: "Actor.npc-1",
+      rawTotal: 19,
+      effectiveTotal: 19,
+      attackContext: { ranged: true },
+      attackResolution: resolution,
+      operationRevision: 2
+    });
+    const opId = "ChatMessage.atk-half-ui:resolve:rev2:r0";
+    host.setting.entries[opId] = {
+      operationId: opId,
+      revision: 2,
+      eventId: opId,
+      claimToken: "claim-gc1-ui",
+      claimOwner: "client-gc1-foreign",
+      leaseExpiresAt: host.now + 15_000,
+      parentId: null,
+      kind: "resolve",
+      writer: "gm-1",
+      state: OPERATION_STATES.APPLYING,
+      dependencies: [],
+      receipts: [{ stepId: "write-attack-resolution", status: "complete", at: host.now }],
+      workStarted: true,
+      workCompleted: false,
+      commitOrder: null,
+      journalOrder: 1,
+      createdAt: host.now,
+      updatedAt: host.now
+    };
+    host.setting.eventIndex[opId] = opId;
+
+    const controls = await clientB.call("cardControls", { messageId: "atk-half-ui" });
+    const primaryResolve = controls.result.find(c => c.label === "Resolve" && c.emphasis === "primary");
+    assert.ok(primaryResolve, "half-settled card must render a primary Resolve control for the lead GC");
+
+    // While lease is active, clicking Resolve refuses with "already running".
+    const whileActive = await clientB.call("runCardControl", { messageId: "atk-half-ui", label: "Resolve" });
+    assert.equal(whileActive.result, false, "must refuse while original lease is active");
+
+    // After lease expires, clicking the card's primary Resolve finishes the settlement cleanly.
+    host.now += 16_000;
+    const afterExpiry = await clientB.call("runCardControl", { messageId: "atk-half-ui", label: "Resolve" });
+    assert.deepEqual(afterExpiry.result, resolution);
+    assert.equal(host.setting.entries[opId].state, OPERATION_STATES.COMPLETE);
+    assert.equal(host.messages.get("atk-half-ui").flags.spycraft2.successConfirmed, true);
+  } finally {
+    await host.close();
+  }
+});
+
+test("#898: leftover applying entry after confirmCheckOutcome is reconciled by reconcileSettledAttackEntry (same-user or failover)", async () => {
+  const host = new SharedWorldHost();
+  try {
+    host.users = [{ id: "gm-1", isGM: true, active: true }];
+    host.addActor({ uuid: "Actor.npc-1", name: "Mercenary", type: "npc" });
+    host.addActor({ uuid: "Actor.agent-1", name: "Agent", type: "agent" });
+
+    const reloaded = await host.spawnClient("gm-1");
+    const resolution = { targetUuid: "Actor.agent-1", defense: 14, hit: true, hits: 1, total: 19 };
+    host.addMessage("atk-p3-leftover", {
+      checkKind: "attack",
+      actorUuid: "Actor.npc-1",
+      effectiveTotal: 19,
+      attackContext: { ranged: true },
+      attackResolution: resolution,
+      operationRevision: 2,
+      successConfirmed: true
+    });
+    const opId = "ChatMessage.atk-p3-leftover:resolve:rev2:r0";
+    host.setting.entries[opId] = {
+      operationId: opId,
+      revision: 2,
+      eventId: opId,
+      claimToken: "claim-old-p3",
+      claimOwner: "client-old-tab",
+      leaseExpiresAt: host.now + 15_000,
+      parentId: null,
+      kind: "resolve",
+      writer: "gm-1",
+      state: OPERATION_STATES.APPLYING,
+      dependencies: [],
+      receipts: [
+        { stepId: "write-attack-resolution", status: "complete", at: host.now },
+        { stepId: "confirm-outcome", status: "complete", at: host.now }
+      ],
+      workStarted: true,
+      workCompleted: false,
+      commitOrder: null,
+      journalOrder: 1,
+      createdAt: host.now,
+      updatedAt: host.now
+    };
+    host.setting.eventIndex[opId] = opId;
+
+    host.now += 16_000;
+    const reconciled = await reloaded.call("reconcileSettledAttackEntry", { messageId: "atk-p3-leftover" });
+    assert.equal(reconciled.result, true, "leftover applying entry on already-settled card must reconcile to COMPLETE");
+    assert.equal(host.setting.entries[opId].state, OPERATION_STATES.COMPLETE);
+    assert.equal(host.stats.messageUpdates, 0);
+    assert.equal(host.stats.confirmCalls, 0);
+  } finally {
+    await host.close();
+  }
+});
