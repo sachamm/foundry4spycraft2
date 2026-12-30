@@ -479,7 +479,7 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         const tgtRes = await targetTokenOnCanvas(gcPage, setup.targetTokId, counter, "canvas-target-hit");
         if (!tgtRes.ok) return { ok: false, reason: tgtRes.reason };
 
-        // 2-3. Shift-click named Suppressed SMG + Resolve if needed
+        // 2-3. Shift-click named Service Pistol + Resolve if needed
         const stepRes = await runNpcWeaponTurnStep(gcPage, counter, {
           weaponId: setup.weaponId,
           weaponName: setup.weaponName,
@@ -630,6 +630,7 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
     async () => {
       let atkMsgId = null;
       let origPool = null;
+      let origTurn = null;
       try {
         await closeOpenWindows(gcPage);
         await gcPage.evaluate(() => {
@@ -680,6 +681,7 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         }, fixtures);
         origPool = setup.prevPool;
         atkMsgId = setup.atkMsgId;
+        origTurn = setup.origTurn;
         if (!atkMsgId)
           return { status: "fail", reason: "Precondition not observed: eligible NPC attack card did not post." };
 
@@ -811,6 +813,14 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         if (origPool !== null) {
           await gcPage
             .evaluate(p => globalThis.game.settings.set("spycraft2", "gcActionDice", p), origPool)
+            .catch(() => {});
+        }
+        if (origTurn !== null) {
+          await gcPage
+            .evaluate(({ cid, turn }) => globalThis.game.combats.get(cid)?.update?.({ turn }), {
+              cid: fixtures.combatId,
+              turn: origTurn
+            })
             .catch(() => {});
         }
         await resetFixtureHealth(gcPage, fixtures, { extraPages: [player1Page] }).catch(() => {});
@@ -1189,6 +1199,8 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
     async () => {
       let origTime = 0;
       let origMission = null;
+      let origConflicts = null;
+      let savedCombat = null;
       try {
         await closeOpenWindows(gcPage);
         await gcPage.evaluate(() => {
@@ -1228,8 +1240,6 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         const afterTime = await gcPage.evaluate(() => Number(globalThis.game.time?.worldTime ?? 0));
 
         // Part B: Dramatic Conflict next stage (<= 1, 0 dialogs, 0 scroll) — between-fights Play view (#908)
-        let origConflicts = null;
-        let savedCombat = null;
         const conflictBefore = await gcPage.evaluate(async fx => {
           const { startConflict } = await import("/systems/spycraft2/module/rules/gc/conflict.mjs");
           const { saveConflict } = await import("/systems/spycraft2/module/apps/gc/state.mjs");
@@ -1324,25 +1334,6 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           )
         );
 
-        if (origConflicts !== null) {
-          await gcPage
-            .evaluate(c => globalThis.game.settings.set("spycraft2", "conflicts", c), origConflicts)
-            .catch(() => {});
-        }
-        if (savedCombat) {
-          const restoredCombatId = await gcPage
-            .evaluate(async cObj => {
-              const clean = structuredClone(cObj);
-              clean.round = 0;
-              clean.turn = null;
-              const recreated = await globalThis.Combat.create(clean);
-              if (recreated) await recreated.startCombat();
-              return recreated?.id ?? null;
-            }, savedCombat)
-            .catch(() => null);
-          if (restoredCombatId) fixtures.combatId = restoredCombatId;
-        }
-
         const clockOk = afterTime > origTime && clockEval.pass;
         const conflictOk =
           Boolean(conflictBefore) &&
@@ -1373,6 +1364,24 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
       } finally {
         await readDomAccounting(gcPage).catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});
+        if (origConflicts !== null) {
+          await gcPage
+            .evaluate(c => globalThis.game.settings.set("spycraft2", "conflicts", c), origConflicts)
+            .catch(() => {});
+        }
+        if (savedCombat) {
+          const restoredCombatId = await gcPage
+            .evaluate(async cObj => {
+              const clean = structuredClone(cObj);
+              clean.round = 0;
+              clean.turn = null;
+              const recreated = await globalThis.Combat.create(clean);
+              if (recreated) await recreated.startCombat();
+              return recreated?.id ?? null;
+            }, savedCombat)
+            .catch(() => null);
+          if (restoredCombatId) fixtures.combatId = restoredCombatId;
+        }
         await gcPage
           .evaluate(
             async ({ t, m }) => {
@@ -1737,7 +1746,9 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
                 const tok = [...scene.tokens].find(t => t.uuid === u);
                 const vit = Number(tok?.actor?.system?.vitality?.value ?? vitBefore[u]);
                 const wnd = Number(tok?.actor?.system?.wounds?.value ?? 15);
-                return vit < vitBefore[u] || wnd < 15 || Boolean(tok?.actor?.system?.damageTrack);
+                const dt = tok?.actor?.system?.damageTrack;
+                const trackDamaged = Number(dt?.accumulated ?? 0) > 0 || (dt?.state && dt.state !== "active");
+                return vit < vitBefore[u] || wnd < 15 || trackDamaged;
               });
             },
             { fx: fixtures, uuids: setup.tokUuids, vitBefore: setup.vitBefore },
@@ -1770,7 +1781,9 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
               const tok = [...scene.tokens].find(t => t.uuid === u);
               const vit = Number(tok?.actor?.system?.vitality?.value ?? vitBefore[u]);
               const wnd = Number(tok?.actor?.system?.wounds?.value ?? 15);
-              return vit < vitBefore[u] || wnd < 15 || Boolean(tok?.actor?.system?.damageTrack);
+              const dt = tok?.actor?.system?.damageTrack;
+              const trackDamaged = Number(dt?.accumulated ?? 0) > 0 || (dt?.state && dt.state !== "active");
+              return vit < vitBefore[u] || wnd < 15 || trackDamaged;
             }).length;
             return {
               caughtCount: ourTargets.length,
@@ -2102,6 +2115,7 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
       let placedTokIds = [];
       let extraMobTokIds = [];
       let extraMobCombatantIds = [];
+      let origPlaceState = null;
       try {
         await closeOpenWindows(gcPage);
         await gcPage.evaluate(() => {
@@ -2257,7 +2271,7 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
         await gcPage.waitForTimeout(400);
 
         // Part B: Prepared NPC placement via real GC Console Play button (<= 2) + Escape cancel with zero writes!
-        const origPlaceState = await gcPage.evaluate(async fx => {
+        origPlaceState = await gcPage.evaluate(async fx => {
           const g = globalThis.game;
           const c = g.combats.get(fx.combatId);
           const savedCombat = c ? c.toObject() : null;
@@ -2356,6 +2370,29 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           placedTokIds = placedNew;
         }
 
+        const mobOk = expectedMobPairs >= 2 && mobAttacks.length === expectedMobPairs && mobEval.pass;
+        const placeOk = escCancelZeroWrites && placedNew.length >= 1 && Boolean(placeEval?.pass);
+        const ok = mobOk && placeOk;
+        return {
+          status: ok ? "pass" : "fail",
+          reason: ok
+            ? ""
+            : `Mob/placement failed (mobOk=${mobOk} [attacks=${mobAttacks.length}/${expectedMobPairs}, ${mobEval.measured.activations}/2], placeOk=${placeOk} [escZero=${escCancelZeroWrites}, placed=${placedNew.length}, ${placeEval?.measured?.activations ?? "?"}/2]).`,
+          evidence: {
+            mobSetup,
+            expectedMobPairs,
+            mobDialogSummary,
+            mobAttacks,
+            mobEval,
+            placeAction,
+            escCancelZeroWrites,
+            placedNew,
+            placeEval
+          }
+        };
+      } finally {
+        await readDomAccounting(gcPage).catch(() => {});
+        await closeOpenWindows(gcPage).catch(() => {});
         if (placedTokIds.length) {
           await gcPage
             .evaluate(
@@ -2388,29 +2425,6 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
             .catch(() => null);
           if (restoredCombatId) fixtures.combatId = restoredCombatId;
         }
-        const mobOk = expectedMobPairs >= 2 && mobAttacks.length === expectedMobPairs && mobEval.pass;
-        const placeOk = escCancelZeroWrites && placedNew.length >= 1 && Boolean(placeEval?.pass);
-        const ok = mobOk && placeOk;
-        return {
-          status: ok ? "pass" : "fail",
-          reason: ok
-            ? ""
-            : `Mob/placement failed (mobOk=${mobOk} [attacks=${mobAttacks.length}/${expectedMobPairs}, ${mobEval.measured.activations}/2], placeOk=${placeOk} [escZero=${escCancelZeroWrites}, placed=${placedNew.length}, ${placeEval?.measured?.activations ?? "?"}/2]).`,
-          evidence: {
-            mobSetup,
-            expectedMobPairs,
-            mobDialogSummary,
-            mobAttacks,
-            mobEval,
-            placeAction,
-            escCancelZeroWrites,
-            placedNew,
-            placeEval
-          }
-        };
-      } finally {
-        await readDomAccounting(gcPage).catch(() => {});
-        await closeOpenWindows(gcPage).catch(() => {});
         if (extraMobCombatantIds.length) {
           await gcPage
             .evaluate(
@@ -2676,7 +2690,7 @@ export async function runGate4GcBudgetChecks({ gcPage, player1Page, fixtures, re
           requireNoMandatoryScroll: true
         });
 
-        const supOk = Boolean(supCard?.regionUuid) && supEval.pass;
+        const supOk = Boolean(supCard?.regionUuid) && supEval.measured.dialogTransitions === 0 && supEval.pass;
         const manOk = Boolean(manCard) && /bull rush/i.test(manCard.flavor) && manEval.pass;
         const ok = supOk && manOk;
         return {

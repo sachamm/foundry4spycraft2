@@ -146,11 +146,11 @@ export async function selectTracked(page, locator, value, counter, label) {
   await locator.focus({ timeout: 5000 });
   for (let i = 0; i < plan.maxSteps + 4; i++) {
     const curPos = await locator.evaluate((el, targetVal) => {
-      if (el.value === targetVal) return -1;
+      if (el.value === targetVal) return null;
       const enabled = [...el.options].filter(o => !o.disabled && !o.hidden);
       return enabled.findIndex(o => o.value === el.value);
     }, value);
-    if (curPos === -1) break;
+    if (curPos === null) break;
     await locator.press(plan.targetPos >= curPos ? "ArrowDown" : "ArrowUp", { timeout: 5000 });
     await page.waitForTimeout(40);
   }
