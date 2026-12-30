@@ -457,13 +457,13 @@ test("an attack is settled against the target's listed Defense and its outcome c
   const attack = card("a1", { actorUuid: attacker.uuid, checkKind: "attack", rawTotal: 18, effectiveTotal: 18 });
   const hit = await resolveAttack(attack, { targetUuid: guard.uuid });
   assert.deepEqual([hit.hit, hit.margin, hit.defense, hit.targetName], [true, 3, 15, "Guard"]);
-  assert.deepEqual(attacker.confirmed, [{ succeeded: true, difficultyClass: 15 }]);
+  assert.deepEqual(attacker.confirmed, [{ succeeded: true, difficultyClass: 15, throwBusy: true }]);
   assert.equal(attack.flags.spycraft2.attackResolution.hit, true);
   assert.equal(guard.statuses.has("flat-footed"), false, "a successful attack ends flat-footedness");
   // An entered Defense (cover, a declared defense) replaces the listed one.
   const miss = await resolveAttack(attack, { targetUuid: guard.uuid, defense: 19 });
   assert.deepEqual([miss.hit, miss.margin], [false, -1]);
-  assert.deepEqual(attacker.confirmed.at(-1), { succeeded: false, difficultyClass: 19 });
+  assert.deepEqual(attacker.confirmed.at(-1), { succeeded: false, difficultyClass: 19, throwBusy: true });
 });
 
 test("an offline player's hit resumes flat-footed removal once, while newer conditions, rounds and corrected hits need review", async () => {

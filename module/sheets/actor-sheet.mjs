@@ -307,17 +307,6 @@ const playLabels = () => ({
   dying: loc`Dying: roll to stabilize`
 });
 
-/**
- * A Shift-click attack rolls at once only when it has one target; without one it would post with no range or
- * Defense, so the dialog opens instead and says why.
- */
-function quickAttack(event, actor) {
-  if (!skipDialog(event)) return false;
-  if (quickAttackHasTarget(actor)) return true;
-  ui.notifications.info(loc`No single target: the attack dialog opens so the range can be entered.`);
-  return false;
-}
-
 /** Sheet actions for buttons whose whole job is to call the Actor method named like the action. */
 const actorMethods = (...names) =>
   Object.fromEntries(
@@ -3949,7 +3938,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     const rolled = await this.actor.rollAttack(
       item,
       {
-        ...(quickAttack(event, this.actor) ? quickAttackOptions(this.actor, item) : { askContext: true }),
+        ...(skipDialog(event) ? quickAttackOptions(this.actor, item) : { askContext: true }),
         ...turn
       },
       this.commitHudAttack
@@ -4964,11 +4953,14 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
   }
   static async #onRollAttack(event, target) {
     const item = this._item(target);
-    if (!quickAttack(event, this.actor)) return this.actor.rollAttack(item, { askContext: true }, this.commitHudAttack);
-    // A quick NPC attack on a targeted token goes straight on to hit or miss.
-    return resolveQuickAttack(
-      await this.actor.rollAttack(item, quickAttackOptions(this.actor, item), this.commitHudAttack)
+    const quick = skipDialog(event) && quickAttackHasTarget(this.actor);
+    const message = await this.actor.rollAttack(
+      item,
+      skipDialog(event) ? quickAttackOptions(this.actor, item) : { askContext: true },
+      this.commitHudAttack
     );
+    // A quick NPC attack on a targeted token goes straight on to hit or miss.
+    return quick ? resolveQuickAttack(message) : message;
   }
   static #onRollDamage(event, target) {
     return this.actor.rollDamage(this._item(target), skipDialog(event) ? { quick: true } : {});

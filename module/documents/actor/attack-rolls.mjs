@@ -196,14 +196,6 @@ async function prepareQuickAttackTemplates(actor, item, options, targetsAtQuickS
       );
       return { status: "ok", options: { ...rest, askContext: true } };
     }
-    if (
-      !reviewed.quickTargetSettled &&
-      actorWorkflow("quickTargetChanged", actor, item, reviewed.quickEntered?.targetActorUuid)
-    ) {
-      const { quickEntered: _entered, quickReused: _reused, ...rest } = reviewed;
-      globalThis.ui?.notifications?.info?.(loc`${item.name}: a new target. Review the attack before it rolls.`);
-      return { status: "ok", options: { ...rest, askContext: true } };
-    }
     return { status: "ok", options: reviewed };
   } finally {
     if (lockKey) inFlightQuickTemplateLoads.delete(lockKey);
@@ -257,25 +249,27 @@ export const ActorAttackRolls = Base =>
           }
         };
       }
-      if (
-        options.quickEntered &&
-        !options.askContext &&
-        !options.quickTargetSettled &&
-        actorWorkflow("quickTargetChanged", this, item, options.quickEntered.targetActorUuid)
-      ) {
-        // The fast path is for one stable target: a new one is reviewed in the dialog first.
-        const { quickEntered: _entered, quickReused: _reused, ...rest } = options;
-        globalThis.ui?.notifications?.info?.(loc`${item.name}: a new target. Review the attack before it rolls.`);
-        options = { ...rest, askContext: true };
+      if (options.askContext && options.quickNoTarget) {
+        globalThis.ui?.notifications?.info?.(
+          loc`No single target: the attack dialog opens so the range can be entered.`
+        );
+      } else if (options.askContext && options.quickBlockedByUnknown) {
+        globalThis.ui?.notifications?.info?.(
+          loc`${item.name}: cover could not be measured from the map. Review the attack before it rolls.`
+        );
       }
       if (options.quickEntered && !options.askContext) {
         const prepared = await prepareQuickAttackTemplates(this, item, options, targetsAtQuickStart);
         if (prepared.status === "stop") return prepared.value;
         options = prepared.options;
       }
+      let quickNewTargetCommitted = false;
       if (options.quickEntered && !options.askContext) {
         // Shift-click: the remembered and measured choices are read as if entered in the dialog.
-        const { quickEntered, quickReused = 0, ...rest } = options;
+        const { quickEntered, quickReused = 0, quickNewTarget = false, ...rest } = options;
+        quickNewTargetCommitted =
+          quickNewTarget === true ||
+          (!rest.quickTargetSettled && actorWorkflow("quickTargetChanged", this, item, quickEntered.targetActorUuid));
         const quickTarget = quickEntered.targetActorUuid
           ? globalThis.fromUuidSync?.(quickEntered.targetActorUuid)
           : null;
@@ -302,6 +296,7 @@ export const ActorAttackRolls = Base =>
         } catch (error) {
           // Something the roll needs could not be remembered or measured (for example the distance, with no
           // single target on the map): the dialog opens so it can be entered, instead of the click doing nothing.
+          quickNewTargetCommitted = false;
           globalThis.ui?.notifications?.info(
             loc`${item.name}: the quick roll needs more detail (${error.message}) Opening the attack dialog.`
           );
@@ -328,6 +323,7 @@ export const ActorAttackRolls = Base =>
           (!initialCQB.known ||
             (initialCQB.mastery && initialCQB.within && typeof options.targetOpponentConfirmed !== "boolean")))
       ) {
+        quickNewTargetCommitted = false;
         const needsCQB = cqbRangePlan(this.system, item.system, options).active;
         // A GC's melee attack on a target beyond Reach is settled here, in the same dialog, not by a second one after.
         const beyond = beyondReachAtOpen(this, item, options),
@@ -681,6 +677,7 @@ export const ActorAttackRolls = Base =>
       }
       options = await reviewAttackTurn(this, options);
       if (!options) return null;
+      if (quickNewTargetCommitted) actorWorkflow("pruneChoicesForNewTarget", this, item);
       actorWorkflow("noteAttackTarget", this, item, options.targetActorUuid);
       // The HUD owns the combined Undo note. Hand it the charge only after a successful post.
       const payment = message => ({
