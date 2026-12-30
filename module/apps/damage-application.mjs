@@ -133,7 +133,7 @@ import {
   cancelNpcHitDefenseReopening
 } from "./gc/post-hit-defense.mjs";
 import { npcDefenseFinalizedSnapshot } from "../rules/gc/post-hit-defense.mjs";
-import { queueResources } from "../services/transactions.mjs";
+import { queueResources, ResourceBusyError } from "../services/transactions.mjs";
 import {
   OPERATION_JOURNAL_SETTING,
   OPERATION_STATES,
@@ -1598,18 +1598,18 @@ export async function settleAttackResolution(
           attacker.confirmCheckOutcome(message, {
             succeeded: outcome.hit,
             difficultyClass: defense,
+            throwBusy: true,
             ...(npcDefenseReviewId ? { npcDefenseReviewId } : {})
           })
         );
-        const liveAfterConfirm = (globalThis.game?.messages?.get?.(message.id) ?? message)?.flags?.spycraft2 ?? check;
-        if (liveAfterConfirm?.successConfirmed !== outcome.hit) {
+        const liveAfterConfirm = (globalThis.game?.messages?.get?.(message.id) ?? message)?.flags?.spycraft2;
+        if (liveAfterConfirm?.successConfirmed !== Boolean(outcome.hit)) {
           const alreadyNotified = refusalCount() > refusalsBefore;
           const reason =
             (alreadyNotified && lastRefusalMessage()) ||
             loc`The attack outcome could not be confirmed. Review the card and try again.`;
           const refusal = new Refusal(reason);
           refusal.alreadyNotified = alreadyNotified;
-          refusal.retryable = true;
           throw refusal;
         }
       } catch (error) {
@@ -1625,7 +1625,7 @@ export async function settleAttackResolution(
         }
         const wrapped = error instanceof Refusal ? error : new Refusal(error.message);
         if (error?.alreadyNotified) wrapped.alreadyNotified = true;
-        if (error?.retryable) wrapped.retryable = true;
+        if (error instanceof ResourceBusyError || error?.retryable) wrapped.retryable = true;
         throw wrapped;
       }
       if (recordReceipt) {

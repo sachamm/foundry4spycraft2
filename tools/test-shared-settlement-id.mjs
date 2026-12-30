@@ -149,7 +149,7 @@ class SharedWorldHost {
       this.stats.confirmCalls += 1;
       if (typeof this.hooks.onConfirm === "function") {
         const hookRes = await this.hooks.onConfirm({ userId, ...payload });
-        if (hookRes?.refused) return hookRes;
+        if (hookRes?.refused || hookRes?.busy) return hookRes;
       }
       const updated = this.applyPatch(payload.messageId, {
         "flags.spycraft2.successConfirmed": payload.opts.succeeded,
@@ -1871,7 +1871,7 @@ test("#900: held resource lock returning null on first settlement rolls back cle
     let locked = true;
     host.hooks.onConfirm = async () => {
       if (locked) {
-        return { refused: true, message: "Mercenary is busy with another action. Try again." };
+        return { busy: true, message: "Mercenary is busy with another action. Try again." };
       }
       return null;
     };
@@ -2000,7 +2000,7 @@ test("#900: recovery of another GC's half-settled entry with held lock keeps res
     let locked = true;
     host.hooks.onConfirm = async () => {
       if (locked) {
-        return { refused: true, message: "Mercenary is busy with another action. Try again." };
+        return { busy: true, message: "Mercenary is busy with another action. Try again." };
       }
       return null;
     };
@@ -2055,6 +2055,72 @@ test("#900: recovery of another GC's half-settled entry with held lock keeps res
     assert.equal(host.messages.get("atk-900-rec-lock").flags.spycraft2.successConfirmed, true);
     assert.equal(host.stats.messageUpdates, 0, "must not repeat message.update");
     assert.equal(host.stats.flatFootedClears, 1);
+  } finally {
+    await host.close();
+  }
+});
+
+test("#900: lasting refusal returning null during recovery of another GC's entry moves to needsReview without rolling back their resolution", async () => {
+  const host = new SharedWorldHost();
+  try {
+    host.users[0].active = false;
+    host.addActor({ uuid: "Actor.npc-1", name: "Mercenary", type: "npc" });
+    host.addActor({ uuid: "Actor.agent-1", name: "Agent", type: "agent" });
+
+    const clientB = await host.spawnClient("gm-2");
+    const resolution = { targetUuid: "Actor.agent-1", defense: 14, hit: true, hits: 1, total: 19 };
+    host.addMessage("atk-900-rec-refuse", {
+      checkKind: "attack",
+      actorUuid: "Actor.npc-1",
+      rawTotal: 19,
+      effectiveTotal: 19,
+      attackContext: { ranged: true },
+      attackResolution: resolution,
+      operationRevision: 2
+    });
+    const opId = "ChatMessage.atk-900-rec-refuse:resolve:rev2:r0";
+    host.setting.entries[opId] = {
+      operationId: opId,
+      revision: 2,
+      eventId: opId,
+      claimToken: "claim-gc1-900-ref",
+      claimOwner: "client-gc1-900-ref",
+      leaseExpiresAt: host.now + 15_000,
+      parentId: null,
+      kind: "resolve",
+      writer: "gm-1",
+      state: OPERATION_STATES.APPLYING,
+      dependencies: [],
+      receipts: [{ stepId: "write-attack-resolution", status: "complete", at: host.now }],
+      workStarted: true,
+      workCompleted: false,
+      commitOrder: null,
+      journalOrder: 1,
+      createdAt: host.now,
+      updatedAt: host.now
+    };
+    host.setting.eventIndex[opId] = opId;
+
+    host.now += 16_000;
+    host.hooks.onConfirm = async () => ({
+      refused: true,
+      message: "This roll changed while its outcome was being confirmed. Review the current result."
+    });
+
+    const res = await clientB.call("runCardControl", { messageId: "atk-900-rec-refuse", label: "Resolve" });
+    assert.equal(res.result, false);
+    assert.equal(res.warnings.length, 1, `expected one warning, got: ${JSON.stringify(res.warnings)}`);
+    assert.match(res.warnings[0], /This roll changed/);
+    assert.equal(
+      host.setting.entries[opId].state,
+      OPERATION_STATES.NEEDS_REVIEW,
+      "lasting refusal during recovery must escalate to needsReview rather than looping in interrupted"
+    );
+    assert.deepEqual(
+      host.messages.get("atk-900-rec-refuse").flags.spycraft2.attackResolution,
+      resolution,
+      "must not roll back another writer's already-written resolution"
+    );
   } finally {
     await host.close();
   }

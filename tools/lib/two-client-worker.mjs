@@ -96,6 +96,11 @@ function makeActorProxy(snapshot) {
         messageId: message.id,
         opts
       });
+      if (updated?.busy) {
+        if (opts?.throwBusy) throw new ResourceBusyError(updated.message);
+        if (updated.message) refuseStep(updated.message);
+        return null;
+      }
       if (updated?.refused) {
         if (updated.message) refuseStep(updated.message);
         return null;
@@ -216,6 +221,7 @@ globalThis.game.spycraft2 = {
 const { settleAttackResolution, reconcileSettledAttackEntry } =
   await import("../../module/apps/damage-application.mjs");
 const { refuseStep } = await import("../../module/error-notices.mjs");
+const { ResourceBusyError } = await import("../../module/services/transactions.mjs");
 const { rollPipeline } = await import("../../module/rules/roll-pipeline.mjs");
 const { reportIncomingDefense } = await import("../../module/apps/target-response.mjs");
 const { registerRelay } = await import("../../module/apps/gc-relay.mjs");

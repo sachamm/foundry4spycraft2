@@ -852,6 +852,6 @@ export function withRollCard(actor, message, work) {
 }
 
 /** Keep the same lock order for attack decisions and damage reservations. */
-export function queueCardResources([actor], work, { messages: [message] }) {
-  return withRollCard(actor, message, () => queueResources([actor], work, { messages: [message] }));
+export function queueCardResources([actor], work, { messages: [message], throwBusy = false }) {
+  return withRollCard(actor, message, () => queueResources([actor], work, { messages: [message], throwBusy }));
 }
