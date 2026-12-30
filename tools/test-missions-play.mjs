@@ -380,10 +380,14 @@ test("#908 playOpenSections auto-opens conflicts when running outside a fight an
   assert.equal(backToIdle.states.conflicts, "idle");
   assert.equal(backToIdle.resetConflicts, true);
 
-  // During a fight -> stays closed by default even if a conflict is running.
-  const inFight = playOpenSections({ inFight: true, conflictsRunning: true }, {});
+  // During a fight -> stays closed by default and does NOT reset a stored "closed while running" preference.
+  const inFight = playOpenSections(
+    { inFight: true, conflictsRunning: true },
+    { "play:conflicts": { open: false, state: "running" } }
+  );
   assert.equal(inFight.conflicts, false);
-  assert.equal(inFight.states.conflicts, "idle");
+  assert.equal(inFight.states.conflicts, "fight");
+  assert.equal(inFight.resetConflicts, false, "fight starting while conflict runs must not wipe running preference");
 });
 
 test("#908 active Dramatic Conflicts render above .gc-play-panel when promoted, leaving idle and fight layouts unchanged", () => {
@@ -442,5 +446,5 @@ test("#908 active Dramatic Conflicts render above .gc-play-panel when promoted, 
   });
   assert.equal(fightHtml.match(/gc-play-frame-conflicts/g)?.length, 1);
   assert.doesNotMatch(fightHtml, /gc-play-panel/);
-  assert.match(fightHtml, /<details class="gc-section" data-section="conflicts" data-section-state="idle">/);
+  assert.match(fightHtml, /<details class="gc-section" data-section="conflicts" data-section-state="fight">/);
 });

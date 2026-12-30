@@ -52,6 +52,7 @@ import { HAPPENED_HINTS } from "./play-view.mjs";
 import {
   allAtStake,
   openRollsFold,
+  PLAY_SECTIONS,
   playOpenSections,
   playPanel,
   preparedAntagonistRows,
@@ -382,7 +383,6 @@ async function prepare(shell) {
  * sections setting under "play:<section>", so a redraw after any action keeps them as the GC left them.
  */
 const SECTIONS_SETTING = "gcConsoleSections";
-const PLAY_SECTIONS = ["conflicts", "clock", "openRolls"];
 function storedSections() {
   try {
     return game.settings.get("spycraft2", SECTIONS_SETTING) ?? {};

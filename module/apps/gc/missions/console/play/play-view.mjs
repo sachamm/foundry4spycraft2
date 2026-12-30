@@ -29,23 +29,24 @@ export function openRollsFold(total, storedOpen) {
   return { open: total > 0 && storedOpen === true, reset: !(total > 0) && storedOpen === true };
 }
 
+export const PLAY_SECTIONS = ["conflicts", "clock", "openRolls"];
+
 /**
  * Which of Play's own sections (conflicts, clock, openRolls) start open. Active Dramatic Conflicts outside a fight
  * auto-open keyed to `"running"` state so an explicit GC toggle to close them is respected while running, matching
- * console-view.mjs state semantics.
+ * console-view.mjs state semantics. Starting a fight while a conflict is still running does not wipe that preference.
  */
 export function playOpenSections({ inFight = false, conflictsRunning = false } = {}, stored = {}) {
   const conflictsActive = !inFight && !!conflictsRunning;
-  const conflictState = conflictsActive ? "running" : "idle";
+  const conflictState = inFight ? "fight" : conflictsActive ? "running" : "idle";
   const storedConflict = stored["play:conflicts"];
   const stateMatches =
     storedConflict && (storedConflict.state ? storedConflict.state === conflictState : !conflictsActive);
   return {
+    ...Object.fromEntries(PLAY_SECTIONS.map(key => [key, stored[`play:${key}`]?.open === true])),
     conflicts: stateMatches ? storedConflict.open === true : conflictsActive,
-    clock: stored["play:clock"]?.open === true,
-    openRolls: stored["play:openRolls"]?.open === true,
     states: { conflicts: conflictState },
-    resetConflicts: conflictState === "idle" && storedConflict?.state === "running"
+    resetConflicts: !conflictsRunning && storedConflict?.state === "running"
   };
 }
 
