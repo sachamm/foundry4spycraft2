@@ -268,8 +268,8 @@ export const ActorAttackRolls = Base =>
         // Shift-click: the remembered and measured choices are read as if entered in the dialog.
         const { quickEntered, quickReused = 0, quickNewTarget = false, ...rest } = options;
         quickNewTargetCommitted =
-          !rest.quickTargetSettled &&
-          (quickNewTarget === true || actorWorkflow("quickTargetChanged", this, item, quickEntered.targetActorUuid));
+          quickNewTarget === true ||
+          (!rest.quickTargetSettled && actorWorkflow("quickTargetChanged", this, item, quickEntered.targetActorUuid));
         const quickTarget = quickEntered.targetActorUuid
           ? globalThis.fromUuidSync?.(quickEntered.targetActorUuid)
           : null;

@@ -6,6 +6,7 @@ import { ActorAttackRolls } from "../module/documents/actor/attack-rolls.mjs";
 import { ActorRolls } from "../module/documents/actor/rolls.mjs";
 import {
   choiceKey,
+  dialogTargetChanged,
   rememberChoices,
   rememberedChoices,
   forgetChoices,
@@ -397,11 +398,24 @@ test("#902 no single target (0 or 2 targets) opens dialog with a short reason an
     unbeatableTargetDamaged: true
   });
 
-  // Two targets (multi-target) -> askContext: true + short notice.
+  // Two targets (multi-target) -> askContext: true + short notice + filtered quickEntered.
   game.user.targets = new Set([tokA, tokB]);
   const opts = quickAttackOptions(hero, weapon);
   assert.equal(opts.askContext, true);
   assert.equal(opts.quickNoTarget, true);
+  assert.equal(opts.quickEntered.damageConversion, "subdual");
+  assert.equal(opts.quickEntered.allOutPenalty, undefined, "no-target quickEntered drops old target penalty");
+  assert.equal(opts.quickEntered.unbeatableTargetDamaged, undefined, "no-target quickEntered drops old target state");
+  assert.equal(
+    dialogTargetChanged(hero, weapon, "", { fromQuickFallback: true }),
+    true,
+    "quick no-target fallback filters dialog restore"
+  );
+  assert.equal(
+    dialogTargetChanged(hero, weapon, "", { fromQuickFallback: false }),
+    false,
+    "plain-click dialog with no map target keeps full remembered choices"
+  );
   await hero.rollAttack(weapon, opts);
   assert.ok(world.dialogs.length >= 1, "dialog opened for multi-target");
   assert.ok(
@@ -480,15 +494,22 @@ test("#902 unknown cover opens dialog with a short reason; out of reach stops pl
   }
 });
 
-test("#902 quickTargetSettled rolls once without opening a second review", async t => {
+test("#902 quickTargetSettled rolls once without opening a second review and still prunes old target choices", async t => {
   const { world, hero, weapon, targetA, tokB, cards } = setupScene(t, { gm: true });
+  const key = choiceKey("attack", hero, weapon.id);
   noteAttackTarget(hero, weapon, targetA.uuid);
+  rememberChoices(key, { damageConversion: "subdual", allOutPenalty: 2 });
   game.user.targets = new Set([tokB]);
   const opts = quickAttackOptions(hero, weapon);
   const card = await hero.rollAttack(weapon, { ...opts, quickTargetSettled: true });
   assert.ok(card);
   assert.equal(world.dialogs.length, 0);
   assert.equal(cards.length, 1);
+  assert.deepEqual(
+    rememberedChoices(key),
+    { damageConversion: "subdual" },
+    "settled new-target quick roll still prunes dropped choices"
+  );
 });
 
 test("#902 restoreChoices with allowKeys filters out old target choices in dialog fallback", () => {

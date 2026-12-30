@@ -108,10 +108,12 @@ export function quickTargetChanged(actor, item, targetUuid) {
   const last = lastTargets.get(choiceKey("attack", actor, item?.id));
   return !!last && !!targetUuid && last !== targetUuid;
 }
-/** Whether an opened attack dialog is not aimed at the weapon's last target (different target or no single target). */
-export function dialogTargetChanged(actor, item, targetUuid) {
+/** Whether an opened attack dialog should drop old target-specific choices (different target, or quick no-target fallback). */
+export function dialogTargetChanged(actor, item, targetUuid, { fromQuickFallback = false } = {}) {
   const last = lastTargets.get(choiceKey("attack", actor, item?.id));
-  return !!last && (!targetUuid || last !== targetUuid);
+  if (!last) return false;
+  if (targetUuid) return last !== targetUuid;
+  return fromQuickFallback === true;
 }
 
 /**
@@ -299,9 +301,10 @@ export function quickAttackOptions(actor, item) {
   const hasTarget = quickAttackHasTarget(actor, targeted);
   const targetUuid = hasTarget ? targeted[0].actor.uuid : "";
   const targetChanged = hasTarget && quickTargetChanged(actor, item, targetUuid);
+  const filterRemembered = dialogTargetChanged(actor, item, targetUuid, { fromQuickFallback: !hasTarget });
   const rawRemembered = rememberedChoices(choiceKey("attack", actor, item?.id)) ?? {};
   // Filter at the point where remembered choices become quickEntered so old target choices never reach a new target.
-  const remembered = targetChanged ? filterChoicesForNewTarget(rawRemembered) : rawRemembered;
+  const remembered = filterRemembered ? filterChoicesForNewTarget(rawRemembered) : rawRemembered;
   const entered = { attackAction: "standard", ...remembered };
   if (verifyVehicleMounted(actor, item).verified) entered.vehicleMounted = true;
   // Shift-click executes ONLY against an intentionally targeted, still-visible token: never silently substitute a

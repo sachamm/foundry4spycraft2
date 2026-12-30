@@ -72,7 +72,11 @@ registerActorPrompts({
         const mapTargets = [...(globalThis.game?.user?.targets ?? [])];
         const openTargetUuid =
           options?.targetActorUuid || (quickAttackHasTarget(actor, mapTargets) ? mapTargets[0].actor.uuid : "");
-        const allowKeys = dialogTargetChanged(actor, item, openTargetUuid) ? NEW_TARGET_SAFE_CHOICES : null;
+        const allowKeys = dialogTargetChanged(actor, item, openTargetUuid, {
+          fromQuickFallback: options?.quickNoTarget === true
+        })
+          ? NEW_TARGET_SAFE_CHOICES
+          : null;
         restoreChoices(choiceKey("attack", actor, item.id), dialog?.element ?? event?.target, { allowKeys });
         addQuickRollCue(dialog?.element ?? event?.target);
         measureInto(actor, {
