@@ -30,6 +30,7 @@ import {
 } from "./gates/gate1-layouts.mjs";
 import { GATE2_EXPECTED_CHECK_IDS, attachRawWireCapture, runGate2PrivacyChecks } from "./gates/gate2-privacy.mjs";
 import { GATE3_EXPECTED_CHECK_IDS, runGate3ConcurrencyChecks } from "./gates/gate3-concurrency.mjs";
+import { GATE4_EXPECTED_CHECK_IDS, runGate4BudgetChecks } from "./gates/gate4-budgets.mjs";
 import {
   launchAcceptBrowser,
   openClient,
@@ -38,11 +39,12 @@ import {
   startDisposableFoundry
 } from "./session.mjs";
 
-const AVAILABLE_GATES = [1, 2, 3];
+const AVAILABLE_GATES = [1, 2, 3, 4];
 const EXPECTED_CHECK_IDS_BY_GATE = Object.freeze({
   1: GATE1_EXPECTED_CHECK_IDS,
   2: GATE2_EXPECTED_CHECK_IDS,
-  3: GATE3_EXPECTED_CHECK_IDS
+  3: GATE3_EXPECTED_CHECK_IDS,
+  4: GATE4_EXPECTED_CHECK_IDS
 });
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -318,6 +320,7 @@ async function main() {
       const runLiveGate1 = opts.gates.includes(1);
       const runLiveGate2 = opts.gates.includes(2);
       const runLiveGate3 = opts.gates.includes(3);
+      const runLiveGate4 = opts.gates.includes(4);
       browser = await launchAcceptBrowser({ headed: opts.headed });
 
       // Step 1: Run minimal synthetic core-only Foundry control world for Gate 1 and Gate 2 baseline.
@@ -471,6 +474,21 @@ async function main() {
         });
         gcClient = updatedGcs.gcClient;
         gc2Client = updatedGcs.gc2Client;
+      }
+
+      if (runLiveGate4) {
+        if (runLiveGate1 || runLiveGate2 || runLiveGate3) {
+          const extra = [player1Client.page, player2Client?.page, gc2Client?.page].filter(Boolean);
+          await resetFixtureHealth(gcClient.page, fixtures, { extraPages: extra });
+        }
+        console.log("Running Gate 4 interaction accounting checks...");
+        await runGate4BudgetChecks({
+          gcPage: gcClient.page,
+          player1Page: player1Client.page,
+          fixtures,
+          report,
+          only: opts.only
+        });
       }
 
       if (gc2Client) await gc2Client.context.close().catch(() => {});
