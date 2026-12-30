@@ -20,12 +20,17 @@ import { postUndo } from "../undo.mjs";
 import { resolveSkillResult } from "../../rules/checks.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
 import {
+  STANDARD_CRITICAL_PRESETS,
   criticalHitChoices,
   presetForTarget,
   applyCriticalChoice,
-  criticalFundingReason
+  criticalFundingReason,
+  quickCriticalHint
 } from "../../rules/critical-effects.mjs";
 import { criticalPlan } from "../../rules/criticals.mjs";
+import { currentCampaignRules } from "../../rules/gc/campaign.mjs";
+import { skipDialog } from "../remembered-choices.mjs";
+import { readSetting } from "../../settings.mjs";
 import { assertDamageNotStarted } from "../../documents/actor/damage-hits.mjs";
 import { systemDialog, formValues } from "../dialog-theme.mjs";
 import { esc } from "../../html.mjs";
@@ -276,6 +281,69 @@ rollPipeline.register({
     ];
   }
 });
+function quickNpcCritical(actor, check, message) {
+  if (
+    actor?.type !== "npc" ||
+    check?.checkKind !== "attack" ||
+    !check.threatConfirmed ||
+    check.errorConfirmed ||
+    check.criticalSuccess ||
+    check.criticalFailure ||
+    check.criticalDeclined ||
+    check.resolved ||
+    check.superseded ||
+    check.npcDefensePending ||
+    damageStarted(actor, message) ||
+    criticalRefusal(check, actor) ||
+    diceNotSetUp() ||
+    check.coverAwaiting?.basis?.directHits === 0
+  )
+    return null;
+  const preset = presetForTarget(check, criticalHitChoices(check, { targetOnly: true }));
+  if (!preset || !STANDARD_CRITICAL_PRESETS.has(preset.id)) return null;
+  let applied;
+  try {
+    applied = applyCriticalChoice(check, {
+      kind: "success",
+      preset: preset.id,
+      beforeDamage: true,
+      effectConfirmed: true
+    });
+  } catch {
+    return null;
+  }
+  const plan = criticalPlan(actor.system ?? {}, check, {
+    ...applied,
+    samePayer: true,
+    available: Number.MAX_SAFE_INTEGER,
+    campaignEffects: currentCampaignRules().effects
+  });
+  if (plan.blocked) return null;
+  let pool;
+  try {
+    pool = gcDiceStatus();
+  } catch {
+    pool = null;
+  }
+  if (plan.cost > 0) {
+    if (!pool?.current || pool.counterReview || !Number.isSafeInteger(pool.value) || pool.value < plan.cost)
+      return null;
+  } else if (pool && (!pool.current || pool.counterReview)) {
+    return null;
+  }
+  return {
+    preset,
+    plan,
+    cost: plan.cost,
+    hint: quickCriticalHint({
+      presetId: preset.id,
+      cost: plan.cost,
+      gcDice: true,
+      swapped: readSetting("skipRollDialogs", false) === true
+    })
+  };
+}
+
 /** Why a GC-dice button cannot work yet: the GC's pool for this session was never set up. */
 function diceNotSetUp() {
   try {
@@ -328,7 +396,8 @@ rollPipeline.register({
         started = true;
       }
       // Damage already rolled has given the threat up: the press is not offered.
-      if (!started)
+      if (!started) {
+        const quick = refusal ? null : quickNpcCritical(actor, check, message);
         controls.unshift({
           label: loc`Activate threat… (GC dice)`,
           placement: "card",
@@ -337,9 +406,16 @@ rollPipeline.register({
           // A GC step: once the key has opened it and the GC let it be, the next press moves on to Roll damage.
           gcStep: true,
           gcOptional: true,
+          ...(quick?.hint ? { hint: quick.hint } : {}),
           ...(refusal ? { disabled: refusal } : {}),
-          run: () => gcActivateThreat(message, actor)
+          run: event => {
+            const liveCheck = message.flags?.spycraft2 ?? check;
+            const fast = skipDialog(event) ? quickNpcCritical(actor, liveCheck, message) : null;
+            if (fast) return gcActivateThreat(message, actor, { preset: fast.preset.id });
+            return gcActivateThreat(message, actor);
+          }
         });
+      }
     }
     return controls.length ? controls : null;
   }
