@@ -883,7 +883,7 @@ export async function attackWith(actor, itemId, event = null, combatant = null) 
   const quick = skipDialog(event) && quickAttackHasTarget(actor);
   try {
     message = await actor.rollAttack(item, {
-      ...(quick ? quickAttackOptions(actor, item) : { askContext: true }),
+      ...(skipDialog(event) ? quickAttackOptions(actor, item) : { askContext: true }),
       ...(combatant ? { turnHalfActionsLeft: triggeredReadied(combatant) ? 1 : halfActionsLeft(combatant) } : {})
     });
   } finally {

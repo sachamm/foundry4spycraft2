@@ -24,6 +24,39 @@ export const NEVER_REMEMBERED =
   /^(characterTarget|distanceFeet|reachAdjacency|reachAdjacent|aimed|braced|secret|modifier|situationalModifier|beyondReach|fireAction|fireCount|shotsRemaining|firingIntoMelee|firingOutOfMelee|declareCheapShot|cheapShotChoice|spearChargeDistanceFeet|spearChargeTowardFeet|spearChargeMovementCompleted|ambientLight|obscurant|obscurantDensity|precipitation|storm|underwater|vehicleMounted|blinded|deafened|targetVulnerable|targetProneNonAdjacent|targetCrouchedNonAdjacent|inCombat|bound|coverOverride)$|^override_|^target|^calledShot|Confirmed$|Uuid$|Name$/;
 
 /**
+ * Explicit allow-list of remembered attack choices about the attacker's own weapon use that may carry over when
+ * Shift-clicking a new target. Every target-specific, situational, limited-use, firearm-mode, or unknown field is
+ * dropped by default.
+ */
+export const NEW_TARGET_SAFE_CHOICES = new Set([
+  "attackAction",
+  "weaponOperationTime",
+  "usingIntegralTripod",
+  "stableSurface",
+  "damageConversion",
+  "underwaterGear",
+  "duelingReach"
+]);
+
+/** Keep only allow-listed attacker-weapon choices when switching to a new target. */
+export function filterChoicesForNewTarget(choices) {
+  if (!choices || typeof choices !== "object") return {};
+  return Object.fromEntries(
+    Object.entries(choices).filter(([name]) => !NEVER_REMEMBERED.test(name) && NEW_TARGET_SAFE_CHOICES.has(name))
+  );
+}
+
+/** Drop target-specific remembered choices once a quick roll commits against a new target. */
+export function pruneChoicesForNewTarget(actor, item) {
+  const key = choiceKey("attack", actor, item?.id);
+  const saved = memory.get(key);
+  if (!saved) return;
+  const kept = filterChoicesForNewTarget(saved);
+  if (Object.keys(kept).length) memory.set(key, kept);
+  else memory.delete(key);
+}
+
+/**
  * Verify an actual vehicle weapon mount and gunner relationship before defaulting `vehicleMounted` to true.
  * Requires the weapon's `mountedOn` flag to point to a real vehicle that still holds that weapon and lists the
  * acting character as its driver or an occupant.
@@ -74,6 +107,11 @@ export function noteAttackTarget(actor, item, targetUuid) {
 export function quickTargetChanged(actor, item, targetUuid) {
   const last = lastTargets.get(choiceKey("attack", actor, item?.id));
   return !!last && !!targetUuid && last !== targetUuid;
+}
+/** Whether an opened attack dialog is not aimed at the weapon's last target (different target or no single target). */
+export function dialogTargetChanged(actor, item, targetUuid) {
+  const last = lastTargets.get(choiceKey("attack", actor, item?.id));
+  return !!last && (!targetUuid || last !== targetUuid);
 }
 
 /**
@@ -153,13 +191,13 @@ export function resetDialogToMeasured(root, { key = "", changed = [], onReset = 
  * Put remembered values back into an open dialog. Values that differ from the dialog's defaults are counted and a
  * note offers to clear them. Returns the number carried over.
  */
-export function restoreChoices(key, root, { onReset = null } = {}) {
+export function restoreChoices(key, root, { onReset = null, allowKeys = null } = {}) {
   const saved = memory.get(key),
     form = root?.querySelector?.("form") ?? root;
   if (!saved || !form?.querySelector) return 0;
   const changed = [];
   for (const [name, value] of Object.entries(saved)) {
-    if (NEVER_REMEMBERED.test(name)) continue;
+    if (NEVER_REMEMBERED.test(name) || (allowKeys && !allowKeys.has(name))) continue;
     const field = form.querySelector(`[name="${CSS.escape(name)}"]`);
     if (!field || field.disabled) continue;
     if (field.type === "checkbox") {
@@ -257,14 +295,18 @@ export function quickAttackHasTarget(actor, targets = globalThis.game?.user?.tar
 }
 
 export function quickAttackOptions(actor, item) {
-  const remembered = rememberedChoices(choiceKey("attack", actor, item?.id)) ?? {};
-  const entered = { attackAction: "standard", ...remembered };
-  if (verifyVehicleMounted(actor, item).verified) entered.vehicleMounted = true;
   const targeted = [...(game.user?.targets ?? [])];
   const hasTarget = quickAttackHasTarget(actor, targeted);
+  const targetUuid = hasTarget ? targeted[0].actor.uuid : "";
+  const targetChanged = hasTarget && quickTargetChanged(actor, item, targetUuid);
+  const rawRemembered = rememberedChoices(choiceKey("attack", actor, item?.id)) ?? {};
+  // Filter at the point where remembered choices become quickEntered so old target choices never reach a new target.
+  const remembered = targetChanged ? filterChoicesForNewTarget(rawRemembered) : rawRemembered;
+  const entered = { attackAction: "standard", ...remembered };
+  if (verifyVehicleMounted(actor, item).verified) entered.vehicleMounted = true;
   // Shift-click executes ONLY against an intentionally targeted, still-visible token: never silently substitute a
   // remembered target or soleOpponent() when the map target is missing or has left sight (W2.3a).
-  if (hasTarget) entered.targetActorUuid = targeted[0].actor.uuid;
+  if (hasTarget) entered.targetActorUuid = targetUuid;
   else delete entered.targetActorUuid;
   let blockedByUnknown = false;
   if (mapAvailable() && hasTarget)
@@ -305,7 +347,9 @@ export function quickAttackOptions(actor, item) {
   return {
     quickEntered: entered,
     quickReused: Object.keys(remembered).length,
+    ...(targetChanged ? { quickNewTarget: true } : {}),
     ...(!hasTarget || blockedByUnknown ? { askContext: true } : {}),
+    ...(!hasTarget ? { quickNoTarget: true } : {}),
     ...(blockedByUnknown ? { quickBlockedByUnknown: true } : {})
   };
 }
