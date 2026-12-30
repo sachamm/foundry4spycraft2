@@ -1,4 +1,23 @@
 {{!-- Play, between fights (plan 6.6): story scene panel, main buttons, then today's Play tools. --}}
+{{#if conflictsPromoted}}
+<div class="gc-section-frame gc-play-frame-conflicts">
+<details class="gc-section" data-section="conflicts"{{#if open.states.conflicts}} data-section-state="{{open.states.conflicts}}"{{/if}}{{#if open.conflicts}} open{{/if}}>
+  <summary><span class="gc-section-title">{{t.conflicts}}</span><span class="gc-note">{{conflictsNote}}</span></summary>
+  {{#if conflicts.length}}<ul class="gc-rows">{{#each conflicts}}<li class="gc-row"><span class="gc-row-text">{{line}}</span>{{#if canAdvance}}
+    <button type="button" class="sc2-action" data-action="advanceConflict" data-id="{{id}}"
+      aria-label="{{advanceLabel}}">{{nextLabel}}</button>{{/if}}
+    <button type="button" class="sc2-action" data-action="manageConflict" data-id="{{id}}" aria-label="{{manageLabel}}">{{@root.t.manage}}</button></li>{{/each}}</ul>{{else}}
+  <ul class="gc-ghost-list" aria-hidden="true">
+    <li class="gc-ghost-row"><span class="gc-ghost-name">Chase · Rooftop pursuit</span><span class="gc-ghost-detail">Round 1 · Active</span></li>
+  </ul>{{/if}}
+</details>
+<div class="controls gc-section-banner-actions" role="group" aria-label="{{t.conflicts}}">
+  {{#if dramatic}}<button type="button" data-action="dramaticOff">{{t.dramaticOff}}</button>{{else}}<button
+    type="button" data-action="dramaticOn">{{t.dramaticOn}}</button>{{/if}}
+  <button type="button" data-action="startConflict">{{t.startConflict}}</button>
+</div>
+</div>
+{{/if}}
 {{#if inFight}}{{else if none}}
 <p class="gc-play-line gc-play-none"><span>{{none}}</span>
   <button type="button" data-action="shellView" data-view="campaign">{{t.goToCampaign}}</button></p>
@@ -91,8 +110,9 @@
 {{#unless inFight}}{{#if none}}
 <p class="controls gc-play-main"><button type="button"{{#if beginSessionMain}} class="gc-primary"{{/if}} data-action="beginSession">{{t.beginSession}}</button></p>{{/if}}{{/unless}}
 {{{combatHtml}}}{{{openRollsHtml}}}
+{{#unless conflictsPromoted}}
 <div class="gc-section-frame gc-play-frame-conflicts">
-<details class="gc-section" data-section="conflicts"{{#if open.conflicts}} open{{/if}}>
+<details class="gc-section" data-section="conflicts"{{#if open.states.conflicts}} data-section-state="{{open.states.conflicts}}"{{/if}}{{#if open.conflicts}} open{{/if}}>
   <summary><span class="gc-section-title">{{t.conflicts}}</span><span class="gc-note">{{conflictsNote}}</span></summary>
   {{#if conflicts.length}}<ul class="gc-rows">{{#each conflicts}}<li class="gc-row"><span class="gc-row-text">{{line}}</span>{{#if canAdvance}}
     <button type="button" class="sc2-action" data-action="advanceConflict" data-id="{{id}}"
@@ -108,6 +128,7 @@
   <button type="button" data-action="startConflict">{{t.startConflict}}</button>
 </div>
 </div>
+{{/unless}}
 <details class="gc-section" data-section="clock"{{#if open.clock}} open{{/if}}>
   <summary><span class="gc-section-title">{{clockTitle}}</span></summary>{{#if quickstart}}
   <p class="gc-play-line gc-play-quickstart"><span class="gc-play-text">{{quickstart.line}}</span>
