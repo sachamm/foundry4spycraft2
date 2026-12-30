@@ -1464,6 +1464,14 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
           mergeDomIntoCounter(stepCounter, await readDomAccounting(player1Page)),
           { maxActivations: 1, maxDrags: 1, requireNoMandatoryScroll: true }
         );
+        await gcPage
+          .waitForFunction(
+            ({ cid, cId }) =>
+              Boolean(globalThis.game.combats.get(cid)?.combatants.get(cId)?.getFlag?.("spycraft2", "movement")),
+            { cid: fixtures.combatId, cId: setup.combatantId },
+            { timeout: 5000 }
+          )
+          .catch(() => {});
         const stepMoveRec = await gcPage.evaluate(
           ({ cid, cId }) =>
             structuredClone(
@@ -1501,6 +1509,14 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
           mergeDomIntoCounter(moveCounter, await readDomAccounting(player1Page)),
           { maxActivations: 1, maxDrags: 1, requireNoMandatoryScroll: true }
         );
+        await gcPage
+          .waitForFunction(
+            ({ cid, cId }) =>
+              Boolean(globalThis.game.combats.get(cid)?.combatants.get(cId)?.getFlag?.("spycraft2", "movement")),
+            { cid: fixtures.combatId, cId: setup.combatantId },
+            { timeout: 5000 }
+          )
+          .catch(() => {});
         const moveRec = await gcPage.evaluate(
           ({ cid, cId }) =>
             structuredClone(
