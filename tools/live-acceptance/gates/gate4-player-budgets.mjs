@@ -238,7 +238,7 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
         await clickTracked(player1Page, gearSkillBtn, counter, "shift-gear-skill", { modifiers: ["Shift"] });
 
         const dlg = player1Page.locator("dialog[open]:not(.closing)").last();
-        await dlg.waitFor({ state: "visible", timeout: 2500 }).catch(() => {});
+        await dlg.waitFor({ state: "visible", timeout: 6000 }).catch(() => {});
         const dialogOpened = (await dlg.count()) > 0 && (await dlg.isVisible().catch(() => false));
         if (!dialogOpened) {
           await readDomAccounting(player1Page);
@@ -1442,10 +1442,28 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
           const c = combat.turns[p1Idx];
           await c.unsetFlag("spycraft2", "movement").catch(() => {});
           await c.unsetFlag("spycraft2", "actions").catch(() => {});
-          return { tokId: p1Tok.id, combatantId: c.id, gridSize: scene.grid.size ?? 100, origTurn };
+          return { tokId: p1Tok.id, combatantId: c.id, p1Idx, gridSize: scene.grid.size ?? 100, origTurn };
         }, fixtures);
         if (!setup) return { status: "fail", reason: "Precondition not observed: Player1 token or combatant missing." };
         origTurn = setup.origTurn;
+        await player1Page
+          .waitForFunction(
+            ({ cid, idx, tid }) => {
+              const c = globalThis.game.combats.get(cid);
+              const t = globalThis.canvas?.scene?.tokens?.get(tid);
+              return c?.turn === idx && t?.x === 300 && t?.y === 1100;
+            },
+            { cid: fixtures.combatId, idx: setup.p1Idx, tid: setup.tokId },
+            { timeout: 6000 }
+          )
+          .catch(() => {});
+        await player1Page.bringToFront();
+        await player1Page.mouse.click(400, 120);
+        await player1Page.evaluate(tid => {
+          globalThis.canvas?.tokens?.activate?.();
+          globalThis.canvas?.tokens?.placeables?.find(p => p.id === tid)?.control?.({ releaseOthers: true });
+        }, setup.tokId);
+        await player1Page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
         await player1Page.waitForTimeout(450);
 
         // Part A: Free 5-ft step (1 square = gridSize px) via REAL mouse drag as Player1!
@@ -1464,6 +1482,14 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
           mergeDomIntoCounter(stepCounter, await readDomAccounting(player1Page)),
           { maxActivations: 1, maxDrags: 1, requireNoMandatoryScroll: true }
         );
+        await gcPage
+          .waitForFunction(
+            ({ cid, cId }) =>
+              Boolean(globalThis.game.combats.get(cid)?.combatants.get(cId)?.getFlag?.("spycraft2", "movement")),
+            { cid: fixtures.combatId, cId: setup.combatantId },
+            { timeout: 5000 }
+          )
+          .catch(() => {});
         const stepMoveRec = await gcPage.evaluate(
           ({ cid, cId }) =>
             structuredClone(
@@ -1484,9 +1510,31 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
           },
           { fx: fixtures, tid: setup.tokId, cId: setup.combatantId }
         );
+        await player1Page
+          .waitForFunction(
+            tid => {
+              const t = globalThis.canvas?.scene?.tokens?.get(tid);
+              return t?.x === 300 && t?.y === 1100;
+            },
+            setup.tokId,
+            { timeout: 5000 }
+          )
+          .catch(() => {});
+        await player1Page.mouse.click(400, 120);
+        await player1Page.evaluate(tid => {
+          globalThis.canvas?.tokens?.activate?.();
+          globalThis.canvas?.tokens?.placeables?.find(p => p.id === tid)?.control?.({ releaseOthers: true });
+        }, setup.tokId);
         await player1Page.waitForTimeout(350);
 
         // Part B: Ordinary 10-ft move (2 squares = 2*gridSize px) via REAL mouse drag as Player1!
+        const beforeMoveFlag = await gcPage.evaluate(
+          ({ cid, cId }) =>
+            JSON.stringify(
+              globalThis.game.combats.get(cid)?.combatants.get(cId)?.getFlag?.("spycraft2", "movement") ?? null
+            ),
+          { cid: fixtures.combatId, cId: setup.combatantId }
+        );
         const moveCounter = createInteractionCounter("Player1-ordinary-move");
         await startDomAccounting(player1Page);
         const moveDrag = await dragTokenOnCanvas(
@@ -1501,6 +1549,17 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
           mergeDomIntoCounter(moveCounter, await readDomAccounting(player1Page)),
           { maxActivations: 1, maxDrags: 1, requireNoMandatoryScroll: true }
         );
+        await gcPage
+          .waitForFunction(
+            ({ cid, cId, before }) => {
+              const cur =
+                globalThis.game.combats.get(cid)?.combatants.get(cId)?.getFlag?.("spycraft2", "movement") ?? null;
+              return cur !== null && JSON.stringify(cur) !== before;
+            },
+            { cid: fixtures.combatId, cId: setup.combatantId, before: beforeMoveFlag },
+            { timeout: 5000 }
+          )
+          .catch(() => {});
         const moveRec = await gcPage.evaluate(
           ({ cid, cId }) =>
             structuredClone(
@@ -1582,7 +1641,7 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
         await gcPage.waitForTimeout(400);
         const pickBtn = gcPage
           .locator(
-            "[popover]:popover-open button[data-condition-id]:visible, .sc2-conditions button[data-condition-id]:visible"
+            '[popover]:popover-open button[data-condition-id]:not([aria-pressed="true"]):visible, .sc2-conditions button[data-condition-id]:not([aria-pressed="true"]):visible'
           )
           .first();
         if ((await pickBtn.count()) === 0) {

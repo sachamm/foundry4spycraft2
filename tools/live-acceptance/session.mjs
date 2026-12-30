@@ -392,6 +392,20 @@ export async function resetFixtureHealth(page, fixtures, { extraPages = [] } = {
         }
       }
 
+      // Re-sync any actor whose effects or flags were touched by `updateCombat` hooks (e.g. flat-footed clearing).
+      for (const [id, targetObj] of Object.entries(base.actors ?? {})) {
+        const actor = g.actors.get(id);
+        if (actor && canonActor(actor.toObject()) !== canonActor(targetObj)) {
+          await restoreActor(actor, targetObj);
+        }
+      }
+      for (const [tokId, targetActorObj] of Object.entries(base.unlinkedActors ?? {})) {
+        const tok = scene?.tokens.get(tokId);
+        if (tok && !tok.actorLink && tok.actor && canonActor(tok.actor.toObject()) !== canonActor(targetActorObj)) {
+          await restoreActor(tok.actor, targetActorObj);
+        }
+      }
+
       if (scene && Array.isArray(base.regions)) {
         await restoreEmbeddedCollection(scene, "Region", "regions", base.regions);
       }

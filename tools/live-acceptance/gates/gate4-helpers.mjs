@@ -132,17 +132,26 @@ export async function selectTracked(page, locator, value, counter, label) {
   if (needsScroll) counter.recordScroll(`mandatory-scroll:${label}`);
   const plan = await locator.evaluate((el, targetVal) => {
     if (!(el instanceof HTMLSelectElement)) return { ok: false, reason: "Element is not a <select>." };
-    const opts = [...el.options];
-    const targetIdx = opts.findIndex(o => o.value === targetVal && !o.disabled);
-    if (targetIdx < 0) return { ok: false, reason: `Option value "${targetVal}" not found or disabled.` };
-    return { ok: true, currentIdx: el.selectedIndex, targetIdx };
+    const allOpts = [...el.options];
+    const targetRawIdx = allOpts.findIndex(o => o.value === targetVal && !o.disabled && !o.hidden);
+    if (targetRawIdx < 0) return { ok: false, reason: `Option value "${targetVal}" not found or disabled.` };
+    const enabled = allOpts.filter(o => !o.disabled && !o.hidden);
+    const targetPos = enabled.findIndex(o => o.value === targetVal);
+    return { ok: true, targetPos, targetRawIdx, maxSteps: enabled.length };
   }, value);
   if (!plan.ok) throw new Error(`selectTracked(${label}): ${plan.reason}`);
   await locator.focus({ timeout: 5000 });
-  const delta = plan.targetIdx - plan.currentIdx;
-  const key = delta >= 0 ? "ArrowDown" : "ArrowUp";
-  for (let i = 0; i < Math.abs(delta); i++) {
-    await page.keyboard.press(key);
+  for (let i = 0; i < plan.maxSteps + 4; i++) {
+    const step = await locator.evaluate((el, targetVal) => {
+      if (el.value === targetVal) return { matched: true };
+      const enabled = [...el.options].filter(o => !o.disabled && !o.hidden);
+      const curPos = enabled.findIndex(o => o.value === el.value);
+      return { matched: false, curPos, rawIdx: el.selectedIndex };
+    }, value);
+    if (step.matched) break;
+    const goDown = step.curPos === -1 ? plan.targetRawIdx >= step.rawIdx : plan.targetPos >= step.curPos;
+    await locator.press(goDown ? "ArrowDown" : "ArrowUp", { timeout: 5000 });
+    await page.waitForTimeout(40);
   }
   const actual = await locator.inputValue();
   if (actual !== value) {
@@ -238,8 +247,8 @@ export async function dragTokenOnCanvas(page, tokenId, destWorldX, destWorldY, c
     async ({ tid, dx, dy }) => {
       const tok = globalThis.canvas?.tokens?.placeables?.find(p => p.id === tid);
       if (!tok) return null;
-      const midX = (tok.center.x + dx) / 2;
-      const midY = (tok.center.y + dy) / 2;
+      const midX = Math.round((tok.center.x + dx) / 2);
+      const midY = Math.round((tok.center.y + dy) / 2);
       await globalThis.canvas?.animatePan?.({ x: midX, y: midY, scale: 1, duration: 0 });
       // Ensure token layer is active so canvas mouse drag moves tokens
       globalThis.canvas?.tokens?.activate?.();
@@ -282,8 +291,13 @@ export async function dragTokenOnCanvas(page, tokenId, destWorldX, destWorldY, c
     { sx: from.x, sy: from.y }
   );
   await page.mouse.down({ button: "left" });
+  await page.waitForTimeout(150);
+  // Initiate drag inside the token's hitArea (>25px dragResistance, <50px half-width) so PIXI enters DRAG before leaving the token.
+  const initX = from.x + Math.sign(to.x - from.x) * Math.min(35, Math.abs(to.x - from.x));
+  const initY = from.y + Math.sign(to.y - from.y) * Math.min(35, Math.abs(to.y - from.y));
+  await page.mouse.move(initX, initY, { steps: 2 });
   await page.waitForTimeout(120);
-  await page.mouse.move(to.x, to.y, { steps: 16 });
+  await page.mouse.move(to.x, to.y, { steps: 10 });
   await page.waitForTimeout(180);
   await page.mouse.up({ button: "left" });
   counter.recordDrag(label);
@@ -311,6 +325,61 @@ export async function dragTokenOnCanvas(page, tokenId, destWorldX, destWorldY, c
     after,
     from,
     to
+  };
+}
+
+/**
+ * Advance combat turn via the real visible GC Console Next turn button, verifying that
+ * the combat lands on `expectedNextCombatantId` (exact next combatant, not just turn !== turnBefore).
+ */
+export async function clickRealNextTurn(gcPage, counter, combatId, turnBefore, expectedNextCombatantId, label) {
+  const nextBtn = gcPage.locator('.gc-console button[data-action="nextTurn"] >> visible=true').first();
+  if ((await nextBtn.count()) === 0) {
+    return { ok: false, reason: "Precondition not observed: visible GC Console Next turn button missing." };
+  }
+  await clickTracked(gcPage, nextBtn, counter, label);
+  await gcPage
+    .waitForFunction(
+      ({ cid, before }) =>
+        globalThis.game.combats.get(cid)?.turn !== before ||
+        document.querySelectorAll("dialog[open]:not(.closing)").length > 0,
+      { cid: combatId, before: turnBefore },
+      { timeout: 2500 }
+    )
+    .catch(() => {});
+  const turnAfterFirst = await gcPage.evaluate(cid => globalThis.game.combats.get(cid)?.turn ?? null, combatId);
+  if (turnAfterFirst === turnBefore) {
+    const confirmBtn = gcPage
+      .locator(
+        'dialog[open]:not(.closing) footer button[data-action="ok"], dialog[open]:not(.closing) footer button[type="submit"]:not([data-action="cancel"])'
+      )
+      .last();
+    if ((await confirmBtn.count()) > 0 && (await confirmBtn.isVisible().catch(() => false))) {
+      await clickTracked(gcPage, confirmBtn, counter, `${label}-confirm`);
+    } else {
+      await clickTracked(gcPage, nextBtn, counter, `${label}-second`);
+    }
+    await gcPage
+      .waitForFunction(
+        ({ cid, before }) => globalThis.game.combats.get(cid)?.turn !== before,
+        { cid: combatId, before: turnBefore },
+        { timeout: 4000 }
+      )
+      .catch(() => {});
+  }
+  const landed = await gcPage.evaluate(cid => {
+    const c = globalThis.game.combats.get(cid);
+    return { turn: c?.turn ?? null, combatantId: c?.combatant?.id ?? null };
+  }, combatId);
+  const exactNext = !expectedNextCombatantId || landed.combatantId === expectedNextCombatantId;
+  return {
+    ok: landed.turn !== turnBefore && exactNext,
+    reason: !exactNext
+      ? `Next turn landed on combatant ${landed.combatantId} instead of expected ${expectedNextCombatantId}.`
+      : landed.turn === turnBefore
+        ? "Combat turn did not advance."
+        : "",
+    landed
   };
 }
 
