@@ -312,6 +312,9 @@ test("GC card-level Undo restores moved tokens and reopens the card entry", asyn
 test("player moving an owned token from a GC-authored card relays to the GC so the card is marked", async () => {
   relayCalls = [];
   const prevUser = game.user;
+  const previous = globalThis.document;
+  const classes = {};
+  globalThis.document = { documentElement: { classList: { toggle: (name, active) => (classes[name] = active) } } };
   const prevAdd = globalThis.addEventListener;
   const prevRemove = globalThis.removeEventListener;
   const keyListeners = [];
@@ -342,14 +345,17 @@ test("player moving an owned token from a GC-authored card relays to the GC so t
     );
     const options = await armGrappleMove(msg, "benefit-0");
     assert.ok(options.length > 0);
+    assert.equal(classes["sc2-map-picking"], true);
     // Confirm the selected option via Enter key!
     keyListeners.at(-1)({ key: "Enter", target: null, preventDefault() {}, stopPropagation() {} });
+    assert.equal(classes["sc2-map-picking"], false);
     await new Promise(r => setTimeout(r, 20));
     assert.equal(relayCalls.length, 1);
     assert.equal(relayCalls[0].action, "grappleMove");
     assert.equal(relayCalls[0].data.key, "benefit-0");
   } finally {
     disarmGrappleMove();
+    globalThis.document = previous;
     game.user = prevUser;
     globalThis.addEventListener = prevAdd;
     globalThis.removeEventListener = prevRemove;

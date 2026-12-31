@@ -5,6 +5,7 @@
  * card's record, never from positions the client sends; a player asks the GC's client to move tokens or mark a card
  * the player does not own, and the GC's client plans the move again.
  */
+import { beginMapPick, guardPick } from "./map-picker.mjs";
 import {
   GRAPPLE_BENEFIT_MOVES,
   grappleBenefitMoves,
@@ -655,6 +656,7 @@ const cancelledOutcome = () => ({ cardStatus: loc`Not moved: no square was chose
 
 /** Stop waiting for a square and clear the highlights. A card button still waiting is told no square was chosen. */
 export function disarmGrappleMove() {
+  armed?.endPick?.();
   const settle = armed?.settle;
   armed = null;
   for (const [token, mode] of passThrough) if (!token.destroyed) token.eventMode = mode;
@@ -778,6 +780,8 @@ export async function armGrappleMove(message, key) {
     const kind = context.who.kinds[0],
       lead = grappleLeadToken(kind, context.input),
       size = context.input.grid.size;
+    // Another request may have finished arming while this one awaited its context.
+    if (armed) disarmGrappleMove();
     armed = { message, key, options, lead, kind, size, tokens: context.tokens, selectedIndex: 0 };
     highlight(options, lead, size, armed.selectedIndex);
     if (kind !== "throw") {
@@ -836,10 +840,16 @@ export async function armGrappleMove(message, key) {
         }
       }
     };
+    const fail = error => {
+      disarmGrappleMove();
+      reportFailure(error);
+    };
+    for (const name of ["press", "click", "key"]) listeners[name] = guardPick(listeners[name], fail);
     canvas.stage.on("pointerdown" + listeners.phase, listeners.press);
     canvas.stage.on("pointerup" + listeners.phase, listeners.click);
     globalThis.addEventListener?.("keydown", listeners.key, true);
     ui.notifications?.info(grappleMoveHint(kind));
+    armed.endPick = beginMapPick();
     return options;
   } catch (error) {
     return refuseOrThrow(error);

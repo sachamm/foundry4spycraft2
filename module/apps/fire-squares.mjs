@@ -1,3 +1,4 @@
+import { beginMapPick, guardPick } from "./map-picker.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { Refusal } from "../error-notices.mjs";
 import { COVER_GRADES } from "../rules/cover.mjs";
@@ -73,17 +74,26 @@ export async function pickSquares(token, count) {
   ui.notifications.info(
     loc`Drag across ${count} ${countNoun(count, loc`square`, loc`squares`)}, or use arrow keys and Space. Enter confirms. Escape cancels.`
   );
-  return new Promise(resolve => {
+  return new Promise((resolve, reject) => {
     const abort = new AbortController();
-    const finish = result => {
+    let hook;
+    const endPick = beginMapPick();
+    const finish = (result, error) => {
+      if (abort.signal.aborted) return;
+      endPick();
       cancelPicker = null;
       abort.abort();
-      Hooks.off("canvasTearDown", hook);
-      ink.destroy();
-      resolve(result);
+      try {
+        Hooks.off("canvasTearDown", hook);
+        ink.destroy();
+        if (error) reject(error);
+        else resolve(result);
+      } catch (cleanupError) {
+        reject(cleanupError);
+      }
     };
     cancelPicker = () => finish(null);
-    const hook = Hooks.on("canvasTearDown", cancelPicker);
+    const fail = error => finish(null, error);
     function paint() {
       ink.clear();
       for (const c of [...cells, cursor]) {
@@ -145,25 +155,31 @@ export async function pickSquares(token, count) {
       cursor.j += Number(e.key === "ArrowRight") - Number(e.key === "ArrowLeft");
       paint();
     }
-    const opts = { capture: true, signal: abort.signal };
-    for (const name of ["pointerdown", "pointermove", "pointerup"]) view.addEventListener(name, pointer, opts);
-    view.addEventListener(
-      "lostpointercapture",
-      () => {
-        if (dragging) finish(null);
-      },
-      opts
-    );
-    view.addEventListener("pointercancel", () => finish(null), opts);
-    window.addEventListener("keydown", key, opts);
-    window.addEventListener(
-      "blur",
-      event => {
-        if (event.target === window) finish(null);
-      },
-      { signal: abort.signal }
-    );
-    paint();
+    try {
+      hook = Hooks.on("canvasTearDown", cancelPicker);
+      const opts = { capture: true, signal: abort.signal };
+      for (const name of ["pointerdown", "pointermove", "pointerup"])
+        view.addEventListener(name, guardPick(pointer, fail), opts);
+      view.addEventListener(
+        "lostpointercapture",
+        () => {
+          if (dragging) finish(null);
+        },
+        opts
+      );
+      view.addEventListener("pointercancel", () => finish(null), opts);
+      window.addEventListener("keydown", guardPick(key, fail), opts);
+      window.addEventListener(
+        "blur",
+        event => {
+          if (event.target === window) finish(null);
+        },
+        { signal: abort.signal }
+      );
+      paint();
+    } catch (error) {
+      fail(error);
+    }
   });
 }
 

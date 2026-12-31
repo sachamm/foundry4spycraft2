@@ -1,3 +1,4 @@
+import { beginMapPick, guardPick } from "./map-picker.mjs";
 import {
   blastCaught,
   boxOf,
@@ -122,9 +123,16 @@ function measure(g) {
 }
 function previewDialog(draw, items = []) {
   const preview = {};
-  let pick;
+  let stopPicking;
+  const close = () => {
+    stopPicking?.();
+    stopPicking = null;
+    preview.drawing?.destroy();
+    preview.drawing = null;
+  };
   return {
     render: (event, app) => {
+      close();
       const root = app?.element ?? event.target,
         form = root.querySelector("form") ?? root.closest("form") ?? root;
       const redraw = () => {
@@ -149,22 +157,34 @@ function previewDialog(draw, items = []) {
         redraw();
       });
       root.addEventListener("input", redraw);
-      if (form.elements?.namedItem("source")) {
-        pick = event => {
-          if (event.button !== 0 || !event.shiftKey) return;
-          const point = event.getLocalPosition(canvas.stage);
-          form.elements.namedItem("source").value = "";
-          for (const key of ["x", "y"]) form.elements.namedItem(key).value = Math.floor(point[key] / canvas.grid.size);
-          redraw();
+      if (form.elements?.namedItem("source") && canvas.stage) {
+        const stage = canvas.stage;
+        const pick = guardPick(
+          event => {
+            if (event.button !== 0 || !event.shiftKey) return;
+            const point = event.getLocalPosition(stage);
+            form.elements.namedItem("source").value = "";
+            for (const key of ["x", "y"])
+              form.elements.namedItem(key).value = Math.floor(point[key] / canvas.grid.size);
+            redraw();
+          },
+          error => {
+            close();
+            throw error;
+          }
+        );
+        stage.on("pointerdowncapture", pick);
+        const hook = Hooks.on("canvasTearDown", close);
+        const endPick = beginMapPick();
+        stopPicking = () => {
+          endPick();
+          Hooks.off("canvasTearDown", hook);
+          stage.off("pointerdowncapture", pick);
         };
-        canvas.stage?.on("pointerdowncapture", pick);
       }
       redraw();
     },
-    close: () => {
-      if (pick) canvas.stage?.off("pointerdowncapture", pick);
-      preview.drawing?.destroy();
-    }
+    close
   };
 }
 async function place(message, { rolled, increment, profile, attackKind, weaponProficiency }) {
@@ -214,6 +234,7 @@ async function place(message, { rolled, increment, profile, attackKind, weaponPr
     };
     return { ...g, originBox: groundZero(g) };
   };
+  const dialog = previewDialog(geometry, items);
   const v = await gcAsk(
     loc`Place Ground Zero`,
     [
@@ -246,8 +267,8 @@ async function place(message, { rolled, increment, profile, attackKind, weaponPr
       `<p class="hint">${loc`Shift-click a square or enter coordinates starting at 0. Red marks blocking cover. Gold marks partial or unmeasured cover.`}</p>`
     ].join(""),
     loc`Check attack`,
-    { dialog: previewDialog(geometry, items) }
-  );
+    { dialog }
+  ).finally(dialog.close);
   if (!v) return;
   const g = geometry(v);
   const key = { operationId: `blast-placement:${message.id}` };
