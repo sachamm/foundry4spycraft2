@@ -6,7 +6,7 @@
  * `runAction` runs one at a time, shows a refusal as a notice and redraws afterwards.
  */
 import { requestSkillCheck } from "./request-check.mjs";
-import { consoleAction } from "./missions/console/registry.mjs";
+import { NO_REDRAW, consoleAction } from "./missions/console/registry.mjs";
 import { startDirectedCheck } from "../directed-checks.mjs";
 import { refuse } from "../../error-notices.mjs";
 import { manageGCDice } from "../../services/gc-dice.mjs";
@@ -344,7 +344,8 @@ export const CONSOLE_ACTIONS = {
   },
   actingConditions: (event, target) => {
     const acting = actingCombatant(target);
-    return acting ? openActingConditionsDrawer(target, acting.id, game.combat) : null;
+    if (acting) openActingConditionsDrawer(target, acting.id, game.combat);
+    return NO_REDRAW;
   },
   // A weapon's jam or drop is cleared from the console: the recovery's action is spent from the turn first.
   actingClearError: async (event, target) => {

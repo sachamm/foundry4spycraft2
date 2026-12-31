@@ -1,6 +1,7 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+import { readFileSync } from "node:fs";
 import { test, expect } from "@playwright/test";
 import { buildSync } from "esbuild";
 import { createEnvironment } from "../lib/hbs-harness.mjs";
@@ -9,9 +10,25 @@ import { uiModuleUrl } from "../lib/ui-test-module.mjs";
 import { combatRows } from "../../module/apps/gc/console-turn.mjs";
 
 const css = systemCss();
+test("#854 narrow console rules use the gc-narrow class", () => {
+  const styles = readFileSync("styles/gc-console.css", "utf8");
+  expect(styles.match(/@container\s*\(max-width:\s*380px\)/g)).toBeNull();
+  for (const selector of [".gc-label-short", ".gc-fact-short", ".gc-row-tags"])
+    expect(styles.includes(`.gc-console-body.gc-narrow ${selector}`)).toBe(true);
+});
+
 const paletteBundle = buildSync({
   stdin: {
-    contents: 'export { mountOrderPalettes } from "./module/apps/condition-palette.mjs";',
+    contents: `import { openActingConditionsDrawer } from "./module/apps/condition-palette.mjs";
+      export { mountOrderPalettes } from "./module/apps/condition-palette.mjs";
+      // Stand in for Foundry's delegated console action.
+      window.actingClicks = 0;
+      document.addEventListener("click", event => {
+        const target = event.target.closest('[data-action="actingConditions"]');
+        if (!target) return;
+        window.actingClicks++;
+        openActingConditionsDrawer(target, target.dataset.combatant);
+      });`,
     resolveDir: process.cwd()
   },
   bundle: true,
@@ -652,9 +669,7 @@ test("#839 60-combatant order keeps single-line rows and reveals the acting row 
   expect(result.actingInView).toBe(true);
 });
 
-test("#839 acting +N picker shows Active now for Prone, Sprawled, Shaken and timed conditions with Undo and focus handling", async ({
-  page
-}) => {
+async function setupActivePicker(page) {
   await page.setViewportSize({ width: 1366, height: 900 });
   const env = createEnvironment();
   const renderConsole = (statuses, timedLabel = "2 rounds") => {
@@ -810,7 +825,31 @@ test("#839 acting +N picker shows Active now for Prone, Sprawled, Shaken and tim
     };
     window.SC2ConsolePalette.mountOrderPalettes(document.getElementById("gc-console-active"), combat);
   });
+}
 
+test("#854 stale active condition explains why removal did nothing", async ({ page }) => {
+  await setupActivePicker(page);
+  const more = page.locator('[data-action="actingConditions"]');
+  await more.click();
+  await page.evaluate(() => window.game.combat.combatants[0].actor.statuses.delete("prone"));
+  await page.locator('[data-active-condition-id="prone"]').click();
+  expect(await page.evaluate(() => window.__warns)).toEqual(["Prone is no longer active."]);
+  await expect(page.locator('[data-active-condition-id="prone"]')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__undoPosts)).toEqual([]);
+});
+
+test("#854 +N delegates each click once and toggles the picker", async ({ page }) => {
+  await setupActivePicker(page);
+  const more = page.locator('[data-action="actingConditions"]');
+  await more.click();
+  await expect(page.locator(".sc2-drawer")).toBeVisible();
+  await more.click();
+  await expect(page.locator(".sc2-drawer")).toHaveCount(0);
+  expect(await page.evaluate(() => window.actingClicks)).toBe(2);
+});
+
+test("#839 acting +N picker preserves Undo and keyboard focus through the final removal", async ({ page }) => {
+  await setupActivePicker(page);
   // 1) Row's own Conditions button does NOT show "Active now" or Prone/Sprawled in general groups.
   const rowCondBtn = page.locator('.gc-combat-rows button[data-action="openConditions"][data-combatant="c0"]');
   await rowCondBtn.click();
@@ -851,11 +890,17 @@ test("#839 acting +N picker shows Active now for Prone, Sprawled, Shaken and tim
   await expect(page.locator('button[data-action="actingConditions"]')).toHaveCount(0);
   await expect(activeGroup.getByRole("button", { name: "Remove Blind" })).toBeFocused();
 
-  // 6) Remove last condition (Blind) -> Active now disappears, picker stays open, focus moves to live anchor (row Conditions button).
+  // 6) The last removal keeps Escape inside the picker until it returns focus to the live row.
   await page.keyboard.press("Enter");
   await expect(drawer).toBeVisible();
   await expect(drawer.locator(".sc2-condition-active")).toHaveCount(0);
-  await expect(page.locator('.gc-combat-rows button[data-action="openConditions"][data-combatant="c0"]')).toBeFocused();
+  await expect(drawer.getByRole("searchbox")).toBeFocused();
+  await page.evaluate(() => {
+    window.menuOpened = false;
+    window.addEventListener("keydown", event => {
+      if (event.key === "Escape") window.menuOpened = true;
+    });
+  });
 
   // Verify Undo messages were created with the actingClearCondition wording for every removal.
   const undoLabels = await page.evaluate(() => window.__undoPosts.map(p => p.flags?.spycraft2?.undo?.label ?? ""));
@@ -869,4 +914,6 @@ test("#839 acting +N picker shows Active now for Prone, Sprawled, Shaken and tim
 
   await page.keyboard.press("Escape");
   await expect(drawer).toHaveCount(0);
+  await expect(rowCondBtn).toBeFocused();
+  expect(await page.evaluate(() => window.menuOpened)).toBe(false);
 });
