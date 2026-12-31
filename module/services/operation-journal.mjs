@@ -117,6 +117,7 @@ export function sanitizeSharedEntry(entry) {
   if (entry.kind === BURST_APPLY_HIT_KIND) {
     const damageMessageId =
       typeof entry.damageMessageId === "string" && entry.damageMessageId.trim() ? entry.damageMessageId.trim() : null;
+    if (entry.unmatchedHit === true) out.unmatchedHit = true;
     if (damageMessageId) out.damageMessageId = damageMessageId;
     const hitIndex = Number(entry.hitIndex);
     if (Number.isSafeInteger(hitIndex) && hitIndex >= 1) out.hitIndex = hitIndex;
@@ -152,7 +153,7 @@ function isFinishedEntry(entry) {
 }
 
 function resolveLegacyBurstApplicationId(entry, world) {
-  if (entry?.state !== OPERATION_STATES.COMPLETE && entry?.state !== OPERATION_STATES.UNDONE) return null;
+  if (entry?.state !== OPERATION_STATES.COMPLETE) return null;
   const damageMessageId = entry?.damageMessageId ?? entry?.rollEvidence?.damageMessageId;
   const targetUuid = entry?.rollEvidence?.targetUuid;
   if (!damageMessageId || !targetUuid) return null;
@@ -173,14 +174,11 @@ function resolveLegacyBurstApplicationId(entry, world) {
   const msg = world?.messages?.get?.(String(damageMessageId)) ?? null;
   const exactKey = msg ? damageApplicationKey(msg.flags?.spycraft2, String(damageMessageId)) : null;
   const exactRow = exactKey ? apps[exactKey] : null;
-  if (exactRow?.attempt && exactRow.state === entry.state) return String(exactRow.attempt);
-  const matchingState = Object.values(apps).find(
-    row => row?.messageId === String(damageMessageId) && row?.attempt && row.state === entry.state
+  if (exactRow) return exactRow.state === "complete" && exactRow.attempt ? String(exactRow.attempt) : null;
+  const matches = Object.values(apps).filter(
+    row => row?.messageId === String(damageMessageId) && row?.attempt && row.state === "complete"
   );
-  if (matchingState?.attempt) return String(matchingState.attempt);
-  if (exactRow?.attempt) return String(exactRow.attempt);
-  const match = Object.values(apps).find(row => row?.messageId === String(damageMessageId) && row?.attempt);
-  return match?.attempt ? String(match.attempt) : null;
+  return matches.length === 1 ? String(matches[0].attempt) : null;
 }
 
 function isLegacyEventIdString(evId) {
@@ -201,7 +199,7 @@ function isLegacyEventIdString(evId) {
  * - Every remaining entry is passed through `sanitizeSharedEntry`.
  * Idempotent: running twice produces no changes on the second pass.
  */
-export function migrateSharedJournalData(raw, world = null) {
+export function migrateSharedJournalData(raw, world = null, { routine = false } = {}) {
   const source =
     raw && typeof raw === "object" ? raw : { version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} };
   const rawEntries = source.entries && typeof source.entries === "object" ? source.entries : {};
@@ -214,6 +212,7 @@ export function migrateSharedJournalData(raw, world = null) {
       continue;
     }
     const opId = String(entry.operationId ?? key);
+    if (routine && ACTIVE_LEASE_STATES.has(entry.state)) continue;
     if (isLegacyResolveOrDefenseId(entry)) {
       if (isFinishedEntry(entry)) {
         removedIds.add(opId);
@@ -264,6 +263,15 @@ export function migrateSharedJournalData(raw, world = null) {
       if (!entry.applicationId) {
         const resolvedAppId = resolveLegacyBurstApplicationId(entry, world);
         if (resolvedAppId) entry.applicationId = resolvedAppId;
+        else if (
+          entry.state === OPERATION_STATES.COMPLETE &&
+          entry.damageMessageId &&
+          (!routine || entry.rollEvidence?.targetUuid)
+        ) {
+          // Keep ambiguous old hits out of target-specific Undo until the GC checks the cards.
+          entry.state = OPERATION_STATES.NEEDS_REVIEW;
+          entry.unmatchedHit = true;
+        }
       }
     }
     const sanitized = sanitizeSharedEntry(entry);
@@ -275,7 +283,7 @@ export function migrateSharedJournalData(raw, world = null) {
   for (const [evId, opId] of Object.entries(rawEvents)) {
     const idStr = String(opId);
     if (removedIds.has(idStr) || rekeyMap.has(idStr)) continue;
-    if (isLegacyEventIdString(evId)) continue;
+    if (isLegacyEventIdString(evId) && !(routine && ACTIVE_LEASE_STATES.has(nextEntries[idStr]?.state))) continue;
     const entry = nextEntries[idStr];
     if (entry) nextEventIndex[evId] = idStr;
   }
@@ -316,7 +324,19 @@ function sanitizeRelayPayload(next, touched) {
       eventIndex
     };
   }
-  return migrateSharedJournalData(source).data;
+  // A relay or player overlay has no authority to migrate identities.
+  const entries = {};
+  for (const [id, entry] of Object.entries(source.entries ?? {})) {
+    const sanitized = sanitizeSharedEntry(entry);
+    if (sanitized) entries[id] = sanitized;
+  }
+  return {
+    version: 1,
+    seq: Number(source.seq) || 0,
+    touchSeq: Number(source.touchSeq) || 0,
+    entries,
+    eventIndex: clone(source.eventIndex ?? {})
+  };
 }
 
 /**
@@ -658,7 +678,8 @@ export function createWorldJournalStore(world = () => globalThis.game, { lock = 
     async read() {
       const w = resolveWorld();
       if (!hasSettings(w)) return clone(memory);
-      const worldData = readWorld(w);
+      const snapshot = readWorld(w);
+      const worldData = w?.user?.isGM ? snapshot : sanitizeRelayPayload(snapshot);
       lastWorldEntries = clone(worldData.entries);
       if (w?.user?.isGM) return worldData;
       // Merge ONLY locally modified entries; prefer worldData whenever the GM has a newer revision/update.
@@ -712,20 +733,20 @@ export function createWorldJournalStore(world = () => globalThis.game, { lock = 
         }
         const fresh = readWorld(w);
         const merged = mergeAndValidateWrite(fresh, next, touched);
-        const { data: sanitized } = migrateSharedJournalData(merged, w);
+        const { data: sanitized } = migrateSharedJournalData(merged, w, { routine: true });
         await w.settings.set("spycraft2", OPERATION_JOURNAL_SETTING, sanitized);
         memory = clone(sanitized);
         return clone(sanitized);
       }
       if (!hasSettings(w)) {
         const merged = mergeAndValidateWrite(memory, next, touched);
-        const { data: sanitized } = migrateSharedJournalData(merged, w);
+        const sanitized = sanitizeRelayPayload(merged);
         memory = clone(sanitized);
         return clone(sanitized);
       }
       // Non-GM write: record ONLY entries that differ from the last replicated world snapshot,
       // and prune evicted entries so the local overlay stays bounded.
-      const trimmed = trimJournalData(migrateSharedJournalData(next, w).data);
+      const trimmed = trimJournalData(sanitizeRelayPayload(next));
       memory.seq = Math.max(Number(memory.seq) || 0, Number(trimmed.seq) || 0);
       memory.touchSeq = Math.max(Number(memory.touchSeq) || 0, Number(trimmed.touchSeq) || 0);
       const keptEntries = trimmed.entries ?? {};
@@ -1053,6 +1074,29 @@ export class OperationJournal {
   async get(operationId) {
     const data = await this._store.read();
     return data.entries[String(operationId)] ?? null;
+  }
+
+  /** Record a GC-verified manual restoration without applying damage changes again. */
+  async resolveUnmatchedHit(operationId, revision) {
+    const authFail = this._checkLeadGC(true);
+    if (authFail) return authFail;
+    const entry = await this.get(operationId);
+    if (
+      entry?.kind !== BURST_APPLY_HIT_KIND ||
+      !entry.unmatchedHit ||
+      entry.applicationId ||
+      entry.state !== OPERATION_STATES.NEEDS_REVIEW ||
+      entry.revision !== revision
+    ) {
+      return { status: "stale", reason: loc`This hit changed. Check its damage card again.` };
+    }
+    const writer = this._world().user.id;
+    return this.transition(operationId, OPERATION_STATES.UNDONE, {
+      expectedRevision: revision,
+      requireLeadGC: true,
+      writer,
+      patch: { unmatchedHit: false, undoneAt: this._clock(), undoneBy: writer }
+    });
   }
 
   async findByEventId(eventId) {
@@ -2368,6 +2412,14 @@ export class OperationJournal {
           }
         }
         return { status: "undone", undone };
+      } catch (error) {
+        if (!undone.length) throw error;
+        return {
+          status: "needsReview",
+          operationId: activeOrder[undone.length].operationId,
+          reason: String(error?.message ?? error),
+          undone
+        };
       } finally {
         for (const entry of activeOrder) {
           this._coord.inFlightOps.delete(entry.operationId);
@@ -2378,13 +2430,17 @@ export class OperationJournal {
 
     const hasActors = Array.isArray(actors) && actors.length > 0;
     const hasMessages = Array.isArray(messages) && messages.length > 0;
-    if (hasActors || hasMessages) {
-      return queueResources(hasActors ? actors : [], runUndo, {
-        messages: hasMessages ? messages : [],
-        throwBusy: true
-      });
+    const outcome =
+      hasActors || hasMessages
+        ? await queueResources(hasActors ? actors : [], runUndo, {
+            messages: hasMessages ? messages : [],
+            throwBusy: true
+          })
+        : await runUndo();
+    if (outcome.status !== "undone" && outcome.undone?.length) {
+      return { ...outcome, partial: true, undoneOperationIds: outcome.undone.map(entry => entry.operationId) };
     }
-    return runUndo();
+    return outcome;
   }
 }
 

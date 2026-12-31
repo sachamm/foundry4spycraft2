@@ -632,3 +632,32 @@ test("#907: rollDamageBatch passes hitIndex: 1 on Shift-click so an ineligible B
     env.cleanup();
   }
 });
+
+test("#874: only the lead GC can review an unmatched Burst Undo on its own damage card", () => {
+  const attacker = makeActor({ id: "attacker874", name: "Gunner", type: "npc" });
+  const target = makeActor({ id: "other874", name: "Guard", type: "npc" });
+  const card = makeMessage(
+    "hit874",
+    { checkKind: "damage", actorUuid: attacker.uuid, effectiveTotal: 6, sourceAttack: { hitIndex: 2 } },
+    { rolls: [{ total: 6 }] }
+  );
+  const env = setupEnv({ attacker, target, messages: [card] });
+  try {
+    const row = {
+      kind: "burstAutofireApplyHit",
+      operationId: "old",
+      state: "needsReview",
+      unmatchedHit: true,
+      damageMessageId: card.id,
+      hitIndex: 2
+    };
+    env.journalData.entries.old = row;
+    const hasReview = user => getControlsFor(card, attacker, user).some(c => c.label === "Review Undo for hit 2");
+    assert.equal(hasReview(globalThis.game.user), true);
+    assert.equal(hasReview({ id: "player", isGM: false }), false);
+    row.damageMessageId = "another";
+    assert.equal(hasReview(globalThis.game.user), false);
+  } finally {
+    env.cleanup();
+  }
+});
