@@ -47,6 +47,16 @@ import {
   halfActionFireUse
 } from "../../documents/actor/attack-rolls.mjs";
 
+export function restoreAttackChoices(root, actor, item, options, openTargetUuid, allowKeys) {
+  restoreChoices(choiceKey("attack", actor, item.id), root, { allowKeys });
+  const brace = trackedBrace(actor, item, openTargetUuid);
+  if (!brace) return;
+  const braceBox = root?.querySelector?.('input[name="braced"]');
+  const surfaceBox = root?.querySelector?.('input[name="stableSurface"]');
+  if (braceBox) braceBox.checked = options?.braced ?? true;
+  if (surfaceBox) surfaceBox.checked = options?.stableSurface ?? brace.surface;
+}
+
 registerActorPrompts({
   "attack-rolls.reviewAttackTurn": actor =>
     systemDialog.confirm({
@@ -78,7 +88,7 @@ registerActorPrompts({
         })
           ? NEW_TARGET_SAFE_CHOICES
           : null;
-        restoreChoices(choiceKey("attack", actor, item.id), dialog?.element ?? event?.target, { allowKeys });
+        restoreAttackChoices(dialog?.element ?? event?.target, actor, item, options, openTargetUuid, allowKeys);
         addQuickRollCue(dialog?.element ?? event?.target);
         measureInto(actor, {
           melee: !cqbRangedWeapon(item.system),

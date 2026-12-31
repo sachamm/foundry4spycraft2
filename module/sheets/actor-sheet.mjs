@@ -1431,7 +1431,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           const weaponId = target?.dataset?.itemId ?? target?.closest?.("[data-item-id]")?.dataset.itemId;
           const weapon = weaponId ? this.actor.items.get(weaponId) : null;
           const control = braceControl(this.actor, weapon);
-          if (!control || control.unavailable) return refuse(control?.unavailable || loc`Equip a ranged weapon first.`);
+          if (!control || control.unavailable)
+            return refuse(control?.unavailable || loc`Equip a firearm or heavy weapon first.`);
           const combatant = resolveCombatant(this.actor, { token: this.token ?? null, active: combat });
           if (!combatant || combatant !== combat.combatant) return refuse(loc`Wait for this token’s turn.`);
           const attackerTok = this.token ?? combatant.token ?? this._sceneToken?.()?.document;

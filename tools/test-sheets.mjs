@@ -118,6 +118,10 @@ test("Brace trusts the table, Aim uses weapon proficiency and a sole opponent, a
     const sheet = new SpycraftAgentSheet(actor);
     sheet.isEditable = true;
     sheet.render = async () => sheet;
+    weapons.push({ id: "knife", type: "weapon", system: { equipped: true, proficiency: "hurled" } });
+    await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.takeBrace.call(sheet, null, { dataset: { itemId: "knife" } });
+    assert.equal(actor.flags.brace, undefined);
+    assert.equal(combatant.flags.spycraft2?.actions, undefined);
     for (const activeFeatNames of [[], ["Marksmanship Basics"]]) {
       const notices = [];
       globalThis.ui.notifications.info = message => notices.push(message);

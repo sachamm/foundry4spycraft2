@@ -162,7 +162,7 @@ test("recorded Aim preselects its opponent and applies to later quick Standard A
     game.combat = { id: "aim-combat", started: true, round: 8 };
     game.user = { isGM: true, targets: new Set() };
     const a = actor();
-    a.getFlag = () => a.flags.aim;
+    a.getFlag = (_scope, key) => a.flags[key];
     a.flags.aim = { combatId: "aim-combat", round: 1, targetUuid: "Actor.aim-target" };
     const target = {
       uuid: "Actor.aim-target",

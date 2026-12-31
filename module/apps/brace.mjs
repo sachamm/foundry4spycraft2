@@ -1,12 +1,11 @@
 import { loc } from "../i18n.mjs";
-import { trackedBrace } from "../rolls/tracked-brace.mjs";
-import { cqbRangedWeapon } from "../rules/cqb.mjs";
+import { trackedBrace, braceWeapon } from "../rolls/tracked-brace.mjs";
 import { actorUnableToAct } from "../rules/condition-context.mjs";
 import { weaponErrorState } from "../rules/weapon-use.mjs";
 import { halfActionsLeft } from "./gc/combat.mjs";
 
 export function braceControl(actor, item) {
-  if (!item?.system?.equipped || item.system.carried === false || !cqbRangedWeapon(item.system)) return null;
+  if (!item?.system?.equipped || item.system.carried === false || !braceWeapon(actor, item)) return null;
   const combat = actor.participatingCombat;
   const taken = !!trackedBrace(actor, item);
   const unavailable =

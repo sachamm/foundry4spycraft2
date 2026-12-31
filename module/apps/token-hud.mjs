@@ -1,3 +1,4 @@
+import { braceWeapon } from "../rolls/tracked-brace.mjs";
 import { braceControl } from "./brace.mjs";
 import { loc } from "../i18n.mjs";
 import { Refusal } from "../error-notices.mjs";
@@ -339,20 +340,24 @@ function renderHud(app, root, handlers, current, redraw, palette) {
     aimCost
   );
   if (ranged) aim.dataset.itemId = ranged.id;
-  const view = braceControl(actor, ranged);
+  const bracingWeapon = braceWeapon(actor, ranged)
+    ? ranged
+    : weapons.find(w => w.system.equipped && braceWeapon(actor, w));
+  const view = braceControl(actor, bracingWeapon);
   const brace = control(
     box,
     loc`Brace`,
     (e, b) => {
-      if (actor.items.get(ranged.id) !== ranged) throw new Refusal(loc`The weapon changed. Choose again.`);
+      if (!bracingWeapon || actor.items.get(bracingWeapon.id) !== bracingWeapon)
+        throw new Refusal(loc`The weapon changed. Choose again.`);
       return run("takeBrace", e, b);
     },
-    view ? view.unavailable : loc`Equip a ranged weapon first.`,
+    view ? view.unavailable : loc`Equip a firearm or heavy weapon first.`,
     "half"
   );
   brace.dataset.hudAction = "takeBrace";
   brace.setAttribute("aria-pressed", String(view?.taken ?? false));
-  if (ranged) brace.dataset.itemId = ranged.id;
+  if (view) brace.dataset.itemId = view.id;
   const move = control(
     box,
     loc`Move ▾`,

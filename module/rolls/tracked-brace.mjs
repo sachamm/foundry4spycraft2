@@ -1,9 +1,14 @@
 import { braceMarked, revalidateBraceState } from "../rules/combat-actions.mjs";
+import { weaponFireModes } from "../rules/firearms.mjs";
+import { cqbRangedWeapon } from "../rules/cqb.mjs";
+
+export const braceWeapon = (actor, item) =>
+  !!item?.system && cqbRangedWeapon(item.system) && weaponFireModes(item.system, actor?.system).length > 0;
 
 export function trackedBrace(actor, item, targetUuid = "") {
   const brace = actor?.getFlag?.("spycraft2", "brace");
   const combat = actor?.participatingCombat ?? globalThis.game?.combat;
-  if (!braceMarked(brace, combat)) return null;
+  if (!braceMarked(brace, combat) || !braceWeapon(actor, item)) return null;
   if (brace.weaponUuid ? brace.weaponUuid !== item?.uuid : brace.weaponId && brace.weaponId !== item?.id) return null;
   const tokens = actor.getActiveTokens?.(true) ?? [];
   const attacker =

@@ -805,3 +805,14 @@ test("Cancelling square picking refunds the full-action reservation and spends n
 test("suppressiveFire workflow export remains wired", () => {
   assert.equal(typeof suppressiveFire, "function");
 });
+
+test("#896 HUD skips a leading hurled weapon for Brace while keeping Aim on it", () => {
+  const env = setupHudEnv({
+    weaponsSpec: [
+      { id: "knife", name: "A knife", system: { proficiency: "hurled", weaponCategory: "", fireModes: [] } },
+      { id: "rifle", name: "Rifle", system: { proficiency: "rifle", weaponCategory: "assaultRifle" } }
+    ]
+  });
+  const { box } = renderAndOpenWeapons(env, { hudActionsFor, aimUnavailable });
+  assert.equal(box.querySelector('[data-hud-action="takeBrace"]').dataset.itemId, "rifle");
+});

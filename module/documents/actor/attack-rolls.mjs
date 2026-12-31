@@ -15,6 +15,7 @@ import { damageProfile } from "../../rules/damage-application.mjs";
 import { conversionChoice, convertedDamageNote, convertedDamageProfile } from "../../rules/damage-conversion.mjs";
 import { snakeStrikeOpen } from "../../rules/snake-strike.mjs";
 import { calledShotTargetArmor } from "../../rules/called-shot.mjs";
+import { trackedBrace } from "../../rolls/tracked-brace.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
 import { reachIncreaseFeet } from "../../rules/reach.mjs";
 import { grantedMeleeQuality, meleeTrickSourceFacts } from "../../rules/melee-tricks.mjs";
@@ -263,6 +264,8 @@ export const ActorAttackRolls = Base =>
         if (prepared.status === "stop") return prepared.value;
         options = prepared.options;
       }
+      const explicitSurface = options.stableSurface;
+      let automaticBrace = null;
       let quickNewTargetCommitted = false;
       if (options.quickEntered && !options.askContext) {
         // Shift-click: the remembered and measured choices are read as if entered in the dialog.
@@ -357,6 +360,14 @@ export const ActorAttackRolls = Base =>
           ...measuredShotInput(this, item, needsCQB, input),
           ...rollPipeline.read({ dialog: "attack", actor: this, item, needsCQB, entered: input }, {})
         };
+      } else if (options.braced == null) {
+        const target =
+          options.characterTarget?.actorUuid ||
+          options.targetActorUuid ||
+          (mapTargets.length === 1 ? mapTargets[0].actor?.uuid : "");
+        automaticBrace = trackedBrace(this, item, target);
+        if (automaticBrace)
+          options = { ...options, braced: true, stableSurface: explicitSurface ?? automaticBrace.surface };
       }
       // Cover Fire and Suppressive Fire, chosen in the attack dialog, take the action without an attack check.
       if (options.fireAction === "coverFire" || options.fireAction === "suppressiveFire") {
@@ -547,6 +558,8 @@ export const ActorAttackRolls = Base =>
       });
       const validateAttackContext = async () => {
         validateDeclaredTarget();
+        if (automaticBrace && !trackedBrace(this, item, declaredTargetUuid))
+          throw new Refusal(loc`Brace changed during this attack. Check the target and roll again.`);
         if (
           automaticAim &&
           options.aimed &&
