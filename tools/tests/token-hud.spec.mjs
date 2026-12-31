@@ -103,6 +103,10 @@ for (const theme of ["light", "dark"])
     await page.keyboard.press("Escape");
     await expect(hud.getByText("Aim", { exact: true })).toHaveAttribute("data-sc2-cost", "SPYCRAFT.ActionTime.full");
     await expect(hud.getByText("Aim", { exact: true })).toHaveAttribute("aria-description", /fight/);
+    const brace = hud.getByText("Brace", { exact: true });
+    await expect(brace).toHaveAttribute("data-sc2-cost", "SPYCRAFT.ActionTime.half");
+    await expect(brace).toHaveAttribute("aria-pressed", "false");
+    await expect(brace).toHaveAttribute("aria-description", /combat/);
     await expect(hud.getByText(/GC Die|Damage Save|Set posture/)).toHaveCount(0);
     await page.evaluate(() => {
       const a = window.actor,

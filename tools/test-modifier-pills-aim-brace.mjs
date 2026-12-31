@@ -385,6 +385,14 @@ test("W2.2(d): Persistent Aim & Brace lifecycle, dynamic Aim cost, displacement/
       elevation: 0,
       parent: { grid: { size: 100, distance: 5 }, tokens: [] }
     };
+    const attacker = { ...tgtToken, uuid: brace.attackerTokenUuid, actor: multiActor, x: 100 };
+    handleTokenMoveStances(attacker, { x: 101 });
+    await Promise.resolve();
+    assert.equal(multiFlags.brace, undefined);
+    handleTokenMoveStances(attacker, { x: 100 }, { isUndo: true });
+    await Promise.resolve();
+    assert.ok(multiFlags.brace);
+
     // Target moves 10 ft away -> clears Aim and stashes it.
     handleTokenMoveStances(tgtToken, { x: 400, y: 100 });
     await Promise.resolve();

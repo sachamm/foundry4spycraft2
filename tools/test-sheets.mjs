@@ -73,7 +73,7 @@ test("a new proficiency tick cannot displace an earlier pick, including two unsa
   }
 });
 
-test("each weapon's Aim uses its own proficiency cost, infers a sole opponent, and a refunded Aim pip clears it", async () => {
+test("Brace trusts the table, Aim uses weapon proficiency and a sole opponent, and pip refunds clear both", async () => {
   const previous = { game: globalThis.game, canvas: globalThis.canvas, ui: globalThis.ui };
   try {
     globalThis.canvas = null;
@@ -118,6 +118,19 @@ test("each weapon's Aim uses its own proficiency cost, infers a sole opponent, a
     const sheet = new SpycraftAgentSheet(actor);
     sheet.isEditable = true;
     sheet.render = async () => sheet;
+    for (const activeFeatNames of [[], ["Marksmanship Basics"]]) {
+      const notices = [];
+      globalThis.ui.notifications.info = message => notices.push(message);
+      actor.system = { activeFeatNames };
+      combatant.flags = {};
+      await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.takeBrace.call(sheet, null, { dataset: { itemId: "trained" } });
+      assert.equal(combatant.flags.spycraft2?.actions.used, 1);
+      assert.equal(actor.flags.brace.weaponId, "trained");
+      assert.equal(actor.flags.brace.surface, !activeFeatNames.length);
+      assert.match(notices.at(-1), activeFeatNames.length ? /Marksmanship Basics/ : /stable surface/i);
+      await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.toggleHalfAction.call(sheet, null, { dataset: { index: "0" } });
+      assert.equal(actor.flags.brace, null);
+    }
     for (const [id, cost] of [
       ["trained", 1],
       ["untrained", 2]
@@ -817,7 +830,7 @@ test("Done and the override chip run the review, and Back keeps the sheet in Edi
 
 test("HUD Aim reserves its final cost once and only rolls back its own receipt", async t => {
   const { hudActionsFor } = await import("../module/sheets/actor-sheet.mjs");
-  const { commitHudAim } = await import("../module/apps/hud-operations.mjs");
+  const { commitHudStance } = await import("../module/apps/hud-operations.mjs");
   const { spendTurnAction } = await import("../module/apps/gc/combat.mjs");
   const { combatStamp } = await import("../module/apps/turn-guard.mjs");
   const previous = {
@@ -889,7 +902,7 @@ test("HUD Aim reserves its final cost once and only rolls back its own receipt",
       () => {},
       validate,
       null,
-      aim => commitHudAim(actor, stamp, aim, validate)
+      aim => commitHudStance(actor, stamp, aim, validate)
     );
     const result = run("takeAim", null, { dataset: { itemId: "w" } });
     if (["half", "full", "competing"].includes(mode)) {

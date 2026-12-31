@@ -1,3 +1,4 @@
+import { trackedBrace } from "../rolls/tracked-brace.mjs";
 import { Refusal } from "../error-notices.mjs";
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { cqbRangedWeapon } from "../rules/cqb.mjs";
@@ -463,6 +464,11 @@ rollPipeline.register({
   read: ({ entered }) => meleeTrickInput(entered)
 });
 
+function braceDefaults(actor, item, options) {
+  const brace = trackedBrace(actor, item, aimTargetOf(options));
+  return brace ? { braced: true, stableSurface: brace.surface } : {};
+}
+
 // The attack dialog's action fields: Aim and Bullseye for a CQB firearm, otherwise the melee action, All-Out Attack
 // and melee tricks.
 rollPipeline.register({
@@ -473,8 +479,9 @@ rollPipeline.register({
       at: 50,
       html: cqbRangedWeapon(item.system)
         ? meleeFireContextContent(options) +
-          // Aim taken from the Your turn strip starts ticked here too, unless this attack already says otherwise.
+          // Tracked stances supply defaults unless this attack already specifies a choice.
           quickRangedAimContent({
+            ...braceDefaults(actor, item, options),
             ...options,
             aimed:
               options?.aimed ??

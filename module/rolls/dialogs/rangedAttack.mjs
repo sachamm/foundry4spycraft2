@@ -4,6 +4,7 @@
  * template's sc2slot. The template's fields sit at 10-40 (targets, mounts, fog), 60 (light), 70 (senses), 80 (mortar),
  * 90 (grenade launcher), 100 (underbarrel), 110 (tripod), 140 (attack action and Aim), 150 (Brace), 170 (fire mode).
  */
+import { trackedBrace } from "../tracked-brace.mjs";
 import { rollPipeline } from "../../rules/roll-pipeline.mjs";
 import { FOG_SMOKE, AMBIENT_LIGHT } from "../../rules/senses.mjs";
 import { FIRE_MODES } from "../../rules/firearms.mjs";
@@ -33,6 +34,7 @@ const cqbThreat = actor =>
 
 /** What the template shows, from the acting character, the weapon, its preview and the roll options. */
 export function rangedAttackDialogContext({ actor, item, options, preview = {} }) {
+  const brace = trackedBrace(actor, item, aimTargetOf(options));
   const choices = actor?.limitedUseStatus ?? [],
     system = item?.system ?? {},
     sniper = sniperWeapon(system);
@@ -64,6 +66,8 @@ export function rangedAttackDialogContext({ actor, item, options, preview = {} }
     underbarrel: ["underbarrel", "optionalUnderbarrel"].includes(system.mountRequirement),
     underbarrelRequired: system.mountRequirement === "underbarrel",
     tripod: system.mountRequirement === "tripodOrVehicle",
+    braced: options?.braced ?? !!brace,
+    stableSurface: options?.stableSurface ?? brace?.surface,
     aimed: aimMarked(actor?.getFlag?.("spycraft2", "aim"), globalThis.game?.combat, aimTargetOf(options)),
     firearm: Boolean(preview.firearm),
     fireModes: (preview.modes ?? []).map(mode => ({

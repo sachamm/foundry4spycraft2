@@ -2,6 +2,7 @@
  * Dialogs the attack-rolls actor methods open when called without input. They live in the app layer and register
  * with module/documents/actor/prompts.mjs, so the document mixin keeps only the rules and the persistence.
  */
+import { trackedBrace } from "../../rolls/tracked-brace.mjs";
 import { optionsMarkup, raw } from "../dialog-kit.mjs";
 import { rollDialogKey, systemDialog } from "../dialog-theme.mjs";
 import { registerActorPrompts } from "../../documents/actor/prompts.mjs";
@@ -21,7 +22,7 @@ import {
 } from "../remembered-choices.mjs";
 import { buildDialogPills } from "../modifier-pills.mjs";
 import { mountDialogModifierPills } from "./pill-strip-bridge.mjs";
-import { actorToken, measureAttack, measureInto } from "../map.mjs";
+import { measureAttack, measureInto } from "../map.mjs";
 import { cqbRangedWeapon, recordedAttackDistance } from "../../rules/cqb.mjs";
 import { reachIncreaseFeet } from "../../rules/reach.mjs";
 import {
@@ -32,7 +33,7 @@ import {
   keepOnScreen,
   linkFireActionChoice
 } from "../attack-dialog-ux.mjs";
-import { aimMarked, attackActionCost, revalidateBraceState } from "../../rules/combat-actions.mjs";
+import { aimMarked, attackActionCost } from "../../rules/combat-actions.mjs";
 import { calledShotPlan } from "../../rules/called-shot.mjs";
 import { flankingAttackEffects } from "../../rules/class-checks.mjs";
 import { weaponAmmunition, weaponHasUnlimitedAmmunition } from "../ammunition-use.mjs";
@@ -87,19 +88,16 @@ registerActorPrompts({
         // An entry the roll would refuse (a missing distance, say) keeps the dialog open with the reason in it,
         // so the choices made are not lost.
         const root = dialog?.element ?? event?.target;
-        const braceValidForTarget = targetUuid => {
-          const brace = actor.getFlag?.("spycraft2", "brace");
-          if (!brace) return false;
-          if (brace.weaponUuid && item?.uuid && brace.weaponUuid !== item.uuid) return false;
-          const atkTok = actorToken(actor)?.document ?? actor.token ?? null;
-          const tgtActor = targetUuid ? globalThis.fromUuidSync?.(targetUuid) : null;
-          const tgtTok = tgtActor?.token ?? tgtActor?.getActiveTokens?.()?.[0]?.document ?? null;
-          return revalidateBraceState(brace, {
-            combat: globalThis.game?.combat ?? null,
-            attackerPos: atkTok ? { x: atkTok.x, y: atkTok.y, elevation: Number(atkTok.elevation) || 0 } : null,
-            targetPos: tgtTok ? { x: tgtTok.x, y: tgtTok.y, elevation: Number(tgtTok.elevation) || 0 } : null
-          }).valid;
-        };
+        const braceBox = root?.querySelector?.('input[name="braced"]');
+        const surfaceBox = root?.querySelector?.('input[name="stableSurface"]');
+        let autoBrace = options?.braced == null && !!trackedBrace(actor, item);
+        let autoSurface = options?.stableSurface == null;
+        braceBox?.addEventListener("change", () => {
+          autoBrace = false;
+        });
+        surfaceBox?.addEventListener("change", () => {
+          autoSurface = false;
+        });
         const buildAttackPills = () => {
           const selectedTargetUuid =
             root?.querySelector?.('[name="targetActorUuid"]')?.value || options?.targetActorUuid || "";
@@ -130,7 +128,7 @@ registerActorPrompts({
             measured: measuredNow,
             environment: measuredNow?.environment ?? null,
             aimActive: aimMarked(actor.getFlag?.("spycraft2", "aim"), globalThis.game?.combat, selectedTargetUuid),
-            braceActive: braceValidForTarget(selectedTargetUuid),
+            braceActive: !!trackedBrace(actor, item, selectedTargetUuid),
             vehicleMountedVerified: verifyVehicleMounted(actor, item).verified
           });
         };
@@ -164,6 +162,11 @@ registerActorPrompts({
           aimOptedOut = !aimBox.checked;
         });
         root?.querySelector?.('[name="targetActorUuid"]')?.addEventListener("change", changed => {
+          if (autoBrace && braceBox) {
+            const brace = trackedBrace(actor, item, changed.target.value);
+            braceBox.checked = !!brace;
+            if (autoSurface && surfaceBox) surfaceBox.checked = !!brace?.surface;
+          }
           pillBridge?.refresh?.();
           // Back on the target it was taken at, Aim is ticked again, unless the player unticked it themselves.
           if (aimFromFlag && aimBox) aimBox.checked = aimOptedOut ? false : stillAimed(changed.target.value);
@@ -222,6 +225,8 @@ registerActorPrompts({
             if (far) return loc`${far} Move closer first, or ask the GC.`;
           }
           const on = value => value === true || value === "on";
+          if (autoBrace && on(values.braced) && !trackedBrace(actor, item, values.targetActorUuid || openTargetUuid))
+            return loc`Brace no longer applies. Clear Brace or choose another target.`;
           // A box ticked by hand is held to the same target while an Aim taken at someone else still stands.
           const aimStands = aimFromFlag || (!!aimFlag?.targetUuid && stillAimed(""));
           if (aimStands && on(values.aimed) && values.targetActorUuid && !stillAimed(values.targetActorUuid))

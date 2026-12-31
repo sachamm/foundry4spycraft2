@@ -427,6 +427,7 @@ test("enableHotbarDrag and onHotbarDrop support weapons, skills, saves, attribut
   const weaponRow = makeElement({ itemId: pistol.id });
   const attackBtn = makeElement({ action: "rollAttack", itemId: pistol.id });
   const damageBtn = makeElement({ action: "rollDamage" }, { parent: weaponRow });
+  const braceBtn = makeElement({ action: "takeBrace" }, { parent: weaponRow });
   const aimBtn = makeElement({ action: "takeAim" }, { parent: weaponRow });
   const reloadBtn = makeElement({ action: "reloadWeapon" }, { parent: weaponRow });
   const skillBtn = makeElement({ action: "rollSkill", skill: "athletics", ability: "str" }, { text: "Athletics +4" });
@@ -450,6 +451,7 @@ test("enableHotbarDrag and onHotbarDrop support weapons, skills, saves, attribut
     '[data-action="rollSave"][data-save]': [saveBtn],
     '[data-action="rollAbility"][data-ability]': [abilityBtn],
     '[data-action="rollKnowledge"]': [knowledgeBtn],
+    '[data-action="takeBrace"]': [braceBtn],
     '[data-action="takeAim"]': [aimBtn],
     '[data-action="reloadWeapon"]': [reloadBtn],
     '[data-action="takeTotalDefense"]': [totalDefBtn],
@@ -469,6 +471,10 @@ test("enableHotbarDrag and onHotbarDrop support weapons, skills, saves, attribut
   assert.equal(dmgDrag.payload.type, "spycraft2.damage");
   assert.equal(dmgDrag.payload.itemUuid, pistol.uuid);
 
+  const braceDrag = braceBtn.triggerDrag();
+  assert.equal(braceDrag.stopped, true);
+  assert.equal(braceDrag.payload.action, "takeBrace");
+  assert.equal(braceDrag.payload.itemUuid, pistol.uuid);
   const aimDrag = aimBtn.triggerDrag();
   assert.equal(aimDrag.stopped, true);
   assert.equal(aimDrag.payload.action, "takeAim");
@@ -1105,7 +1111,7 @@ test("over-budget weapon macro refuses stale turn before posting and never charg
   assert.match(notices[0][1], /new turn was not charged/i);
 });
 
-test("Aim macro through real hudActionsFor preserves GC override, player refusal, and itemless Aim drag", async () => {
+test("Brace and Aim macros use real hudActionsFor, with GC override, player refusal and itemless Aim drag", async () => {
   const { installFoundry } = await import("./lib/fake-foundry.mjs");
   const prevGame = globalThis.game,
     prevUi = globalThis.ui,
@@ -1137,14 +1143,16 @@ test("Aim macro through real hudActionsFor preserves GC override, player refusal
     turn: 0,
     combatants: makeCollection()
   };
+  let braceFlag = null;
   let aimFlag = null;
   const actor = makeActor("ag-aim", "Vector", {
     type: "agent",
     isOwner: true,
     participatingCombat: combat,
-    getFlag: (_scope, key) => (key === "aim" ? aimFlag : null),
+    getFlag: (_scope, key) => (key === "aim" ? aimFlag : key === "brace" ? braceFlag : null),
     setFlag: async (_scope, key, value) => {
       if (key === "aim") aimFlag = value;
+      if (key === "brace") braceFlag = value;
       return value;
     },
     update: async () => actor,
@@ -1198,6 +1206,12 @@ test("Aim macro through real hudActionsFor preserves GC override, player refusal
   globalThis.fromUuidSync = uuid => (uuid === actor.uuid ? actor : uuid === target.uuid ? target : null);
 
   try {
+    await rollFromMacro(
+      { kind: "combatAction", actorUuid: actor.uuid, action: "takeBrace", itemUuid: trainedRifle.uuid },
+      {}
+    );
+    assert.equal(braceFlag?.weaponUuid, trainedRifle.uuid);
+    assert.equal(cActor.flags.spycraft2.actions.used, 1);
     // Verify itemless Aim button (outside a weapon row) drags without itemUuid and runs like the sheet's button.
     const itemlessAimBtn = makeElement({ action: "takeAim" }, { text: "Aim" });
     enableHotbarDrag({ querySelectorAll: sel => (sel === '[data-action="takeAim"]' ? [itemlessAimBtn] : []) }, actor);
@@ -1205,7 +1219,7 @@ test("Aim macro through real hudActionsFor preserves GC override, player refusal
     assert.equal(drag.payload.action, "takeAim");
     assert.equal(drag.payload.itemUuid, undefined);
 
-    // 1. GC with enough time left (2 left, half cost, itemless Aim): commitHudAim spends 1, no double-charge, no warn.
+    // 1. GC with enough time left (2 left, half cost, itemless Aim): commitHudStance spends 1, no double-charge, no warn.
     aimFlag = null;
     notices.length = 0;
     cActor.flags.spycraft2.actions = { round: 1, used: 0 };
@@ -1215,7 +1229,7 @@ test("Aim macro through real hudActionsFor preserves GC override, player refusal
     assert.equal(
       cActor.flags.spycraft2.actions.used,
       1,
-      "enough time left spends exactly 1 half action via commitHudAim"
+      "enough time left spends exactly 1 half action via commitHudStance"
     );
     assert.equal(notices.filter(([k]) => k === "warn").length, 0);
 

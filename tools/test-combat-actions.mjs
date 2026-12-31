@@ -513,6 +513,34 @@ test("a ranged weapon's attack dialog folds in the measured-shot fields and read
   // No field appears twice: the distance, the target boxes and the fire action stay the attack dialog's own.
   for (const name of ["distanceFeet", "targetFlanked", "fireAction", "calledShot"])
     assert.equal(html.split(`name="${name}"`).length - 1, 1, name);
+  actor.participatingCombat = { started: true, id: "fight" };
+  item.uuid = "Item.rifle";
+  const brace = { combatId: "fight", weaponUuid: item.uuid, surface: true };
+  actor.getFlag = (_, key) => (key === "brace" ? brace : null);
+  const tracked = () => rollPipeline.dialog({ dialog: "attack", actor, item, options: {} });
+  for (const field of ["braced", "stableSurface"]) assert.match(tracked(), new RegExp(`name="${field}" checked`));
+  item.system.proficiency = "rifle";
+  assert.match(tracked(), /name="braced"[^>]*checked/);
+  brace.origin = { x: 0, y: 0 };
+  actor.token = { x: 1, y: 0 };
+  assert.doesNotMatch(tracked(), /name="braced"[^>]*checked/);
+  actor.token.x = 0;
+  brace.orientation = 0;
+  const previousLookup = globalThis.fromUuidSync;
+  try {
+    globalThis.fromUuidSync = () => ({ token: { x: 0, y: 100 } });
+    const outside = rollPipeline.dialog({
+      dialog: "attack",
+      actor,
+      item,
+      options: { targetActorUuid: "Actor.outside" }
+    });
+    assert.doesNotMatch(outside, /name="braced"[^>]*checked/);
+  } finally {
+    globalThis.fromUuidSync = previousLookup;
+  }
+  brace.weaponUuid = "Item.other";
+  assert.doesNotMatch(tracked(), /name="braced"[^>]*checked/);
   const names = measuredShotFields({ actor, item, options: {} });
   assert.ok(names.has("ambientLight") && !names.has("distanceFeet"));
   // A melee weapon has no such section.

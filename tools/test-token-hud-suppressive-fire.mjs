@@ -567,6 +567,21 @@ function renderAndOpenWeapons(env, handlers) {
   return { box, menuBtn, drawer };
 }
 
+test("Token HUD Brace charges one pip and reflects the tracked weapon on redraw", async () => {
+  for (const actorType of ["agent", "npc"]) {
+    const env = setupHudEnv({ actorType, weaponsSpec: [{ id: "pistol", name: "Pistol" }] });
+    const { box } = renderAndOpenWeapons(env, { hudActionsFor, aimUnavailable });
+    const selector = '[data-hud-action="takeBrace"][data-item-id="pistol"]';
+    const button = box.querySelector(selector);
+    assert.equal(button.getAttribute("aria-pressed"), "false");
+    await button.click();
+    assert.equal(env.ownCombatant.flags.spycraft2.actions?.used, 1, JSON.stringify(env.notices));
+    assert.equal(env.actor.flags.spycraft2.brace.attackerTokenUuid, env.tokenDoc.uuid);
+    for (const fn of env.hooks.get("renderTokenHUD") ?? []) fn(env.app, env.root);
+    assert.equal(env.root.querySelector(selector).getAttribute("aria-pressed"), "true");
+  }
+});
+
 test("Token HUD Weapons drawer renders Suppressive Fire for equipped firearm and Steel Rain, omits melee-only (Agent & NPC)", async () => {
   for (const actorType of ["agent", "npc"]) {
     // Equipped firearm

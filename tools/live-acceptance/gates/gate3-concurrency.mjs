@@ -622,30 +622,35 @@ export async function runGate3ConcurrencyChecks({
           { fx: fixtures, pos: origMovePos }
         );
 
-        // --- Part B: Brace (via actor.sheet.options.actions.takeBrace, surface=true) -> action-pip refund -> displacement + reload ---
-        const invokeBrace = async () =>
-          lead.page.evaluate(
-            async ({ fx, wId, cId }) => {
-              const g = globalThis.game;
-              const actor = g.actors.get(fx.p1SampleId);
-              const combatant = g.combats.get(fx.combatId)?.combatants.get(cId);
-              if (combatant?.getFlag?.("spycraft2", "actions")) await combatant.unsetFlag("spycraft2", "actions");
-              const actionsBefore = Number(combatant?.getFlag?.("spycraft2", "actions")?.used ?? 0);
-              await actor.sheet.render({ force: true });
-              const btn = document.createElement("button");
-              btn.dataset.itemId = wId ?? "";
-              btn.dataset.surface = "true";
-              await actor.sheet.options.actions.takeBrace.call(actor.sheet, new Event("click"), btn);
-              await actor.sheet.render({ force: true });
-              return {
-                braceInvokedViaSheetAction: true,
-                actionsBefore,
-                actionsUsed: Number(combatant?.getFlag?.("spycraft2", "actions")?.used ?? 0),
-                hasBraceFlag: Boolean(actor.getFlag("spycraft2", "brace"))
-              };
-            },
-            { fx: fixtures, wId: prep.weaponId, cId: prep.combatantId }
+        // Part B: use the weapon row for both the refund and movement checks.
+        const invokeBrace = async () => {
+          const ids = { fx: fixtures, cId: prep.combatantId };
+          const actionsBefore = await lead.page.evaluate(async ({ fx, cId }) => {
+            const g = globalThis.game;
+            const combatant = g.combats.get(fx.combatId).combatants.get(cId);
+            if (combatant.getFlag("spycraft2", "actions")) await combatant.unsetFlag("spycraft2", "actions");
+            await g.actors.get(fx.p1SampleId).sheet.render({ force: true });
+            return Number(combatant.getFlag("spycraft2", "actions")?.used ?? 0);
+          }, ids);
+          const selector = `.spycraft2.sheet.agent [data-action="takeBrace"][data-item-id="${prep.weaponId}"]`;
+          await lead.page.locator(selector + '[aria-pressed="false"]').click({ timeout: 6000 });
+          await lead.page.locator(selector + '[aria-pressed="true"]').waitFor({ timeout: 6000 });
+          await lead.page.waitForFunction(
+            ({ fx, cId }) =>
+              globalThis.game.combats.get(fx.combatId).combatants.get(cId).getFlag("spycraft2", "actions")?.used === 1,
+            ids,
+            { timeout: 6000 }
           );
+          return lead.page.evaluate(
+            ({ fx, cId, actionsBefore }) => ({
+              actionsBefore,
+              actionsUsed: globalThis.game.combats.get(fx.combatId).combatants.get(cId).getFlag("spycraft2", "actions")
+                .used,
+              hasBraceFlag: Boolean(globalThis.game.actors.get(fx.p1SampleId).getFlag("spycraft2", "brace"))
+            }),
+            { ...ids, actionsBefore }
+          );
+        };
 
         const afterBrace1 = await invokeBrace();
         if (!afterBrace1.hasBraceFlag || afterBrace1.actionsUsed !== afterBrace1.actionsBefore + 1) {

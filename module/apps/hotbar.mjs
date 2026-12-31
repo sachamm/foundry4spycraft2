@@ -11,7 +11,7 @@ import { actorUnableToAct } from "../rules/condition-context.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { rollAgentWeaponDamage } from "./damage-application.mjs";
 import { markActionSpent } from "./gc/combat.mjs";
-import { changePosture, commitHudAim, commitHudAttack, guardActor, postureChoices } from "./hud-operations.mjs";
+import { changePosture, commitHudStance, commitHudAttack, guardActor, postureChoices } from "./hud-operations.mjs";
 import { quickAttackOptions, skipDialog } from "./remembered-choices.mjs";
 import { combatStamp, endTurnArmed, giveUpNotice, resolveCombatant } from "./turn-guard.mjs";
 
@@ -23,6 +23,7 @@ const DAMAGE_DRAG = "spycraft2.damage";
 const COMBAT_ACTION_DRAG = "spycraft2.combatAction";
 
 const COMBAT_ACTIONS = {
+  takeBrace: { label: () => loc`Brace`, img: "icons/svg/shield.svg" },
   takeAim: { label: () => loc`Aim`, img: "icons/svg/target.svg" },
   takeTotalDefense: { label: () => loc`Total Defense`, img: "icons/svg/shield.svg" },
   standUp: { label: () => loc`Stand up`, img: "icons/svg/up.svg" },
@@ -144,21 +145,28 @@ export function enableHotbarDrag(root, actor) {
       name: loc`Knowledge`
     }));
   }
-  for (const button of root.querySelectorAll('[data-action="takeAim"]')) {
-    bindDrag(
-      button,
-      () => {
-        const item = itemForElement(actor, button);
-        return {
-          type: COMBAT_ACTION_DRAG,
-          actorUuid: actor.uuid,
-          action: "takeAim",
-          ...(item?.type === "weapon" ? { itemUuid: item.uuid } : {}),
-          name: item?.type === "weapon" ? loc`Aim (${item.name})` : loc`Aim`
-        };
-      },
-      { stop: true }
-    );
+  for (const action of ["takeAim", "takeBrace"]) {
+    for (const button of root.querySelectorAll(`[data-action="${action}"]`)) {
+      bindDrag(
+        button,
+        () => {
+          const item = itemForElement(actor, button);
+          return {
+            type: COMBAT_ACTION_DRAG,
+            actorUuid: actor.uuid,
+            action,
+            ...(item?.type === "weapon" ? { itemUuid: item.uuid } : {}),
+            name:
+              item?.type === "weapon"
+                ? action === "takeBrace"
+                  ? loc`Brace (${item.name})`
+                  : loc`Aim (${item.name})`
+                : COMBAT_ACTIONS[action].label()
+          };
+        },
+        { stop: true }
+      );
+    }
   }
   for (const button of root.querySelectorAll('[data-action="reloadWeapon"]')) {
     bindDrag(
@@ -299,7 +307,7 @@ async function runCombatActionMacro(actor, { action, itemUuid }, event) {
       if (!checkStanding() || !checkTurn()) return null;
       if (stamp && allowance < 1) return refuse(loc`No half actions left this turn.`);
     }
-  } else if (action === "takeAim") {
+  } else if (action === "takeAim" || action === "takeBrace") {
     if (!stamp) return refuse(loc`Enter combat first.`);
     if (!checkStanding() || !checkTurn()) return null;
   } else if (action === "takeTotalDefense") {
@@ -325,16 +333,16 @@ async function runCombatActionMacro(actor, { action, itemUuid }, event) {
     () => {},
     validateTurn,
     (cost, post) => commitHudAttack(actor, stamp, cost, post, validateTurn),
-    async aim => {
-      const need = aim.actionCost === "full" ? 2 : 1;
+    async (state, key = "aim") => {
+      const need = state.actionCost === "full" ? 2 : 1;
       if (!isGM || (stamp && allowance >= need)) {
-        await commitHudAim(actor, stamp, aim, validateTurn);
+        await commitHudStance(actor, stamp, state, validateTurn, key);
         return true;
       }
-      // GC override when less time remains than Aim costs: validate the turn, set the Aim flag as the sheet does,
+      // GC override when less time remains than the stance costs: validate the turn, set its flag as the sheet does,
       // and return false so invocation.actionPaid stays false and costsAction runs warnBeforeOverspend + markActionSpent.
       validateTurn();
-      await actor.setFlag("spycraft2", "aim", aim);
+      await actor.setFlag("spycraft2", key, state);
       return false;
     }
   );

@@ -1,3 +1,4 @@
+import { braceControl } from "./brace.mjs";
 import { loc } from "../i18n.mjs";
 import { Refusal } from "../error-notices.mjs";
 import { sortedWeapons } from "../rules/item-order.mjs";
@@ -29,7 +30,7 @@ import {
   postureChoices,
   postures,
   commitHudAttack,
-  commitHudAim
+  commitHudStance
 } from "./hud-operations.mjs";
 import { combatStamp, resolveCombatant, endTurnArmed, giveUpLabel } from "./turn-guard.mjs";
 import { actingCombatantFor, triggeredReadied } from "../rules/action-budget.mjs";
@@ -170,7 +171,7 @@ function renderHud(app, root, handlers, current, redraw, palette) {
     refresh,
     validateTurn,
     (cost, post) => commitHudAttack(actor, stamp, cost, post, validateTurn),
-    aim => commitHudAim(actor, stamp, aim, validateTurn)
+    (state, key) => commitHudStance(actor, stamp, state, validateTurn, key)
   );
   const box = node(root, "div", "", "spycraft2 sc2-hud-tools sc2-token-actions");
   box.setAttribute("role", "toolbar");
@@ -338,6 +339,20 @@ function renderHud(app, root, handlers, current, redraw, palette) {
     aimCost
   );
   if (ranged) aim.dataset.itemId = ranged.id;
+  const view = braceControl(actor, ranged);
+  const brace = control(
+    box,
+    loc`Brace`,
+    (e, b) => {
+      if (actor.items.get(ranged.id) !== ranged) throw new Refusal(loc`The weapon changed. Choose again.`);
+      return run("takeBrace", e, b);
+    },
+    view ? view.unavailable : loc`Equip a ranged weapon first.`,
+    "half"
+  );
+  brace.dataset.hudAction = "takeBrace";
+  brace.setAttribute("aria-pressed", String(view?.taken ?? false));
+  if (ranged) brace.dataset.itemId = ranged.id;
   const move = control(
     box,
     loc`Move ▾`,

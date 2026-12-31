@@ -1,3 +1,4 @@
+import { braceControl } from "../apps/brace.mjs";
 import { installEscapeClose } from "./escape-close.mjs";
 import { rememberDisclosures } from "../apps/disclosure-memory.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
@@ -1354,7 +1355,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
               round: combat.round
             }
           });
-          if (this.commitHudAim) await this.commitHudAim(aim);
+          if (this.commitHudStance) await this.commitHudStance(aim);
           else await this.actor.setFlag("spycraft2", "aim", aim);
           ui.notifications.info(
             targetName
@@ -1429,44 +1430,45 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           }
           const weaponId = target?.dataset?.itemId ?? target?.closest?.("[data-item-id]")?.dataset.itemId;
           const weapon = weaponId ? this.actor.items.get(weaponId) : null;
-          if (weapon && weaponErrorState(weapon.system)) return refuse(weaponErrorState(weapon.system).reason);
-          const attackerTok = this._sceneToken()?.document ?? this.token ?? null;
-          const orientation = Number(target?.dataset?.orientation ?? attackerTok?.rotation ?? 0) || 0;
-          const surface = target?.dataset?.surface === "true";
+          const control = braceControl(this.actor, weapon);
+          if (!control || control.unavailable) return refuse(control?.unavailable || loc`Equip a ranged weapon first.`);
+          const combatant = resolveCombatant(this.actor, { token: this.token ?? null, active: combat });
+          if (!combatant || combatant !== combat.combatant) return refuse(loc`Wait for this token’s turn.`);
+          const attackerTok = this.token ?? combatant.token ?? this._sceneToken?.()?.document;
+          const orientation = Number(attackerTok?.rotation ?? 0) || 0;
           const hasMarksmanship = this.actor.system?.activeFeatNames?.includes("Marksmanship Basics") === true;
-          if (!surface && !hasMarksmanship) {
-            return refuse(loc`Brace requires a stable bracing surface or Marksmanship Basics (p.355).`);
-          }
-          await this.actor.setFlag(
-            "spycraft2",
-            "brace",
-            createBraceState({
-              origin: attackerTok
-                ? {
-                    x: attackerTok.x,
-                    y: attackerTok.y,
-                    elevation: Number(attackerTok.elevation) || 0,
-                    sceneUuid: attackerTok.parent?.uuid ?? ""
-                  }
-                : null,
-              weaponUuid: weapon?.uuid ?? "",
-              weaponId: weapon?.id ?? null,
-              combatUuid: combat.uuid ?? "",
-              combatId: combat.id,
-              round: combat.round,
-              attackerTokenUuid: attackerTok?.uuid ?? "",
-              orientation,
-              surface,
-              actionCost: "half",
-              actionReceipt: {
-                combatantUuid: this._roundCombatant()?.uuid ?? "",
-                firstPip: this._roundActionsSpent(),
-                cost: 1,
-                round: combat.round
-              }
-            })
+          const brace = createBraceState({
+            origin: attackerTok
+              ? {
+                  x: attackerTok.x,
+                  y: attackerTok.y,
+                  elevation: Number(attackerTok.elevation) || 0,
+                  sceneUuid: attackerTok.parent?.uuid ?? ""
+                }
+              : null,
+            weaponUuid: weapon?.uuid ?? "",
+            weaponId: weapon?.id ?? null,
+            combatUuid: combat.uuid ?? "",
+            combatId: combat.id,
+            round: combat.round,
+            attackerTokenUuid: attackerTok?.uuid ?? "",
+            orientation,
+            surface: !hasMarksmanship,
+            actionCost: "half",
+            actionReceipt: {
+              combatantUuid: combatant.uuid ?? "",
+              firstPip: actionBudget(combatant.flags?.spycraft2?.actions, { round: combat.round }).used,
+              cost: 1,
+              round: combat.round
+            }
+          });
+          if (this.commitHudStance) await this.commitHudStance(brace, "brace");
+          else await this.actor.setFlag("spycraft2", "brace", brace);
+          ui.notifications.info(
+            hasMarksmanship
+              ? loc`${characterName(this.actor)} braces with Marksmanship Basics. No stable surface is needed.`
+              : loc`${characterName(this.actor)} braces. A stable surface is assumed.`
           );
-          ui.notifications.info(loc`${characterName(this.actor)} braces for ranged fire (p.355).`);
           return { cost: "half" };
         },
         () => loc`Brace`
@@ -2985,6 +2987,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       row.trainingRequiredLabel = row.untrained && row.attack?.trainedOnly?.trainedOnly ? loc`Training required` : "";
       row.attackUnavailable = row.errorState?.reason || (row.trainingRequiredLabel ? trainedOnlyAttackReason() : "");
       const aimCost = row.attack?.trained === false ? "full" : "half";
+      row.brace = braceControl(actor, row.item);
       row.aim =
         row.item.system.equipped === true && row.item.system.carried !== false && cqbRangedWeapon(row.item.system)
           ? {
@@ -4597,6 +4600,7 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       rollFireSave(event, target) {
         return rollFireSave(this.actor, target.dataset.kind, target.dataset.fireSource);
       },
+      takeBrace: SpycraftAgentSheet.DEFAULT_OPTIONS.actions.takeBrace,
       rollAttack: costsAction(attackActionCost, SpycraftNpcSheet.#onRollAttack, () => loc`Attack`),
       rollDamage: SpycraftNpcSheet.#onRollDamage,
       itemEdit: SpycraftNpcSheet.#onItemEdit,
@@ -4780,6 +4784,7 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       },
       enrichedBiography: await enrich(sys.biography, this.actor)
     });
+    for (const row of context.weapons) row.brace = braceControl(this.actor, row.item);
     markSecondaryAttacks(context.weapons);
     return context;
   }
@@ -4999,7 +5004,7 @@ export function npcGradeGives(key, result = {}) {
 
 // Share the sheet actions (including quick-roll preferences, Ready and spend accounting)
 // without opening a sheet or depending on a user's choice of sheet class.
-export function hudActionsFor(actor, token, refresh, validateHudTurn, commitAttack, commitAim) {
+export function hudActionsFor(actor, token, refresh, validateHudTurn, commitAttack, commitStance) {
   const proto = SpycraftAgentSheet.prototype;
   const context = {
     actor,
@@ -5019,8 +5024,8 @@ export function hudActionsFor(actor, token, refresh, validateHudTurn, commitAtta
       actor.type === "npc" && SpycraftNpcSheet.DEFAULT_OPTIONS.actions[name] ? SpycraftNpcSheet : SpycraftAgentSheet;
     const invocation = {
       ...context,
-      async commitHudAim(aim) {
-        const paid = await commitAim(aim);
+      async commitHudStance(state, key = "aim") {
+        const paid = await commitStance(state, key);
         if (paid !== false) invocation.actionPaid = true;
       },
       async commitHudAttack(cost, post) {
