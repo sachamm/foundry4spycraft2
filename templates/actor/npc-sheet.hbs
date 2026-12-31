@@ -92,7 +92,7 @@
     <div class="npc-health-head">
       <h3>{{localize "SPYCRAFT.Npc.DamageHeading"}}</h3>
       <button type="button"
-        class="sc2-primary-action sc2-action"
+        class="{{#unless weapons}}sc2-primary-action {{/unless}}sc2-action"
         data-action="npcDamageSave"
         data-tooltip="{{localize 'SPYCRAFT.Npc.RollDamageSaveHint'}}">{{localize "SPYCRAFT.Npc.RollDamageSave"}} ({{sc2signed gcPlay.damage.bonus}} · DC {{gcPlay.damage.nextDC}})</button>
       {{#if @root.editMode}}<button type="button"

@@ -220,7 +220,7 @@ import {
   npcIsSpecial,
   dispositionRows
 } from "../apps/gc/npc-play.mjs";
-import { endTurnState, outsideFightLine, primaryAttackId } from "../apps/fight-presence.mjs";
+import { endTurnState, markSecondaryAttacks, outsideFightLine } from "../apps/fight-presence.mjs";
 import { waitingDamageHandoffs, waitingDefenseChecks } from "../apps/target-response.mjs";
 import {
   END_TURN_GUARD_MS,
@@ -3147,8 +3147,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     });
     context.endTurnPrimary = endTurnPrimary;
     // One main button on the tab: End turn once the turn is used up, else the ready weapon's attack (UX1-10).
-    const leading = primaryAttackId(context.weapons, { endTurnPrimary });
-    for (const row of context.weapons ?? []) row.secondaryAttack = row.item?.id !== leading;
+    markSecondaryAttacks(context.weapons, { endTurnPrimary });
     if (actionsOpen) {
       const unused =
         context.roundActionsLeft === 1
@@ -4781,6 +4780,7 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       },
       enrichedBiography: await enrich(sys.biography, this.actor)
     });
+    markSecondaryAttacks(context.weapons);
     return context;
   }
 
