@@ -37,7 +37,11 @@ import { coverFireTargetIssue } from "../module/apps/combat-actions.mjs";
 
 const origin = { i: 0, j: 0 },
   cell = (i, j) => ({ i, j });
-test("losing pointer capture cancels a Strafe drag and releases its preview", async () => {
+test("losing pointer capture cancels a Strafe drag and releases its preview", async t => {
+  const previous = globalThis.document;
+  t.after(() => (globalThis.document = previous));
+  const classes = {};
+  globalThis.document = { documentElement: { classList: { toggle: (name, active) => (classes[name] = active) } } };
   const view = new EventTarget();
   view.setPointerCapture = () => {};
   view.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 });
@@ -68,12 +72,19 @@ test("losing pointer capture cancels a Strafe drag and releases its preview", as
     stage: { addChild: () => ink, toLocal: p => p }
   };
   const result = pickSquares({ center: { x: 0, y: 0 } }, 2);
+  assert.equal(classes["sc2-map-picking"], true);
   view.dispatchEvent(Object.assign(new Event("pointerdown"), { button: 0, clientX: 10, clientY: 10 }));
   view.dispatchEvent(new Event("lostpointercapture"));
   assert.equal(destroyed, 1);
   assert.equal(await result, null);
+  assert.equal(classes["sc2-map-picking"], false);
+  ink.clear = () => {
+    throw new Error("paint failed");
+  };
+  await assert.rejects(pickSquares({ center: { x: 0, y: 0 } }, 2), /paint failed/);
+  assert.equal(classes["sc2-map-picking"], false);
   window.dispatchEvent(new Event("blur"));
-  assert.equal(destroyed, 1);
+  assert.equal(destroyed, 2);
 });
 test("ordered Strafe forbids gaps, repeats and collinear depth", () => {
   const a = cell(1, 1),

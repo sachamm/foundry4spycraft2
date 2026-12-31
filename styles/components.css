@@ -1752,6 +1752,11 @@
 .spycraft2.sc2-hud-tools[popover]:not(:popover-open) {
   display: none;
 }
+/* Leave focus and the open drawer intact while the canvas takes pointer input. */
+html.sc2-map-picking .sc2-token-actions,
+html.sc2-map-picking .sc2-token-actions * {
+  pointer-events: none;
+}
 /* Top-layer HUD controls must yield to Foundry dialogs, including non-modal roll prompts. */
 body:has(:is(.application.dialog, .sc2-dialog):not([hidden], dialog:not([open])))
   :is(.sc2-token-actions, .sc2-token-actions .sc2-drawer) {

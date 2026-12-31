@@ -321,6 +321,41 @@ test("new occupancy pauses movement, retry keeps dice and Undo reverses commits"
     assert.deepEqual(t.actor.flags.spycraft2.damageEvents, {});
   }
 });
+test("Blast releases the original stage and token HUD on scene change, even before dialog close", async t => {
+  const { stagedBlast } = await import("../module/apps/staged-blast.mjs");
+  const { message } = setup();
+  message.id = "placement";
+  const old = { document: globalThis.document, Hooks: globalThis.Hooks };
+  t.after(() => Object.assign(globalThis, old));
+  const classes = {},
+    hooks = new Map(),
+    listeners = new Map();
+  globalThis.document = { documentElement: { classList: { toggle: (name, active) => (classes[name] = active) } } };
+  globalThis.Hooks = { on: (key, fn) => hooks.set(key, fn), off: key => hooks.delete(key) };
+  canvas.stage = { on: (key, fn) => listeners.set(key, fn), off: key => listeners.delete(key) };
+  const form = {
+    elements: { namedItem: () => ({}) },
+    addEventListener() {},
+    querySelectorAll: () => [],
+    querySelector: selector => (selector === "form" ? form : null)
+  };
+  const input = async dialog => {
+    dialog.render({ target: form });
+    assert.equal(classes["sc2-map-picking"], true);
+    assert.ok(listeners.has("pointerdowncapture"));
+    canvas.stage = null;
+    hooks.get("canvasTearDown")();
+    assert.equal(classes["sc2-map-picking"], false);
+    assert.equal(listeners.size, 0);
+    assert.equal(hooks.size, 0);
+    dialog.close();
+    return null;
+  };
+  foundry.applications = { api: { DialogV2: { input } } };
+  await stagedBlast(message, { rolled: 16, increment: 5, profile: { type: "explosive" } });
+  assert.equal(classes["sc2-map-picking"], false);
+});
+
 test("six occupied footprints resolve in three GC confirmations, with a separate private owner decision", async () => {
   const { stagedBlast } = await import("../module/apps/staged-blast.mjs");
   const { tokens, message } = setup(6);

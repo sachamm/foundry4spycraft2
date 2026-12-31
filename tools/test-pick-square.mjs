@@ -95,6 +95,8 @@ test("a second placement replaces a pick still waiting, so one click never place
 test("ghost caches each square until a scene edit and crosses out incomplete and empty groups", async t => {
   const { pickScenePoint } = await import("../module/apps/gc/pick-square.mjs");
   const { root, board, send } = page();
+  const classes = {};
+  root.documentElement = { classList: { toggle: (name, active) => (classes[name] = active) } };
   const hooks = new Map();
   const listen = (name, fn) => hooks.set(name, fn);
   let lines = 0,
@@ -149,7 +151,41 @@ test("ghost caches each square until a scene edit and crosses out incomplete and
   assert.equal(lines, 0);
   send("pointermove", { clientX: 101, clientY: 0 });
   assert.equal(calculations, 4);
-  cancelPick();
+  assert.equal(classes["sc2-map-picking"], true);
+  hooks.get("canvasTearDown")();
   assert.equal(await answer, PICK_CANCELLED);
+  assert.equal(classes["sc2-map-picking"], false);
   assert.equal(hooks.size, 0);
+});
+
+test("a replaced GC pick cannot restore the HUD under its successor, even when conversion fails", async t => {
+  const { pickScenePoint } = await import("../module/apps/gc/pick-square.mjs");
+  const { root, board, send } = page();
+  const previous = {
+    document: globalThis.document,
+    canvas: globalThis.canvas,
+    Hooks: globalThis.Hooks,
+    ui: globalThis.ui
+  };
+  t.after(() => Object.assign(globalThis, previous));
+  const changes = [];
+  root.documentElement = { classList: { toggle: (_, active) => changes.push(active) } };
+  globalThis.document = root;
+  globalThis.Hooks = { once() {}, off() {} };
+  globalThis.ui = { notifications: { info() {} } };
+  globalThis.canvas = {
+    ready: true,
+    app: { canvas: board },
+    canvasCoordinatesFromClient() {
+      throw new Error("conversion failed");
+    }
+  };
+  const first = pickScenePoint("First");
+  const second = pickScenePoint("Second");
+  assert.equal(await first, PICK_CANCELLED);
+  assert.ok(changes.length && changes.every(Boolean));
+  send("pointerdown", { clientX: 1, clientY: 2 });
+  await assert.rejects(second, /conversion failed/);
+  assert.equal(changes.at(-1), false);
+  assert.equal(root.listeners.pointerdown.length, 0);
 });

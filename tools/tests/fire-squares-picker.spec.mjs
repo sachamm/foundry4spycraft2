@@ -52,6 +52,29 @@ async function mountPickerPage(page) {
   }, moduleUrl("module/apps/fire-squares.mjs"));
 }
 
+test("token actions pass clicks to the map and keep keyboard focus while picking (#881)", async ({ page }) => {
+  await mountPickerPage(page);
+  await page.addStyleTag({ path: "styles/components.css" });
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      `<div class="spycraft2 sc2-hud-tools sc2-token-actions" popover="manual" style="left:120px;top:120px">
+      <button style="width:100px;height:60px">Action</button></div>`
+    );
+    const hud = document.querySelector(".sc2-token-actions");
+    hud.showPopover();
+    hud.querySelector("button").focus();
+    window.__pickResult = window.__pickSquares({ center: { x: 50, y: 50 } }, 1);
+  });
+  const button = page.getByRole("button", { name: "Action", exact: true });
+  await expect(button).toBeFocused();
+  const hit = () => page.evaluate(() => document.elementFromPoint(150, 150).tagName);
+  expect(await hit()).toBe("CANVAS");
+  await page.mouse.click(150, 150);
+  expect(await page.evaluate(() => window.__pickResult)).toEqual([{ i: 1, j: 1 }]);
+  expect(await hit()).toBe("BUTTON");
+});
+
 test("closing a focused dialog button does not cancel pickSquares and drag completes selection (#879)", async ({
   page
 }) => {

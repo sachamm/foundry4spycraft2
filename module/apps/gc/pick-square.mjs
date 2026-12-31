@@ -3,6 +3,7 @@
  * legal free-square formation; Escape cancels cleanly with zero side effects. Right-drag still pans, so the GC can
  * move the view before clicking.
  */
+import { beginMapPick, guardPick } from "../map-picker.mjs";
 import { themeColor } from "../token-movement.mjs";
 
 /** What a pick resolves to when a newer pick or a scene change replaced it: nothing is placed. */
@@ -24,8 +25,8 @@ let activePick = null;
  */
 export function pickPoint({ board, root, toCanvas, onMove = null, onEnd = null }) {
   activePick?.(PICK_CANCELLED);
-  return new Promise(resolve => {
-    const finish = value => {
+  return new Promise((resolve, reject) => {
+    const finish = (value, error) => {
       root.removeEventListener("pointerdown", onPointer, true);
       if (onMove) root.removeEventListener("pointermove", onPointerMove, true);
       root.removeEventListener("keydown", onKey, true);
@@ -35,19 +36,21 @@ export function pickPoint({ board, root, toCanvas, onMove = null, onEnd = null }
       } catch {
         // Preview cleanup never blocks resolution.
       }
-      resolve(value);
+      if (error) reject(error);
+      else resolve(value);
     };
     activePick = finish;
-    const onPointer = event => {
+    const fail = error => finish(null, error);
+    const onPointer = guardPick(event => {
       if (event.target !== board || event.button !== 0) return;
       event.preventDefault();
       event.stopPropagation();
       finish(toCanvas({ x: event.clientX, y: event.clientY }));
-    };
-    const onPointerMove = event => {
+    }, fail);
+    const onPointerMove = guardPick(event => {
       if (event.target !== board) return;
       onMove(toCanvas({ x: event.clientX, y: event.clientY }));
-    };
+    }, fail);
     const onKey = event => {
       // An Escape typed in a field (chat, a search) is that field's own; only one meant for the map cancels.
       const target = event.composedPath?.()[0] ?? event.target;
@@ -132,7 +135,13 @@ function createGhostPreview(preview, snap) {
       rafId = null;
       const next = pendingPoint;
       pendingPoint = null;
-      if (next) draw(next);
+      if (!next || cleared) return;
+      try {
+        draw(next);
+      } catch (error) {
+        cancelPick();
+        throw error;
+      }
     });
   };
   const invalidate = () => {
@@ -180,9 +189,11 @@ export async function pickScenePoint(prompt, { preview = null, snap = point => p
   const note = ui.notifications.info(prompt, { permanent: true });
   // A scene change while waiting ends the pick: the click was meant for the old scene.
   const hook = Hooks.once("canvasTearDown", cancelPick);
+  const endPick = beginMapPick();
   try {
     return await pickPoint({ board, root: document, toCanvas, onMove: ghost.update, onEnd: ghost.clear });
   } finally {
+    endPick();
     ghost.clear();
     Hooks.off("canvasTearDown", hook);
     if (note) ui.notifications.remove?.(note);
