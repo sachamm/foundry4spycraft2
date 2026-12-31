@@ -1264,7 +1264,10 @@ test("#841: undeclared target shows Cover? with no target, redraws on GC targeti
   });
   const redrawn = [];
   globalThis.ui.chat = {
-    element: { querySelector: () => ({}) },
+    element: {
+      querySelector: () => ({}),
+      querySelectorAll: () => [...messages.keys()].map(messageId => ({ dataset: { messageId } }))
+    },
     updateMessage(m) {
       redrawn.push(m.id);
     }
@@ -1327,4 +1330,56 @@ test("#841: undeclared target shows Cover? with no target, redraws on GC targeti
   assert.equal(msg.flags.spycraft2.attackResolution.targetUuid, targetB.uuid);
   assert.equal(msg.flags.spycraft2.attackResolution.defense, 20);
   assert.equal(msg.flags.spycraft2.attackResolution.cover.grade, 2);
+});
+
+function undeclaredAttack(t) {
+  const user = { id: "gc", isGM: true, active: true };
+  const attacker = makeAgent({
+    uuid: "Actor.source",
+    id: "source",
+    isOwner: true,
+    async confirmCheckOutcome(msg, { succeeded }) {
+      msg.flags.spycraft2.successConfirmed = succeeded;
+      return true;
+    }
+  });
+  const target = makeNpc({ uuid: "Actor.first", id: "first", isOwner: true, system: { defense: { total: 14 } } });
+  const other = makeNpc({ uuid: "Actor.other", id: "other", isOwner: true, system: { defense: { total: 16 } } });
+  user.targets = new Set([{ actor: target }]);
+  const { messages } = setupInlineCoverEnv(t, { attacker, target, user, extraActors: [other] });
+  const msg = makeAttackMessage(attacker, null);
+  messages.set(msg.id, msg);
+  return { user, target, other, msg, messages, control: () => getResolveControl(msg, attacker, user) };
+}
+
+test("#849: Resolve attacks the actor measured at click even if targeting changes during settlement", async t => {
+  const { user, target, other, msg, control } = undeclaredAttack(t);
+  const resolve = control();
+  let reads = 0;
+  Object.defineProperty(user, "targets", { get: () => new Set([{ actor: reads++ ? other : target }]) });
+  await resolve.run();
+  assert.equal(msg.flags.spycraft2.attackResolution?.targetUuid, target.uuid);
+});
+
+test("#849: unknown cover gates only a targeted Resolve and follows grade changes", t => {
+  const { user, msg, control } = undeclaredAttack(t);
+  msg.flags.spycraft2.attackContext.geometry = { cover: { status: "unknown" } };
+  const resolve = control();
+  assert.equal(resolve.inlineCover.value, "");
+  assert.match(resolve.disabled, /cover/i);
+  assert.ok(!resolve.inlineCover.onChange("0").disabled);
+  assert.ok(resolve.inlineCover.onChange("").disabled);
+  user.targets.clear();
+  assert.ok(!control().disabled);
+});
+
+test("#849: targeting redraw looks up drawn IDs without iterating history", t => {
+  const { user, msg, messages } = undeclaredAttack(t);
+  msg.logged = true;
+  messages.values = () => assert.fail("scanned history");
+  const drawn = [];
+  const element = { querySelector: () => ({}), querySelectorAll: () => [{ dataset: { messageId: msg.id } }] };
+  globalThis.ui.chat = { element, updateMessage: m => drawn.push(m.id) };
+  scheduleUntargetedAttackRedraw(user, { delayMs: 0 });
+  assert.deepEqual(drawn, [msg.id]);
 });

@@ -42,7 +42,8 @@
 .chat-message.sc2-card .sc2-card-token-link:is(:hover, :focus-visible) {
   text-decoration-color: currentColor;
 }
-.chat-message.sc2-card .sc2-card-target-chip {
+.chat-message.sc2-card .message-header .sc2-card-target-chip {
+  width: auto;
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
@@ -201,7 +202,7 @@
   gap: var(--sc2-space-hair);
 }
 .spycraft2.roll-controls.sc2-spend-close-row.sc2-spend-close-tight button {
-  padding-inline: var(--sc2-space-hair);
+  padding-inline: 0;
 }
 .spycraft2.roll-controls.sc2-spend-close-row.sc2-spend-close-tight button.sc2-split-more {
   margin-left: calc(-1 * var(--sc2-space-hair));

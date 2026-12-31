@@ -328,13 +328,13 @@ test("W3.2(c): compact card stays <= 230px on a 292px sidebar with target chip, 
 }) => {
   const moduleUrl = await serveUiModules(page);
   // Real Foundry v14 sidebar card width is 292px, with default 36px button height and flexcol layout.
-  const foundryBaselineCss = `*{box-sizing:border-box}body{margin:0}.flexcol{display:flex;flex-direction:column}button{height:36px}.chat-message .message-content{margin-bottom:8px}`;
+  const foundryBaselineCss = `*{box-sizing:border-box}body{margin:0}.flexcol{display:flex;flex-direction:column}button{height:36px}.message-header button{width:100%}.chat-message .message-content{margin-bottom:8px}`;
   const denseCard = `
     <ol id="chat-log" class="chat-log themed theme-light" style="width:292px;list-style:none;padding:0;margin:0">
       <li class="chat-message message flexcol sc2-card" data-message-id="m-dense">
         <header class="message-header flexrow">
           <h4 class="message-sender">Dr. Konstantin Alexandrovich Volkov — Senior Field Operations Director (Close protection)</h4>
-          <span class="message-metadata"><time class="message-timestamp">now</time></span>
+          <span class="message-metadata"><time class="message-timestamp">12 minutes ago</time></span>
           <span class="flavor-text">Attack: Tactical 9mm pistol<br><small>Point blank: +1</small></span>
         </header>
         <div class="message-content">
@@ -388,7 +388,7 @@ test("W3.2(c): compact card stays <= 230px on a 292px sidebar with target chip, 
         const target = {
           id: "target1",
           uuid: "Actor.target1",
-          name: "Patrol",
+          name: "West Warehouse Watch",
           type: "npc",
           isOwner: isGM,
           visible: true,
@@ -419,7 +419,7 @@ test("W3.2(c): compact card stays <= 230px on a 292px sidebar with target chip, 
         const targetTokenDoc = {
           id: "tok1",
           uuid: "Scene.s1.Token.tok1",
-          name: "Patrol",
+          name: "West Warehouse Watch",
           hidden: false,
           displayName: 50,
           x: 200,
@@ -429,11 +429,11 @@ test("W3.2(c): compact card stays <= 230px on a 292px sidebar with target chip, 
           actor: target,
           object: {
             id: "tok1",
-            name: "Patrol",
+            name: "West Warehouse Watch",
             visible: true,
             center: { x: 250, y: 50 },
             bounds: { x: 200, y: 0, width: 100, height: 100 },
-            document: { id: "tok1", name: "Patrol", displayName: 50, x: 200, y: 0, width: 1, height: 1 },
+            document: { id: "tok1", name: "West Warehouse Watch", displayName: 50, x: 200, y: 0, width: 1, height: 1 },
             actor: target
           }
         };
@@ -554,7 +554,7 @@ test("W3.2(c): compact card stays <= 230px on a 292px sidebar with target chip, 
     expect(issues).toEqual([]);
   };
 
-  // 1) Declared-target GC card at 292px with "→ Patrol" header chip, inline Cover, one-line Resolve,
+  // 1) Declared-target GC card at 292px with a long header chip, inline Cover, one-line Resolve,
   //    two dice sources + Narrate and finish on one row, and 1-row capped modifier pills
   await renderDenseCard({
     targetUuid: "Actor.target1",
@@ -573,7 +573,11 @@ test("W3.2(c): compact card stays <= 230px on a 292px sidebar with target chip, 
   // Header target chip rendered from live canvas token
   const targetChip = page.locator(".sc2-card-target-chip");
   await expect(targetChip).toBeVisible();
-  await expect(targetChip).toHaveText("→ Patrol");
+  await expect(targetChip).toHaveAttribute("aria-label", /West Warehouse Watch/);
+  const time = await page.locator(".message-timestamp").boundingBox();
+  const chip = await targetChip.boundingBox();
+  expect(time.y).toBeLessThan(chip.y + chip.height);
+  expect(time.y + time.height).toBeGreaterThan(chip.y);
 
   // Real inline Cover picker rendered by attackResolutionControl + chat-controls
   const coverSelect = page.locator("select.sc2-inline-cover");
@@ -645,9 +649,13 @@ test("W3.2(c): compact card stays <= 230px on a 292px sidebar with target chip, 
     isGM: true,
     coverStatus: "unknown",
     regionCover: 0,
-    withModifiers: false
+    withModifiers: true
   });
+  await expect(strip).toBeVisible();
+  await expect(targetChip).toBeVisible();
   const unknownBox = await page.locator(".chat-message").boundingBox();
+  expect(unknownBox.width).toBe(292);
+  await expect(page.locator(".sc2-split-more")).toHaveText("▾");
   expect(unknownBox.height).toBeLessThanOrEqual(230);
   await assertButtonsReadable();
   const unknownSelect = page.locator("select.sc2-inline-cover");

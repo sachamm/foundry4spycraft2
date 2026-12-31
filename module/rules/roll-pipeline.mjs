@@ -384,6 +384,8 @@ export class RollPipeline {
           run: control.run,
           placement: control.placement ?? "plain"
         };
+        if (control.split === true) entry.split = true;
+        if (typeof control.compactLabel === "string") entry.compactLabel = control.compactLabel;
         if (typeof control.labelKey === "string" && control.labelKey) entry.labelKey = control.labelKey;
         if (typeof control.hint === "string" && control.hint) entry.hint = control.hint;
         if (typeof control.key === "string" && control.key) entry.key = control.key;
