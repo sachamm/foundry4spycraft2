@@ -2750,6 +2750,40 @@ export function batchDamageHits(message, check, messages) {
     };
   });
 }
+function unmatchedHitUndoControls(message, user) {
+  if (!user?.isGM || !isLeadGC()) return [];
+  const controls = [];
+  let entries;
+  try {
+    entries = globalThis.game?.settings?.get?.("spycraft2", OPERATION_JOURNAL_SETTING)?.entries;
+  } catch {
+    // Card controls can render before settings registration.
+  }
+  for (const entry of Object.values(entries ?? {})) {
+    if (!entry?.unmatchedHit || entry.state !== "needsReview" || entry.kind !== "burstAutofireApplyHit") continue;
+    if (message.id !== entry.damageMessageId) continue;
+    const hitIndex = entry.hitIndex ?? message.flags.spycraft2.sourceAttack?.hitIndex ?? 1;
+    controls.push({
+      label: loc`Review Undo for hit ${hitIndex}`,
+      placement: "card",
+      emphasis: "quiet",
+      run: async () => {
+        const confirmed = await systemDialog.confirm({
+          window: { title: loc`Review Undo for hit ${hitIndex}` },
+          content: `<p>${loc`The old damage record has no matching target. Check the damage and Undo cards for every target of this hit.`}</p><p>${loc`Has this damage already been undone? This only updates the record.`}</p>`,
+          yes: { label: loc`Mark as undone` },
+          no: { label: loc`Keep for review`, default: true },
+          rejectClose: false
+        });
+        if (!confirmed) return;
+        const result = await getOperationJournal().resolveUnmatchedHit(entry.operationId, entry.revision);
+        if (result.status !== "ok") throw new Refusal(result.reason);
+      }
+    });
+  }
+  return controls;
+}
+
 function batchDamageControls(message, check, target, user) {
   if (!(check.attackResolution?.hits > 1 && target && (target.isOwner || user?.isGM))) return [];
   const controls = [];
@@ -2789,47 +2823,59 @@ function batchDamageControls(message, check, target, user) {
       run: async () => {
         const { applyUndo } = await import("./undo.mjs");
         const ordered = batchUndoRecords(appliedCards, target.uuid, globalThis.game?.messages ?? []);
-        for (const { card, undoMsg } of ordered) {
-          const hitIndex = card.flags.spycraft2.sourceAttack?.hitIndex ?? 1;
-          const restoreExactHit = () => applyUndo(undoMsg);
-          const journal = getOperationJournal();
-          const allEntries = Object.values((await journal.readAll())?.entries ?? {});
-          const appKey = damageApplicationKey(card.flags?.spycraft2, card.id);
-          const applicationId =
-            damageApplications(target)[appKey]?.attempt ??
-            undoMsg?.flags?.spycraft2?.undo?.damageReceipt?.attempt ??
-            null;
-          const candidates = allEntries.filter(
-            e =>
-              e?.kind === "burstAutofireApplyHit" &&
-              e.state !== "undone" &&
-              (e.damageMessageId ?? e.rollEvidence?.damageMessageId) === card.id
-          );
-          const matchingEntry = applicationId ? candidates.findLast(e => e.applicationId === applicationId) : null;
-          const incompleteApplied = candidates.some(
-            e =>
-              !e.applicationId &&
-              (e.state === "complete" ||
-                e.workCompleted === true ||
-                (e.receipts ?? []).some(r => r?.status === "complete"))
-          );
-          if (!matchingEntry && incompleteApplied) {
-            throw new Refusal(
-              loc`This hit's application record is incomplete. Review this target's cards before Undo.`
+        const restoredHits = [];
+        try {
+          for (const { card, undoMsg } of ordered) {
+            const hitIndex = card.flags.spycraft2.sourceAttack?.hitIndex ?? 1;
+            const restoreExactHit = () => applyUndo(undoMsg);
+            const journal = getOperationJournal();
+            const allEntries = Object.values((await journal.readAll())?.entries ?? {});
+            const appKey = damageApplicationKey(card.flags?.spycraft2, card.id);
+            const applicationId =
+              damageApplications(target)[appKey]?.attempt ??
+              undoMsg?.flags?.spycraft2?.undo?.damageReceipt?.attempt ??
+              null;
+            const candidates = allEntries.filter(
+              e =>
+                e?.kind === "burstAutofireApplyHit" &&
+                e.state !== "undone" &&
+                (e.damageMessageId ?? e.rollEvidence?.damageMessageId) === card.id
             );
+            const matchingEntry = applicationId ? candidates.findLast(e => e.applicationId === applicationId) : null;
+            const incompleteApplied = candidates.some(
+              e =>
+                !e.unmatchedHit &&
+                !e.applicationId &&
+                (e.state === "complete" ||
+                  e.workCompleted === true ||
+                  (e.receipts ?? []).some(r => r?.status === "complete"))
+            );
+            if (!matchingEntry && incompleteApplied) {
+              throw new Refusal(
+                loc`This hit's application record is incomplete. Review this target's cards before Undo.`
+              );
+            }
+            if (matchingEntry) {
+              const undone = await undoJournaledHitBatch(batchOpId, {
+                singleHitOperationId: matchingEntry.operationId,
+                restoreHit: restoreExactHit
+              });
+              if (undone?.status !== "undone")
+                throw new Refusal(undone?.reason || loc`Check the damage card for hit ${hitIndex} before continuing.`);
+            } else {
+              await restoreBatchEntry(restoreExactHit, {
+                kind: "burstAutofireApplyHit",
+                rollEvidence: { damageMessageId: card.id, targetUuid: target.uuid, hitIndex }
+              });
+            }
+            restoredHits.push(hitIndex);
           }
-          if (matchingEntry) {
-            const undone = await undoJournaledHitBatch(batchOpId, {
-              singleHitOperationId: matchingEntry.operationId,
-              restoreHit: restoreExactHit
-            });
-            if (undone?.status !== "undone") return undone;
-          } else {
-            await restoreBatchEntry(restoreExactHit, {
-              kind: "burstAutofireApplyHit",
-              rollEvidence: { damageMessageId: card.id, targetUuid: target.uuid, hitIndex }
-            });
-          }
+        } catch (error) {
+          if (!restoredHits.length) throw error;
+          throw new Refusal(
+            loc`Undo stopped after restoring hits ${restoredHits.join(", ")}. Check the remaining damage cards before continuing.`,
+            { cause: error }
+          );
         }
         return { status: "undone" };
       }
@@ -5817,8 +5863,7 @@ export async function applyJournaledHitBatch(
           kind: "burstAutofireApplyHit",
           meta: {
             ...(damageMessageId ? { damageMessageId } : {}),
-            hitIndex,
-            ...(entry?.applicationId ? { applicationId: entry.applicationId } : {})
+            hitIndex
           },
           rollEvidence: {
             hitIndex,
@@ -5847,12 +5892,12 @@ export async function applyJournaledHitBatch(
               throw new Refusal(loc`Hit ${hitIndex} damage application was cancelled.`);
             }
             liveOut = out;
-            const resolvedAppId =
-              entry?.applicationId ??
-              (target && damageMessageId
+            // Only a completed target receipt can identify this hit for Undo.
+            const receipt =
+              target && damageMessageId
                 ? damageApplications(target)[damageApplicationKey(entry?.card?.flags?.spycraft2, damageMessageId)]
-                    ?.attempt
-                : null);
+                : null;
+            const resolvedAppId = receipt?.state === "complete" ? receipt.attempt : null;
             if (resolvedAppId) setMeta({ applicationId: String(resolvedAppId) });
             await recordHitReceipt({
               stepId: `apply-hit-${hitIndex}`,
@@ -5993,7 +6038,7 @@ rollPipeline.register({
     const applied = appliedDamageEntries(check);
     const rolled = Number.isFinite(check.effectiveTotal) ? check.effectiveTotal : message.rolls?.[0]?.total;
     let amount = Math.max(0, Math.trunc(Number(rolled) || 0));
-    const controls = [];
+    const controls = unmatchedHitUndoControls(message, user ?? game.user);
     // A card Finished without applying: it says so, and a correction stays one quiet press away. This comes before
     // the cover steps, which a finished card no longer waits on.
     if (check.resolved && !applied.length) {

@@ -1268,3 +1268,164 @@ test("#886: assertNoMarkers still catches deliberate leaks including numbers emb
     new RegExp(`must not contain "${MARKERS.targetUuid.replace(".", "\\.")}"`)
   );
 });
+
+function oldJournalRow(operationId, fields = {}) {
+  return {
+    version: 1,
+    seq: 0,
+    touchSeq: 0,
+    entries: {
+      [operationId]: {
+        operationId,
+        eventId: operationId,
+        kind: "resolve",
+        revision: 2,
+        state: "applying",
+        reason: MARKERS.reason,
+        ...fields
+      }
+    },
+    eventIndex: { [operationId]: operationId }
+  };
+}
+
+test("#874: routine writes preserve active IDs, leases and event lookups", async () => {
+  const { world } = makeSharedWorld();
+  const store = createWorldJournalStore(world);
+  const id = "attack:resolve:future";
+  for (const state of ["claimed", "applying", "undoing"]) {
+    const data = oldJournalRow(id, { state, claimToken: "token", leaseExpiresAt: 999 });
+    const saved = await store.write(data);
+    assert.equal(saved.eventIndex[id], id);
+    assert.deepEqual(saved.entries[id], sanitizeSharedEntry(data.entries[id]));
+  }
+});
+
+test("#874: player overlays strip private fields without migrating legacy IDs", async () => {
+  const { world } = makeSharedWorld({ isGM: false, userId: "player" });
+  const store = createWorldJournalStore(world);
+  const id = "attack:resolve:old";
+  const saved = await store.write(oldJournalRow(id, { state: "interrupted" }));
+  assert.equal(saved.eventIndex[id], id);
+  assert.equal(saved.entries[id].reason, undefined);
+  assert.equal((await store.read()).entries[id].state, "interrupted");
+});
+
+test("#874: an unmatched legacy hit allows another target's Undo and explicit GC resolution", async () => {
+  const card = makeMockMessage("oldcard", { checkKind: "damage" });
+  const initial = oldJournalRow("old", {
+    kind: "burstAutofireApplyHit",
+    state: "complete",
+    rollEvidence: { damageMessageId: card.id, targetUuid: "Actor.missing", hitIndex: 1 },
+    workCompleted: true
+  });
+  const { world, state } = makeSharedWorld({ initial });
+  await migrateOperationJournal(world);
+  const journal = new OperationJournal({ store: createWorldJournalStore(world), world: () => world });
+  const key = damageApplicationKey(card.flags.spycraft2, card.id);
+  const target = {
+    uuid: "Actor.other",
+    flags: { spycraft2: { damageApplications: { [key]: { state: "undone", messageId: card.id, attempt: "other" } } } }
+  };
+  const result = await applyJournaledHitBatch([{ card, targetUuid: target.uuid }], {
+    journal,
+    target,
+    attackKey: "another",
+    applyHit: async () => {
+      target.flags.spycraft2.damageApplications[key] = { state: "complete", attempt: "new", messageId: card.id };
+      return true;
+    }
+  });
+  assert.equal(result.status, "complete");
+  const old = state.setting.entries.old;
+  assert.equal(old.state, "needsReview");
+  assert.equal(old.applicationId, undefined);
+  assert.equal(old.rollEvidence, undefined);
+  assert.equal((await journal.resolveUnmatchedHit(old.operationId, old.revision + 1)).status, "stale");
+  world.user.isGM = false;
+  assert.equal((await journal.resolveUnmatchedHit(old.operationId, old.revision)).status, "refused");
+  world.user.isGM = true;
+  assert.equal((await journal.resolveUnmatchedHit(old.operationId, old.revision)).status, "ok");
+  assert.equal(state.setting.entries.old.state, "undone");
+});
+
+test("#874: only completed damage receipts supply Burst Undo IDs, including during migration", async () => {
+  const card = makeMockMessage("damage", { checkKind: "damage" });
+  const key = damageApplicationKey(card.flags.spycraft2, card.id);
+  const target = {
+    uuid: "Actor.other",
+    flags: {
+      spycraft2: { damageApplications: { [key]: { state: "pending", messageId: card.id, attempt: "pending" } } }
+    }
+  };
+  const initial = oldJournalRow("old", {
+    kind: "burstAutofireApplyHit",
+    state: "complete",
+    rollEvidence: { damageMessageId: card.id, targetUuid: target.uuid, hitIndex: 1 }
+  });
+  const { world, state } = makeSharedWorld({ initial });
+  world.actors.set("other", target);
+  world.messages.set(card.id, card);
+  await migrateOperationJournal(world);
+  const journal = new OperationJournal({ store: createWorldJournalStore(world), world: () => world });
+  const result = await applyJournaledHitBatch([{ card, targetUuid: target.uuid, applicationId: "unverified" }], {
+    journal,
+    target,
+    attackKey: "another",
+    applyHit: async () => true
+  });
+  assert.equal(state.setting.entries[result.perHitOperations[0].operationId].applicationId, undefined);
+  assert.equal(state.setting.entries.old.applicationId, undefined);
+});
+
+test("#874: a thrown state read during cascade Undo reports already restored operations", async () => {
+  const journal = new OperationJournal({ store: createMemoryJournalStore() });
+  for (const id of ["parent", "child"]) {
+    await journal.execute({
+      operationId: id,
+      eventId: id,
+      kind: "damage",
+      parentId: id === "child" ? "parent" : null,
+      captureAfter: () => 1,
+      work: async () => true
+    });
+  }
+  const result = await journal.undo("parent", {
+    cascade: true,
+    applyRestore: async () => true,
+    readCurrentState: entry => {
+      if (entry.operationId === "parent") throw new Error("state unavailable");
+      return 1;
+    }
+  });
+  assert.equal(result.status, "needsReview");
+  assert.equal(result.operationId, "parent");
+  assert.deepEqual(
+    result.undone.map(e => e.operationId),
+    ["child"]
+  );
+  assert.match(result.reason, /state unavailable/);
+});
+
+test("#874: after reload, partial Undo identifies the restored child when parent state is unavailable", async () => {
+  const { world } = makeSharedWorld();
+  const makeJournal = () => new OperationJournal({ store: createWorldJournalStore(world), world: () => world });
+  const first = makeJournal();
+  await first.execute({
+    operationId: "root",
+    eventId: "root",
+    kind: "damage",
+    captureBefore: () => 1,
+    work: async () => true
+  });
+  await first.execute({ operationId: "hit", eventId: "hit", parentId: "root", kind: "damage", work: async () => true });
+  const reload = makeSharedWorld({ initial: await first.readAll() }).world;
+  const result = await new OperationJournal({ store: createWorldJournalStore(reload), world: () => reload }).undo(
+    "root",
+    { cascade: true, applyRestore: async () => true }
+  );
+  assert.equal(result.status, "needsReview");
+  assert.equal(result.partial, true);
+  assert.deepEqual(result.undoneOperationIds, ["hit"]);
+  assert.equal(result.operationId, "root");
+});
