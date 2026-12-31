@@ -126,7 +126,39 @@ globalThis.foundry = { utils: { randomID: () => "id" } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 await import("../module/apps/actor-prompts/index.mjs");
-const { followPoolMax } = await import("../module/apps/pool-max.mjs");
+const { followPoolMax, schedulePoolMax } = await import("../module/apps/pool-max.mjs");
+
+test("preparing an unlinked actor defers pool writes without re-entering the token actor getter", async t => {
+  const actor = new SpycraftActor();
+  actor.isToken = true;
+  const scene = { id: "scene", tokens: new Map() };
+  const users = game.users;
+  game.users = { activeGM: game.user };
+  t.after(() => (game.users = users));
+  let materialized = false;
+  let preparing = false;
+  const token = {
+    id: "token",
+    parent: scene,
+    actorLink: false,
+    get actor() {
+      assert.ok(!preparing, "re-entered token.actor during materialization");
+      if (!materialized) {
+        preparing = true;
+        schedulePoolMax(actor);
+        preparing = false;
+        materialized = true;
+      }
+      return actor;
+    }
+  };
+  actor.token = token;
+  scene.tokens.set(token.id, token);
+  game.scenes = new Map([[scene.id, scene]]);
+  assert.equal(token.actor, actor);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(actor.updates.length, 1);
+});
 
 test("pool bookkeeping ignores unsaved previews, detached database copies and removed actors, but follows a live synthetic token", async () => {
   const a = new SpycraftActor();
@@ -143,6 +175,9 @@ test("pool bookkeeping ignores unsaved previews, detached database copies and re
   tokenActor.token = token;
   scene.tokens.set(token.id, token);
   game.scenes = new Map([[scene.id, scene]]);
+  token.actor = detached;
+  assert.equal(followPoolMax(tokenActor), null, "the live token now has a different actor");
+  token.actor = tokenActor;
   assert.ok(await followPoolMax(tokenActor));
   scene.tokens.delete(token.id);
   assert.equal(followPoolMax(tokenActor), null);

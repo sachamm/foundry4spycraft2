@@ -19,8 +19,10 @@ const followed = actor => {
   if (!actor.isToken) return globalThis.game?.actors?.get?.(actor.id) === actor;
   const token = actor.token,
     scene = token?.parent;
-  return !!scene && game.scenes?.get?.(scene.id) === scene && scene.tokens?.get?.(token.id)?.actor === actor;
+  return !!scene && game.scenes?.get?.(scene.id) === scene && scene.tokens?.get?.(token.id) === token;
 };
+// Reading token.actor can itself prepare the actor. Check its identity only after preparation, before writing.
+const currentActor = actor => followed(actor) && (!actor.isToken || actor.token.actor === actor);
 
 /**
  * The plan a write left exactly as it was, by actor. The transaction around a write prepares the actor several times
@@ -31,7 +33,7 @@ const unsettled = new WeakMap();
 
 /** Write the plan for one agent. Returns the update written, or null when nothing changed. */
 export function followPoolMax(actor) {
-  if (!followed(actor) || !actor.isOwner) return null;
+  if (!currentActor(actor) || !actor.isOwner) return null;
   // Most updates move no maximum, so they are checked here without taking the character's resource lock.
   const first = planFor(actor);
   if (!Object.keys(first).length) {
@@ -42,7 +44,7 @@ export function followPoolMax(actor) {
   return queueResources(
     [actor],
     async () => {
-      if (!followed(actor) || !actor.isOwner) return null;
+      if (!currentActor(actor) || !actor.isOwner) return null;
       const patch = planFor(actor);
       if (!Object.keys(patch).length) return null;
       await actor.update({ ...patch }, { spycraft2PoolMax: true });
@@ -75,7 +77,7 @@ export function schedulePoolMax(actor) {
  */
 export function ownPoolRecord(token) {
   const actor = token?.actor;
-  if (!token || token.actorLink || !followed(actor)) return null;
+  if (!token || token.actorLink || !currentActor(actor)) return null;
   const own = token.delta?._source?.flags?.spycraft2?.[POOL_MAX_FLAG] ?? token.delta?.flags?.spycraft2?.[POOL_MAX_FLAG];
   const inherited = actor.flags?.spycraft2?.[POOL_MAX_FLAG];
   if (own || !inherited) return null;
