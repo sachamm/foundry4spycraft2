@@ -4,6 +4,7 @@
 import { test, expect } from "@playwright/test";
 import { createEnvironment } from "../lib/hbs-harness.mjs";
 import { systemCss } from "../lib/system-css.mjs";
+import { markSecondaryAttacks } from "../../module/apps/fight-presence.mjs";
 import { npcDamageBadgeText } from "../../module/apps/token-labels.mjs";
 import { npcIsSpecial } from "../../module/rules/gc/npc-state.mjs";
 import { recordOwnSubmittedStrategy } from "../../module/apps/conflict-choice.mjs";
@@ -32,11 +33,12 @@ function makeNpcContext({
   const weaponRows = Array.from({ length: weapons }, (_, i) => {
     const def = weaponDefs[i % weaponDefs.length];
     return {
-      item: { id: `w${i}`, name: def.name, system: { damage: def.damage } },
+      item: { id: `w${i}`, name: def.name, system: { damage: def.damage, equipped: i > 0 } },
       attack: { total: 4 },
       facts: def.facts
     };
   });
+  markSecondaryAttacks(weaponRows);
   const system = {
     effectiveThreatLevel: 4,
     npcType,
@@ -118,7 +120,24 @@ function makeNpcContext({
   };
 }
 
-for (const branch of [
+for (const theme of ["theme-light", "theme-dark"]) {
+  test(`NPC Play ${theme} leads with the damage save only without weapons`, async ({ page }) => {
+    for (const weapons of [0, 1]) {
+      const html = createEnvironment().render(
+        "systems/spycraft2/templates/actor/npc-sheet.hbs",
+        makeNpcContext({ weapons })
+      );
+      await page.setContent(
+        `<style>${css}</style><div class="spycraft2 sheet npc application play-mode ${theme}" style="width:480px">${html}</div>`
+      );
+      expect(await page.locator(".sc2-primary-action").count()).toBe(weapons ? 0 : 1);
+      await expect(page.locator('[data-action="npcDamageSave"]')).toHaveClass(
+        weapons ? "sc2-action" : /sc2-primary-action/
+      );
+    }
+  });
+}
+const npcBranches = [
   { name: "graded Standard NPC", special: false, graded: true, promoted: false, npcType: "standard" },
   { name: "ungraded Standard NPC", special: false, graded: false, promoted: false, npcType: "standard" },
   { name: "graded Special NPC", special: true, graded: true, promoted: false, npcType: "special" },
@@ -139,15 +158,31 @@ for (const branch of [
     npcType: "animal",
     actorName: "Bracken — Animal Partner"
   }
-]) {
-  test(`W4.3 ${branch.name} Play sheet puts Weapons & Health first, hides Edit/max tiles, and fits <= 536px at 480x640 while flat-footed`, async ({
+];
+for (const { branch, theme } of npcBranches.flatMap(branch =>
+  ["theme-light", "theme-dark"].map(theme => ({ branch, theme }))
+)) {
+  test(`W4.3 ${theme} ${branch.name} Play sheet puts Weapons & Health first, hides Edit/max tiles, and fits <= 536px at 480x640 while flat-footed`, async ({
     page
   }) => {
     await page.setViewportSize({ width: 480, height: 640 });
     const html = createEnvironment().render("systems/spycraft2/templates/actor/npc-sheet.hbs", makeNpcContext(branch));
     await page.setContent(
-      `<style>${css} body { margin: 0; font: 14px/1.4 "Signika", system-ui, sans-serif; }</style><div class="spycraft2 sheet npc application play-mode" style="width:480px"><div class="window-content" style="padding:8px">${html}</div></div>`
+      `<style>${css} body { margin: 0; font: 14px/1.4 "Signika", system-ui, sans-serif; }</style><div class="spycraft2 sheet npc application play-mode ${theme}" style="width:480px"><div class="window-content" style="padding:8px">${html}</div></div>`
     );
+    await expect(page.locator(".sheet-header")).not.toContainText("Initiative");
+    await expect(page.locator(branch.graded ? ".npc-graded-summary" : ".npc-secondary-stats")).toContainText(
+      "Initiative"
+    );
+    const controls = page.locator(
+      ".npc-saves-row button, .npc-skill-line button, .npc-special-meters button, .npc-special-meters input"
+    );
+    expect
+      .soft(await controls.evaluateAll(nodes => Math.min(...nodes.map(n => n.getBoundingClientRect().height))))
+      .toBeGreaterThanOrEqual(28);
+    expect(await page.locator(".sc2-primary-action").count()).toBe(1);
+    await expect(page.locator('[data-item-id="w1"] [data-action="rollAttack"]')).toHaveClass(/sc2-primary-action/);
+    if (!branch.special) await expect(page.locator('[data-action="npcDamageSave"]')).toHaveClass("sc2-action");
     // Play mode hides Browse/Add weapon builder buttons and keeps the lost-Defense note off its own line.
     await expect(page.locator('[data-action="browse"]')).toHaveCount(0);
     await expect(page.locator('[data-action="createItem"]')).toHaveCount(0);
@@ -387,6 +422,7 @@ test("W4.2b Agent Play consolidates multiple context lines and keeps 4 primary t
   await page.setContent(
     `<style>${css} body { margin: 0; }</style><div class="spycraft2 sheet npc application edit-mode" style="width:480px"><div class="window-content" style="padding:8px">${editSpecialHtml}</div></div>`
   );
+  await expect(page.locator(".npc-pinned")).toContainText("Initiative");
   await expect(page.locator('[name="system.vitality.value"]')).toHaveCount(1);
   await expect(page.locator('[name="system.wounds.value"]')).toHaveCount(1);
   await expect(page.locator(".npc-vulnerable-note")).toHaveText("Lost +2 Dexterity to Defense.");

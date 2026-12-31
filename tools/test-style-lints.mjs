@@ -109,3 +109,11 @@ test("no dialog hides a pre-ticked GC-agreement box (B-104, #232)", () => {
   );
   assert.deepEqual(found, [], `Hidden agreement boxes:${found.map(([at]) => `\n  ${at}`).join("")}`);
 });
+
+test("NPC spacing uses the spacing scale (5.5)", () => {
+  const css = read("styles/sheet-npc.css").replace(/\/\*[^]*?\*\//g, "");
+  for (const [, selector, declarations] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (selector.includes(".npc"))
+      assert.doesNotMatch(declarations, /(?:padding|margin|gap)[\w-]*\s*:[^;]*\dpx/, selector.trim());
+  }
+});

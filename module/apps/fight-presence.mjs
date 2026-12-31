@@ -56,3 +56,9 @@ export function primaryAttackId(rows, { endTurnPrimary = false } = {}) {
   );
   return row?.item?.id ?? "";
 }
+
+/** Set the shared weapon row's button style after attack availability is known. */
+export function markSecondaryAttacks(rows, options) {
+  const leading = primaryAttackId(rows, options);
+  for (const row of rows ?? []) row.secondaryAttack = row.item?.id !== leading;
+}

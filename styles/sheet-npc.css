@@ -1,20 +1,20 @@
 /* NPC and vehicle sheets. */
 /* ---------- NPC ---------- */
 .spycraft2.sheet.npc .npc-action-buttons button {
-  padding: 3px 10px;
+  padding: var(--sc2-space-hair) var(--sc2-space-2);
 }
 .spycraft2.npc .abilities-row {
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 6px;
+  gap: var(--sc2-space-1);
 }
 .spycraft2.npc .ability {
   min-width: 0;
-  gap: 2px;
-  padding: 4px 2px;
+  gap: var(--sc2-space-hair);
+  padding: var(--sc2-space-1) var(--sc2-space-hair);
   background: color-mix(in srgb, var(--sc2-surface-raised) 70%, transparent);
   border: 1px solid var(--sc2-rule);
   border-top: 2px solid var(--sc2-rule-strong);
-  border-radius: 2px;
+  border-radius: var(--sc2-radius);
 }
 .spycraft2.npc .ability .mod {
   font-family: var(--sc2-display);
@@ -27,7 +27,7 @@
 .spycraft2.application.npc .ability [data-action="rollAbility"] {
   min-width: 0;
   max-width: 100%;
-  padding: 0 2px;
+  padding: 0 var(--sc2-space-hair);
   background: transparent;
   border-color: transparent;
   font: 600 var(--sc2-caption-size)/1.35 var(--font-primary, sans-serif);
@@ -76,8 +76,8 @@
   margin-left: auto;
 }
 .spycraft2.sheet.npc .sheet-header {
-  gap: 6px;
-  padding-bottom: 2px;
+  gap: var(--sc2-space-1);
+  padding-bottom: var(--sc2-space-hair);
 }
 .spycraft2.sheet.npc .sheet-header .portrait {
   width: 44px;
@@ -101,26 +101,26 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 6px;
+  gap: var(--sc2-space-hair) var(--sc2-space-1);
   min-height: 30px;
-  padding: 1px 0;
+  padding: 0;
 }
 .spycraft2.sheet.npc.play-mode .sc2-weapon .name {
   flex: 1 1 auto;
   min-width: 0;
-  min-height: 28px;
-  padding: 1px 4px;
+  min-height: var(--sc2-control-compact);
+  padding: 0 var(--sc2-space-1);
   text-align: left;
   grid-column: auto;
 }
 .spycraft2.sheet.npc.play-mode .sc2-weapon .sc2-action {
-  min-height: 28px;
-  padding: 1px 6px;
+  min-height: var(--sc2-control-compact);
+  padding: 0 var(--sc2-space-1);
 }
 .spycraft2.sheet.npc.play-mode .sc2-weapon .sc2-primary-action {
   min-width: 0;
-  min-height: 28px;
-  padding: 1px 8px;
+  min-height: var(--sc2-control-compact);
+  padding: 0 var(--sc2-space-2);
 }
 .spycraft2.sheet.npc.play-mode .sc2-weapon .sc2-weapon-facts {
   flex: 0 0 auto;
@@ -132,25 +132,25 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sc2-space-2);
-  margin: 2px 0 0;
+  margin: var(--sc2-space-hair) 0 0;
 }
-.spycraft2.sheet.npc .npc-health-head .sc2-primary-action {
+.spycraft2.sheet.npc .npc-health-head [data-action="npcDamageSave"] {
   margin-left: auto;
-  min-height: 28px;
-  padding: 1px 8px;
+  min-height: var(--sc2-control-compact);
+  padding: 0 var(--sc2-space-2);
 }
 .spycraft2.sheet.npc .npc-damage-strip {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 4px;
-  margin: 1px 0;
+  gap: var(--sc2-space-hair) var(--sc2-space-1);
+  margin: 0;
 }
 .spycraft2.sheet.npc .npc-damage-strip .sc2-field {
   display: inline-flex;
   flex-direction: row;
   align-items: baseline;
-  gap: 2px;
-  padding: 1px 3px;
+  gap: var(--sc2-space-hair);
+  padding: 0 var(--sc2-space-hair);
 }
 .spycraft2.sheet.npc .npc-damage-strip .sc2-caption {
   font-size: var(--sc2-text-s);
@@ -159,8 +159,8 @@
   font-size: var(--sc2-text-s);
 }
 .spycraft2.sheet.npc .npc-special-health {
-  margin: 2px 0;
-  padding: 3px 6px;
+  margin: var(--sc2-space-hair) 0;
+  padding: var(--sc2-space-hair) var(--sc2-space-1);
   background: var(--sc2-surface-raised);
   border: 1px solid var(--sc2-rule);
   border-radius: var(--sc2-radius);
@@ -169,22 +169,22 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 6px;
+  gap: var(--sc2-space-hair) var(--sc2-space-1);
 }
 .spycraft2.sheet.npc .npc-special-meters button {
-  min-height: 26px;
-  padding: 1px 6px;
+  min-height: var(--sc2-control-compact);
+  padding: 0 var(--sc2-space-1);
   font-size: var(--sc2-text-s);
 }
 .spycraft2.sheet.npc .npc-special-meters .sc2-pair {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: var(--sc2-space-hair);
   font-size: var(--sc2-text-s);
 }
 .spycraft2.sheet.npc .npc-special-meters input[type="number"] {
   width: 3em;
-  min-height: 26px;
+  min-height: var(--sc2-control-compact);
 }
 .spycraft2.sheet.npc .npc-promoted-tag {
   display: inline-flex;
@@ -192,19 +192,19 @@
   gap: var(--sc2-space-1);
 }
 .spycraft2.sheet.npc .npc-saves-skills {
-  margin: 2px 0;
+  margin: var(--sc2-space-hair) 0;
 }
 .spycraft2.sheet.npc .npc-saves-row {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 3px;
+  gap: var(--sc2-space-hair);
   min-width: 0;
 }
 .spycraft2.sheet.npc .npc-saves-row button,
 .spycraft2.sheet.npc .npc-skill-line button {
-  min-height: 26px;
-  padding: 1px 5px;
+  min-height: var(--sc2-control-compact);
+  padding: 0 var(--sc2-space-1);
   font-size: var(--sc2-text-s);
 }
 .spycraft2.sheet.npc .npc-saves-row button {
@@ -224,21 +224,21 @@
   white-space: nowrap;
 }
 .spycraft2.sheet.npc .npc-skill-line {
-  margin: 2px 0 0;
+  margin: var(--sc2-space-hair) 0 0;
 }
 .spycraft2.sheet.npc .npc-more-actions > summary {
-  min-height: 28px;
-  padding: 2px 6px;
+  min-height: var(--sc2-control-compact);
+  padding: var(--sc2-space-hair) var(--sc2-space-1);
   cursor: pointer;
 }
 .spycraft2.sheet.npc .npc-secondary-stats {
-  margin-top: 6px;
+  margin-top: var(--sc2-space-1);
 }
 .spycraft2.sheet.npc .npc-results {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
-  gap: 6px;
-  margin: 6px 0;
+  gap: var(--sc2-space-1);
+  margin: var(--sc2-space-1) 0;
   padding: 0;
   background: transparent;
 }
@@ -248,8 +248,8 @@
 }
 .spycraft2.sheet.npc .ability {
   align-items: flex-start;
-  padding: 2px 5px;
-  gap: 1px;
+  padding: var(--sc2-space-hair) var(--sc2-space-1);
+  gap: 0;
   background: var(--sc2-surface-raised);
   border: 1px solid var(--sc2-rule);
   border-bottom: 3px solid var(--sc2-action);
@@ -263,7 +263,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--sc2-space-1) var(--sc2-space-4);
-  margin: 6px 0;
+  margin: var(--sc2-space-1) 0;
 }
 
 /* Vehicle condition: one box per failed damage save, with the breaking and destroying boxes marked. */
@@ -319,10 +319,10 @@
   gap: var(--sc2-space-1);
 }
 .spycraft2.sheet.npc.play-mode .sheet-header .summary .sc2-chip {
-  padding: 0 5px;
+  padding: 0 var(--sc2-space-1);
 }
 .spycraft2.sheet.npc.play-mode .sheet-header .summary .sc2-stamp {
-  padding: 1px 5px;
+  padding: 0 var(--sc2-space-1);
 }
 
 /* A thin NPC window: six tiles cannot hold the longest attribute names, so every tile shows its abbreviation. */
@@ -355,11 +355,11 @@
   /* Caption and value side by side, wrapping whole: two short lines at most, so the builder keeps the room. */
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 12px;
+  gap: var(--sc2-space-hair) var(--sc2-space-3);
   max-height: 4.2em;
   overflow-y: auto;
-  margin: 4px 0;
-  padding: 3px 8px;
+  margin: var(--sc2-space-1) 0;
+  padding: var(--sc2-space-hair) var(--sc2-space-2);
   font-size: var(--sc2-text-s);
   background: var(--sc2-surface-raised);
   border: 1px solid var(--sc2-rule, color-mix(in srgb, currentColor 30%, transparent));
@@ -368,7 +368,7 @@
 .spycraft2.sheet.npc .npc-pinned .sc2-field {
   display: inline-flex;
   align-items: baseline;
-  gap: 4px;
+  gap: var(--sc2-space-1);
   min-width: 0;
   white-space: nowrap;
 }
@@ -388,7 +388,7 @@
 .spycraft2.sheet.npc .npc-notes > summary {
   margin: var(--sc2-space-3) 0 var(--sc2-space-2);
   align-content: center;
-  padding: 4px 8px;
+  padding: var(--sc2-space-1) var(--sc2-space-2);
   /* The shared touch-size floor for a summary (ui-style-guide 6.6), not the section bar's own 26px. */
   min-height: 44px;
   font: 600 14px/1.4 var(--font-primary, sans-serif);
@@ -403,8 +403,8 @@
 .spycraft2.sheet.npc .npc-gc-only {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  min-height: 28px;
+  gap: var(--sc2-space-1);
+  min-height: var(--sc2-control-compact);
   margin-left: 0;
   font-size: var(--sc2-text-s);
 }
