@@ -215,6 +215,15 @@ const post = (actor, lines, options = {}) => {
   });
 };
 
+function targetedTokens(exclude) {
+  return values(game.user?.targets).filter(({ actor }) => TARGET_TYPES.includes(actor?.type) && actor.uuid !== exclude);
+}
+
+function singleAttackTarget(attacker) {
+  const tokens = targetedTokens(attacker.uuid);
+  return tokens.length === 1 ? tokens[0].actor : null;
+}
+
 /**
  * Characters and vehicles an attack or its damage can be settled against: targeted tokens first.
  * @param {object} [options]
@@ -233,7 +242,7 @@ export function targetChoices({ exclude = "", offScene = "always", include = [] 
     TARGET_TYPES.includes(actor?.type) &&
     actor.uuid !== exclude &&
     (explicit || (!actorOutOfFight(actor) && !defeated.has(actor.uuid)));
-  const targeted = values(game.user?.targets).filter(token => allowed(token.actor, true));
+  const targeted = targetedTokens(exclude);
   for (const token of targeted) actors.set(token.actor.uuid, token.actor);
   // The target an attack card already names stays choosable, seen or not: the attack was made against it.
   for (const uuid of include.filter(Boolean)) {
@@ -661,11 +670,9 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
     if (reported) input = { ...input, ...reported, baseFromReportedDefense: true };
   }
   if (input.defense === undefined && input.targetUuid === undefined) {
-    // The attacker is never its own target, and people who are not on the scene are listed only as a fallback.
-    const targeted = targetChoices({ exclude: attacker.uuid, offScene: "fallback" }).selected;
     const quick =
-      options.ask !== true && !check.attackResolution && !declared && targeted
-        ? readableTarget(fromUuidSync(targeted))
+      options.ask !== true && !check.attackResolution && !declared
+        ? readableTarget(singleAttackTarget(attacker))
         : null;
     if (quick) input = { ...input, targetUuid: quick.actor.uuid, defense: "" };
   }
@@ -2056,10 +2063,14 @@ export function scheduleUntargetedAttackRedraw(user = globalThis.game?.user, { d
   if (user?.id && globalThis.game.user.id && user.id !== globalThis.game.user.id) return false;
   const run = () => {
     untargetedRedrawTimer = null;
-    const messages = globalThis.game?.messages;
-    const list =
-      typeof messages?.values === "function" ? [...messages.values()] : Array.isArray(messages) ? messages : [];
-    for (const msg of list) {
+    const chat = globalThis.ui?.chat;
+    const ids = new Set();
+    for (const log of [chat, chat?.popout?.rendered ? chat.popout : null]) {
+      for (const row of log?.element?.querySelectorAll?.(".message[data-message-id]") ?? [])
+        ids.add(row.dataset.messageId);
+    }
+    for (const id of ids) {
+      const msg = globalThis.game.messages?.get(id);
       const check = msg?.flags?.spycraft2;
       if (
         check?.checkKind === "attack" &&
@@ -3353,13 +3364,7 @@ rollPipeline.register({
       // would overrule the GC's call.
       if (!check.attackResolution || game.user?.isGM) {
         const untargetedPrimary = !check.attackResolution && !known && !hidden;
-        const untargetedTarget =
-          untargetedPrimary && isGM
-            ? (() => {
-                const sel = targetChoices({ exclude: actor.uuid, offScene: "fallback" }).selected;
-                return sel ? fromUuidSync(sel) : null;
-              })()
-            : null;
+        const untargetedTarget = untargetedPrimary && isGM ? singleAttackTarget(actor) : null;
         const untargetedMeasured =
           untargetedPrimary && isGM ? measureAttackCover(message, check, actor, untargetedTarget) : null;
         const untargetedPick =
@@ -3370,6 +3375,14 @@ rollPipeline.register({
             : untargetedMeasured?.coverUnknown
               ? null
               : (untargetedMeasured?.grade ?? 0);
+        const resolveState = grade => ({
+          emphasis: "primary",
+          hint: loc`Spend action dice on the attack before you resolve: after a miss no more can be added.`,
+          disabled:
+            untargetedTarget && grade === null
+              ? loc`Cover could not be measured from the map. Choose a cover grade to resolve.`
+              : ""
+        });
         controls.push({
           label: check.attackResolution
             ? loc`Correct the result…`
@@ -3381,10 +3394,10 @@ rollPipeline.register({
             ? { hint: loc`Settle this attack again, with other cover, another target or a Defense you enter` }
             : known || hidden
               ? { hint: loc`Resolve this attack with cover, against another target, or against a Defense you enter` }
-              : { hint: loc`Spend action dice on the attack before you resolve: after a miss no more can be added.` }),
+              : resolveState(untargetedActive)),
           placement: "card",
           // Resolving again is a correction, not the next step: it stays available but quiet.
-          ...(check.attackResolution ? { emphasis: "quiet" } : known || hidden ? {} : { emphasis: "primary" }),
+          ...(check.attackResolution ? { emphasis: "quiet" } : {}),
           ...(untargetedPrimary && isGM
             ? {
                 inlineCover: {
@@ -3393,8 +3406,11 @@ rollPipeline.register({
                   value: untargetedActive === null ? "" : String(untargetedActive),
                   options: inlineCoverOptions(untargetedMeasured?.coverUnknown === true),
                   onChange: rawValue => {
-                    setInlineCoverPick(message, rawValue, { check, targetUuid: untargetedTarget?.uuid ?? "" });
-                    return null;
+                    const grade = setInlineCoverPick(message, rawValue, {
+                      check,
+                      targetUuid: untargetedTarget?.uuid ?? ""
+                    });
+                    return resolveState(grade);
                   }
                 }
               }
@@ -3407,8 +3423,10 @@ rollPipeline.register({
                 return refuse(loc`This attack has already been resolved. Review the current card.`);
               }
               const drawnTargetUuid = untargetedTarget?.uuid ?? "";
-              const liveTargetUuid = targetChoices({ exclude: actor.uuid, offScene: "fallback" }).selected || "";
-              const liveTarget = liveTargetUuid ? fromUuidSync(liveTargetUuid) : null;
+              const liveTarget = singleAttackTarget(actor);
+              const liveTargetUuid = liveTarget?.uuid ?? "";
+              // Carry the measured actor through settlement, even if the GC changes targets meanwhile.
+              const input = readableTarget(liveTarget) ? { targetUuid: liveTargetUuid, defense: "" } : { ask: true };
               const hadPickForOldTarget =
                 drawnTargetUuid !== liveTargetUuid && getInlineCoverPick(message, liveCheck, drawnTargetUuid) !== null;
               const livePick = getInlineCoverPick(message, liveCheck, liveTargetUuid);
@@ -3419,7 +3437,7 @@ rollPipeline.register({
                 );
               }
               if (livePick !== null) {
-                return resolveAttack(message, { cover: livePick });
+                return resolveAttack(message, { ...input, cover: livePick });
               }
               if (liveTarget) {
                 const fresh = measureAttackCover(message, liveCheck, actor, liveTarget);
@@ -3434,7 +3452,7 @@ rollPipeline.register({
                   );
                 }
               }
-              return resolveAttack(message, {});
+              return resolveAttack(message, input);
             }
             return resolveAttack(message, check.attackResolution || known || hidden ? { ask: true } : {});
           }

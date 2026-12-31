@@ -717,17 +717,24 @@ core("quickBoostControl", 9139, ctx => {
   if (!open(ctx) || !spendsActionDice(ctx) || secretView(ctx)) return null;
   const quick = cachedQuickBoost(ctx);
   if (!quick) return null;
+  const compactLabel =
+    quick.cost === null && quick.shakenLabel
+      ? loc`${quick.shakenLabel} (+${quick.rolls}d${quick.die})`
+      : quick.surcharge > 0
+        ? loc`${quick.cost} dice, ${quick.shakenLabel}`
+        : loc`1 die (+${quick.rolls}d${quick.die})`;
   if (!quick.affordable || quick.disabled) {
     return [
       {
         label: quick.label,
+        compactLabel,
         placement: "card",
         disabled: quick.disabled || loc`Not enough action dice remain.`,
         run: () => null
       }
     ];
   }
-  return card(quick.label, () => {
+  const [control] = card(quick.label, () => {
     const checkNow = validateRollBoostEligibility(actor, message, {
       rollId: quick.rollId,
       expectedCost: quick.cost
@@ -739,6 +746,7 @@ core("quickBoostControl", 9139, ctx => {
       requireAffordable: true
     });
   });
+  return [{ ...control, compactLabel }];
 });
 
 core("boostControl", 9140, ctx => {
@@ -1023,6 +1031,7 @@ core("finishControl", 9180, ctx => {
       {
         ...control,
         label: loc`Narrate and finish`,
+        compactLabel: loc`Narrate`,
         labelKey: "SPYCRAFT.RollControl.narrate",
         // Once the roller is done, narrating is the card's next step, unless another step still leads the row (rolling
         // damage, activating a critical): see `cardStepControls`.
@@ -1165,6 +1174,7 @@ function button(control, { message = null, expectedRevision = undefined } = {}) 
     element.setAttribute("data-tooltip", control.hint);
   }
   element.dataset.rollControl = control.id;
+  if (control.compactLabel) element.dataset.compactLabel = control.compactLabel;
   if (control.key) element.dataset.rollKey = control.key;
   if (Number.isSafeInteger(expectedRevision)) element.dataset.expectedRevision = String(expectedRevision);
   // A step only the GC can take: the GC's card shortcut never leaves it for the card's player.

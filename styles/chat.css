@@ -42,7 +42,8 @@
 .chat-message.sc2-card .sc2-card-token-link:is(:hover, :focus-visible) {
   text-decoration-color: currentColor;
 }
-.chat-message.sc2-card .sc2-card-target-chip {
+.chat-message.sc2-card .message-header .sc2-card-target-chip {
+  width: auto;
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;

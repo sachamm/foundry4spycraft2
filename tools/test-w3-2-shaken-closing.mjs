@@ -1,3 +1,4 @@
+import { keyOf } from "../module/i18n.mjs";
 /* This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -610,4 +611,33 @@ test("W3.2(a): bonus-only boost with requireAffordable succeeds even when ordina
     globalThis.fromUuidSync = prevFromUuid;
     globalThis.ChatMessage = prevChatMessage;
   }
+});
+
+test("#849: compact spend labels translate independently of the full label", t => {
+  const previous = globalThis.game;
+  t.after(() => {
+    globalThis.game = previous;
+  });
+  const user = { id: "u1", isGM: false };
+  const Text = {
+    [keyOf("Spend 1 action die (+{0}d{1})")]: "Roll {0}d{1}",
+    [keyOf("1 die (+{0}d{1})")]: "d{1} × {0}",
+    [keyOf("{0} dice, {1}")]: "{1} ({0})"
+  };
+  globalThis.game = { user, combat: null, actors: [], i18n: { translations: { SPYCRAFT: { Text } } } };
+  const message = makeMessage();
+  const quick = shakenGrade =>
+    rollPipeline
+      .chatControls({
+        message,
+        check: message.flags.spycraft2,
+        actor: makeAgent({ dice: 2, shakenGrade }),
+        user,
+        checkKind: "skill"
+      })
+      .find(c => c.id === "quickBoostControl");
+  assert.equal(quick(1).label, "Roll 1d4");
+  assert.equal(quick(1).compactLabel, "d4 × 1");
+  assert.equal(quick(2).compactLabel, "Shaken II (2)");
+  assert.equal(quick(4).compactLabel, "Shaken IV (+1d4)");
 });

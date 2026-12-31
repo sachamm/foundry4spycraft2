@@ -39,29 +39,11 @@ function compactSpendButtonLabel(btn) {
   if (!btn || btn.dataset?.sc2CompactLabel) return;
   const full = btn.textContent.trim();
   if (!full) return;
-  let compact = "";
   const id = btn.dataset?.rollControl;
-  if (id === "quickBoostControl") {
-    const priced = full.match(/^Spend (\d+) action (?:die|dice) \((\+[^)]+)\)(?:,\s*(Shaken [IVX]+)\s*\+\d+)?$/i);
-    if (priced) {
-      const [, count, dice, shaken] = priced;
-      const unit = count === "1" ? "die" : "dice";
-      compact = shaken ? `${count} ${unit}, ${shaken}` : `${count} ${unit} (${dice})`;
-    } else {
-      const barred = full.match(/^Spend action die \((\+[^)]+)\),\s*(Shaken [IVX]+)$/i);
-      if (barred) compact = `${barred[2]} (${barred[1]})`;
-    }
-  } else if (id === "boostControl" && full === "Spend action dice…") {
-    compact = loc`Spend dice…`;
-  } else if (id === "generousControl" && full === "Generous teammate die") {
-    compact = loc`Teammate die`;
-  } else if (id === "confirmControl" && full === "Confirm result") {
-    compact = loc`Confirm`;
-  } else if (id === "confirmControl" && full === "Waits for the GC to confirm") {
-    compact = loc`Awaits GC`;
-  } else if (id === "finishControl" && full === "Narrate and finish") {
-    compact = loc`Narrate`;
-  }
+  let compact = btn.dataset?.compactLabel;
+  if (id === "boostControl" && !btn.classList.contains("sc2-split-more")) compact = loc`Spend dice…`;
+  if (id === "generousControl") compact = loc`Teammate die`;
+  if (id === "confirmControl") compact = btn.disabled ? loc`Awaits GC` : loc`Confirm`;
   if (!compact || compact === full) return;
   btn.dataset.sc2CompactLabel = "true";
   const reason = btn.dataset.tooltip || full;
@@ -404,17 +386,7 @@ export function compactChatCard(message, html) {
         if (SPEND_CLOSE_IDS.has(btn.dataset?.rollControl)) btn.dataset.sc2SpendClose = "true";
         compactSpendButtonLabel(btn);
       }
-      if (
-        buttons.length >= 4 &&
-        buttons.some(
-          btn =>
-            btn.dataset?.rollControl === "confirmControl" ||
-            !SPEND_CLOSE_IDS.has(btn.dataset?.rollControl) ||
-            /Shaken/i.test(btn.textContent)
-        )
-      ) {
-        row.classList.add("sc2-spend-close-tight");
-      }
+      if (buttons.length >= 4) row.classList.add("sc2-spend-close-tight");
     }
   }
   const flavor = html.querySelector(".message-header .flavor-text");
