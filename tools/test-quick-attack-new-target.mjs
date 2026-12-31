@@ -670,3 +670,49 @@ test("#902 Agent sheet and NPC sheet Shift-click with no single target pass quic
     "NPC sheet emits exactly one No single target notice"
   );
 });
+
+test("#896 quick attacks use tracked Brace over remembered surface and respect opting out", async t => {
+  const { hero, weapon, tokA, world } = setupScene(t);
+  game.user.targets = new Set([tokA]);
+  game.combat = { started: true, id: "fight" };
+  hero.flags.spycraft2.brace = { combatId: "fight", weaponId: weapon.id, surface: true };
+  rememberChoices(choiceKey("attack", hero, weapon.id), { stableSurface: false });
+  const opts = quickAttackOptions(hero, weapon);
+  assert.equal(opts.quickEntered.stableSurface, false);
+  const shot = await hero.rollAttack(weapon, opts);
+  assert.equal(shot.flags.spycraft2.attackContext.braceBonus, 1);
+  const declined = await hero.rollAttack(weapon, { ...opts, braced: false });
+  assert.equal(declined.flags.spycraft2.attackContext.braced, false);
+  assert.equal(world.dialogs.length, 0);
+});
+
+test("#896 opening the attack dialog restores the tracked surface after old choices", async t => {
+  const { restoreAttackChoices } = await import("../module/apps/actor-prompts/attack-rolls.mjs");
+  const { hero, weapon, targetA } = setupScene(t);
+  game.combat = { started: true, id: "fight" };
+  hero.flags.spycraft2.brace = { combatId: "fight", weaponId: weapon.id, surface: true };
+  rememberChoices(choiceKey("attack", hero, weapon.id), { stableSurface: false });
+  const prev = { document: globalThis.document, CSS: globalThis.CSS };
+  t.after(() => Object.assign(globalThis, prev));
+  globalThis.CSS = { escape: s => s };
+  globalThis.document = { createElement: () => ({ dataset: {}, append() {}, addEventListener() {} }) };
+  const surface = {
+    name: "stableSurface",
+    type: "checkbox",
+    checked: true,
+    closest: () => null,
+    getAttribute: () => "",
+    dispatchEvent() {}
+  };
+  const brace = { checked: true };
+  const root = {
+    querySelector: s => (s.includes("stableSurface") ? surface : s.includes("braced") ? brace : null),
+    prepend() {}
+  };
+  restoreAttackChoices(root, hero, weapon, {}, targetA.uuid);
+  assert.equal(surface.checked, true);
+  assert.equal(brace.checked, true);
+  restoreAttackChoices(root, hero, weapon, { stableSurface: false, braced: false }, targetA.uuid);
+  assert.equal(surface.checked, false);
+  assert.equal(brace.checked, false);
+});

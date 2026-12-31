@@ -316,6 +316,11 @@
   min-height: var(--sc2-control);
   padding: 3px 12px;
 }
+.spycraft2.sheet .sc2-weapon .sc2-action[aria-pressed="true"] {
+  background: var(--sc2-action-tint);
+  border-color: var(--sc2-action);
+  text-decoration: underline;
+}
 .spycraft2.sheet .sc2-weapon .ammo {
   font-family: var(--sc2-display);
   font-weight: 700;

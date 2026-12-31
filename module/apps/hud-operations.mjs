@@ -303,8 +303,8 @@ export async function commitHudAttack(actor, stamp, cost, post, validate) {
   }
 }
 
-/** The target is settled before taking the actor lock. Only this receipt can be rolled back. */
-export async function commitHudAim(actor, stamp, aim, validate) {
+/** Aim and Brace reserve their own pips before writing the stance. Only this receipt can be rolled back. */
+export async function commitHudStance(actor, stamp, state, validate, key = "aim") {
   const { spendTurnAction, clearActionFlatFooted } = await import("./gc/combat.mjs");
   return queueResources(
     [actor],
@@ -312,9 +312,14 @@ export async function commitHudAim(actor, stamp, aim, validate) {
       validate();
       const combat = actor.participatingCombat,
         c = combat?.combatant,
-        cost = aim.actionCost,
+        cost = state.actionCost,
         need = cost === "full" ? 2 : 1;
-      const stale = () => new Refusal(loc`The turn or Aim cost changed. Choose the target again on the current turn.`);
+      const stale = () =>
+        new Refusal(
+          key === "brace"
+            ? loc`The fight changed. Choose again.`
+            : loc`The turn or Aim cost changed. Choose the target again on the current turn.`
+        );
       const current = () =>
         stamp &&
         canUse(actor) &&
@@ -330,17 +335,17 @@ export async function commitHudAim(actor, stamp, aim, validate) {
         !triggeredReadied(c, combat);
       if (!current() || stamp.halfActionsLeft < need) throw stale();
       const before = snapshot(actor),
-        label = loc`Aim`;
-      const read = () => actor.getFlag("spycraft2", "aim");
+        label = key === "brace" ? loc`Brace` : loc`Aim`;
+      const read = () => actor.getFlag("spycraft2", key);
       const prior = structuredClone(read());
       const id = globalThis.foundry?.utils?.randomID?.() ?? globalThis.crypto.randomUUID();
-      const next = { ...aim, actionReceipt: { ...aim.actionReceipt, receiptId: id } };
+      const next = { ...state, actionReceipt: { ...state.actionReceipt, receiptId: id } };
       const matches = () =>
         Object.entries(next).every(([key, value]) => JSON.stringify(read()?.[key]) === JSON.stringify(value));
       const actions = () => c.flags?.spycraft2?.actions;
       const paid = () =>
         actions()?.round === stamp.round &&
-        Array.from({ length: need }, (_, i) => aim.actionReceipt.firstPip + i).every(
+        Array.from({ length: need }, (_, i) => state.actionReceipt.firstPip + i).every(
           i => actions().reservations?.[i] === id
         );
       let recorded;
@@ -348,11 +353,11 @@ export async function commitHudAim(actor, stamp, aim, validate) {
         const payment = await spendTurnAction(c, cost, { label, reservation: id });
         if (!payment?.ok || !current() || !paid() || JSON.stringify(read()) !== JSON.stringify(prior)) throw stale();
         recorded = snapshot(actor).combatants;
-        await actor.setFlag("spycraft2", "aim", structuredClone(next));
+        await actor.setFlag("spycraft2", key, structuredClone(next));
         if (!current() || !paid() || !matches()) throw stale();
       } catch (error) {
         try {
-          if (matches()) await actor.update(recordReplacementPatch("flags.spycraft2.aim", prior, read()));
+          if (matches()) await actor.update(recordReplacementPatch("flags.spycraft2." + key, prior, read()));
         } finally {
           await refundReservation(c, stamp.round, id);
         }

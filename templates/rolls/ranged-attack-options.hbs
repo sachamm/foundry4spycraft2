@@ -57,9 +57,9 @@
   <label><input type="checkbox" name="aimed"{{#if aimed}} checked{{/if}} /> {{localize "SPYCRAFT.RollDialog.Ranged.Aimed"}}</label>
   {{sc2slot 140 150}}
   {{#if firearm}}
-    <label><input type="checkbox" name="braced" /> {{localize "SPYCRAFT.RollDialog.Ranged.Braced"}}</label>
+    <label><input type="checkbox" name="braced"{{#if braced}} checked{{/if}} /> {{localize "SPYCRAFT.RollDialog.Ranged.Braced"}}</label>
     <p class="hint sc2-option-hint">{{localize "SPYCRAFT.RollDialog.Ranged.BracedHint"}}</p>
-    <label><input type="checkbox" name="stableSurface" /> {{localize "SPYCRAFT.RollDialog.Ranged.StableSurface"}}</label>
+    <label><input type="checkbox" name="stableSurface"{{#if stableSurface}} checked{{/if}} /> {{localize "SPYCRAFT.RollDialog.Ranged.StableSurface"}}</label>
     <p class="hint sc2-option-hint">{{localize "SPYCRAFT.RollDialog.Ranged.StableSurfaceHint"}}</p>
   {{/if}}
   {{sc2slot 150 170}}

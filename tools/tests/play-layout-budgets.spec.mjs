@@ -34,6 +34,10 @@ function makeNpcContext({
     const def = weaponDefs[i % weaponDefs.length];
     return {
       item: { id: `w${i}`, name: def.name, system: { damage: def.damage, equipped: i > 0 } },
+      brace:
+        i === 1
+          ? { id: "w1", label: "Brace", ariaLabel: "Brace with Suppressed SMG (half action)", taken: false }
+          : null,
       attack: { total: 4 },
       facts: def.facts
     };
@@ -223,6 +227,7 @@ for (const { branch, theme } of npcBranches.flatMap(branch =>
         throughActionsHeight: Math.round(actions.bottom - top)
       };
     });
+    await expect(page.locator('[data-action="takeBrace"]')).toHaveAttribute("aria-pressed", "false");
     expect(metrics.weaponsBeforeAbilities).toBe(true);
     expect(metrics.dispositionOnSavesRow).toBe(true);
     expect(metrics.throughActionsHeight).toBeLessThanOrEqual(536);
@@ -361,7 +366,8 @@ test("W4.2b Agent Play consolidates multiple context lines and keeps 4 primary t
       {
         item: { id: "w1", name: "Walther PPK", system: { damage: "1d10+1" } },
         attack: { total: 6 },
-        aim: { id: "w1", label: "Aim", ariaLabel: "Aim Walther PPK", taken: false },
+        brace: { id: "w1", label: "Brace", ariaLabel: "Brace with Walther PPK (half action)", taken: true },
+        aim: { id: "w1", label: "Aim (half action)", ariaLabel: "Aim with Walther PPK (half action)", taken: false },
         shots: { loaded: 7, capacity: 7, empty: false },
         facts: "20 ft · 20"
       },
@@ -393,6 +399,7 @@ test("W4.2b Agent Play consolidates multiple context lines and keeps 4 primary t
   // Aim stays strictly on weapon rows, never duplicated in the top turn strip.
   await expect(page.locator('.play-turn-primary [data-action="takeAim"]')).toHaveCount(0);
   await expect(page.locator('.dashboard-weapons [data-action="takeAim"]')).toHaveCount(1);
+  await expect(page.locator('.dashboard-weapons [data-action="takeBrace"]')).toHaveAttribute("aria-pressed", "true");
   // Extra contexts collapse cleanly under "2 waiting".
   await expect(page.locator(".sc2-extra-context > summary")).toHaveText("2 waiting");
   // Strictly 1 .sc2-primary-action in the Play region.
@@ -558,7 +565,8 @@ test("Agent Play active Dramatic Conflict strip keeps base + context within 594p
       {
         item: { id: "w1", name: "Walther PPK", system: { damage: "1d10+1" } },
         attack: { total: 6 },
-        aim: { id: "w1", label: "Aim", ariaLabel: "Aim Walther PPK", taken: false },
+        brace: { id: "w1", label: "Brace", ariaLabel: "Brace with Walther PPK (half action)", taken: false },
+        aim: { id: "w1", label: "Aim (half action)", ariaLabel: "Aim with Walther PPK (half action)", taken: false },
         shots: { loaded: 7, capacity: 7, empty: false },
         facts: "20 ft · 20"
       },
