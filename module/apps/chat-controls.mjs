@@ -891,6 +891,7 @@ core("confirmControl", 9170, ctx => {
       return [
         {
           label: loc`Waits for the GC to confirm`,
+          compactLabel: loc`Awaits GC`,
           labelKey: "SPYCRAFT.RollControl.confirmWaitsForGC",
           placement: "card",
           disabled: loc`An attack's result is settled by the GC against the target's Defense, threat or error included.`,

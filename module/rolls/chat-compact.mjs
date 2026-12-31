@@ -43,7 +43,7 @@ function compactSpendButtonLabel(btn) {
   let compact = btn.dataset?.compactLabel;
   if (id === "boostControl" && !btn.classList.contains("sc2-split-more")) compact = loc`Spend dice…`;
   if (id === "generousControl") compact = loc`Teammate die`;
-  if (id === "confirmControl") compact = btn.disabled ? loc`Awaits GC` : loc`Confirm`;
+  if (id === "confirmControl") compact ??= loc`Confirm`;
   if (!compact || compact === full) return;
   btn.dataset.sc2CompactLabel = "true";
   const reason = btn.dataset.tooltip || full;
