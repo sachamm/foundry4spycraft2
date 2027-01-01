@@ -25,7 +25,7 @@ jobs:
       checks: write
     steps:
       - name: Record the OIDC attestation
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
         with:
           script: |
             const token = await core.getIDToken('sachamm-auto-merge-ci-attestation');
@@ -51,7 +51,7 @@ jobs:
           persist-credentials: false
       - name: Verify PR CI snapshot
         if: github.event_name == 'pull_request'
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
         with:
           script: |
             function verifyPrCiBinding(commitObject, pullRequest) {
@@ -113,7 +113,7 @@ jobs:
           persist-credentials: false
       - name: Verify PR CI snapshot
         if: github.event_name == 'pull_request'
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
         with:
           script: |
             function verifyPrCiBinding(commitObject, pullRequest) {
