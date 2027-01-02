@@ -1326,9 +1326,31 @@
 .spycraft2.sheet.agent .play-dashboard .dashboard-skills .tool-actions {
   padding: 2px 0;
 }
-.spycraft2.sheet.agent .play-dashboard .dashboard-skills .tool-actions > .sc2-action {
+.spycraft2.sheet.agent .play-dashboard .dashboard-skills .tool-actions > .sc2-action,
+.spycraft2.sheet.agent .play-dashboard .dashboard-skills .tool-actions > .sc2-split-skill > .sc2-action {
   min-height: 28px;
   padding: 2px 8px;
+}
+.spycraft2.sheet.agent .play-dashboard .dashboard-skills .sc2-split-skill {
+  display: inline-flex;
+  align-items: stretch;
+  max-width: 100%;
+}
+.spycraft2.sheet.agent .play-dashboard .dashboard-skills .sc2-split-skill > .sc2-roll {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.spycraft2.sheet.agent .play-dashboard .dashboard-skills .sc2-split-skill > .sc2-split-more {
+  min-width: 26px;
+  padding: 2px 6px;
+  border-left: 1px solid var(--sc2-rule-strong);
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+@media (pointer: coarse) {
+  .spycraft2.sheet.agent .play-dashboard .dashboard-skills .sc2-split-skill > .sc2-split-more {
+    min-width: 28px;
+  }
 }
 .spycraft2.sheet.agent .play-dashboard .sc2-more-turn-actions > summary {
   display: inline-flex;

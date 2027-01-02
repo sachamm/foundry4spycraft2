@@ -12,7 +12,31 @@
   {{#if severalRestraints}}<label><input name="grappleAllSourcesConfirmed" type="checkbox" data-sc2-choice /> {{localize "SPYCRAFT.RollDialog.Skill.SameGrapple"}}</label>{{/if}}
   {{sc2slot 40 50}}
   <label>{{localize "SPYCRAFT.RollDialog.Skill.Check"}} <select name="check">{{sc2slot 50 60}}{{{choices}}}{{sc2slot 60 70}}</select></label>
+  <template data-sc2-improvised-note>
+    <label class="sc2-improvised-note">{{localize "SPYCRAFT.RollDialog.Skill.ImprovisedNote"}} <input type="text" name="improvisedNote" maxlength="160" placeholder="{{localize 'SPYCRAFT.RollDialog.Skill.ImprovisedNotePlaceholder'}}" /></label>
+  </template>
   <label>{{localize "SPYCRAFT.RollDialog.Skill.Attribute"}} <select name="ability">{{sc2slot 70 80}}{{{abilities}}}{{sc2slot 80 90}}</select></label>
+  <p class="hint sc2-custom-ability-note" hidden></p>
+  <template data-sc2-var-error>
+    <label class="sc2-var-error-field">
+      {{localize "SPYCRAFT.RollDialog.Skill.BaseError"}}
+      <input
+        type="text"
+        name="baseErrorOverride"
+        placeholder="{{localize 'SPYCRAFT.RollDialog.Skill.BaseErrorPlaceholder'}}"
+      />
+    </label>
+  </template>
+  <template data-sc2-custom-mode>
+    <label class="sc2-custom-mode-field">
+      {{localize "SPYCRAFT.RollDialog.Skill.CheckMode"}}
+      <select name="customMode">
+        <option value="">{{localize "SPYCRAFT.RollDialog.Skill.ChooseMode"}}</option>
+        <option value="Active">{{localize "SPYCRAFT.RollDialog.Skill.ModeActive"}}</option>
+        <option value="Secret">{{localize "SPYCRAFT.RollDialog.Skill.ModeSecret"}}</option>
+      </select>
+    </label>
+  </template>
   <section class="sc2-modifier-pills-slot" data-sc2-pill-strip></section>
   {{sc2slot 90 100}}
   {{#if analysisTasks}}<details><summary>{{localize "SPYCRAFT.RollDialog.Skill.ComplexAnalysis"}}</summary>{{/if}}
@@ -81,6 +105,7 @@
     {{sc2slot 500 510}}
   </details>{{else}}{{sc2slot 500 510}}{{/if}}
   {{#if show.gear}}<details><summary>{{localize "SPYCRAFT.RollDialog.Skill.GearSection"}}</summary>
+    <div class="sc2-gear-requirements" data-sc2-gear-requirements hidden></div>
     <label>{{localize "SPYCRAFT.RollDialog.Skill.GearStatus"}} <select name="gearStatus">
       <option value="unknown"{{#unless (sc2eq gearStatusDefault "available")}}{{#unless (sc2eq gearStatusDefault "missing")}} selected{{/unless}}{{/unless}}>{{localize "SPYCRAFT.RollDialog.Skill.GearUnknown"}}</option>
       <option value="available"{{#if (sc2eq gearStatusDefault "available")}} selected{{/if}}>{{localize "SPYCRAFT.RollDialog.Skill.GearAvailable"}}</option>
@@ -266,6 +291,9 @@
   {{#if paralyzed}}<label><input type="checkbox" name="purelyMentalConfirmed" data-sc2-choice /> {{localize "SPYCRAFT.RollDialog.Skill.PurelyMental"}}</label>{{/if}}
   {{sc2slot 970 980}}
   <label>{{localize "SPYCRAFT.RollDialog.Skill.Modifier"}} <input type="number" name="modifier" value="0" /></label>
+  <template data-sc2-override-optin>
+    <label class="sc2-override-optin"><input type="checkbox" name="overrideRuleBlocks" /> {{localize "SPYCRAFT.RollDialog.Skill.OverrideRuleBlocks"}}</label>
+  </template>
   <label><input type="checkbox" name="secret" /> {{localize "SPYCRAFT.RollDialog.Skill.Secret"}}</label>
   {{#if canShowAll}}
     <button type="button" class="sc2-quiet-action sc2-gc-show-all" data-sc2-show-all aria-pressed="false">{{localize "SPYCRAFT.RollDialog.Skill.ShowAllOptions"}} <span class="sc2-gc-badge">GC</span></button>

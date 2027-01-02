@@ -237,33 +237,50 @@ export async function runGate4PlayerBudgetChecks({ gcPage, player1Page, fixtures
         }
         await clickTracked(player1Page, gearSkillBtn, counter, "shift-gear-skill", { modifiers: ["Shift"] });
 
+        const micro = player1Page.locator(".sc2-skill-micro:popover-open").last();
         const dlg = player1Page.locator("dialog[open]:not(.closing)").last();
-        await dlg.waitFor({ state: "visible", timeout: 6000 }).catch(() => {});
-        const dialogOpened = (await dlg.count()) > 0 && (await dlg.isVisible().catch(() => false));
-        if (!dialogOpened) {
-          await readDomAccounting(player1Page);
-          return {
-            status: "fail",
-            reason: "Precondition not observed: unanswered gear-status dialog did not open for Electronics."
-          };
+        await Promise.race([
+          micro.waitFor({ state: "visible", timeout: 6000 }).catch(() => {}),
+          dlg.waitFor({ state: "visible", timeout: 6000 }).catch(() => {})
+        ]);
+        const microOpened = (await micro.count()) > 0 && (await micro.isVisible().catch(() => false));
+        if (microOpened) {
+          const haveItBtn = micro.locator(".sc2-skill-micro-actions button").first();
+          if ((await haveItBtn.count()) === 0) {
+            await readDomAccounting(player1Page);
+            return {
+              status: "fail",
+              reason: "Precondition not observed: answer button missing in Electronics gear micro-popover."
+            };
+          }
+          await clickTracked(player1Page, haveItBtn, counter, "answer-gear-micro");
+        } else {
+          const dialogOpened = (await dlg.count()) > 0 && (await dlg.isVisible().catch(() => false));
+          if (!dialogOpened) {
+            await readDomAccounting(player1Page);
+            return {
+              status: "fail",
+              reason: "Precondition not observed: unanswered gear micro-popover or dialog did not open for Electronics."
+            };
+          }
+          const gearSel = dlg.locator('select[name="gearStatus"]').first();
+          if ((await gearSel.count()) === 0 || !(await gearSel.isVisible().catch(() => false))) {
+            await readDomAccounting(player1Page);
+            return {
+              status: "fail",
+              reason: 'Precondition not observed: select[name="gearStatus"] missing in Electronics gear dialog.'
+            };
+          }
+          await selectTracked(player1Page, gearSel, "available", counter, "select-gear-status");
+          const rollBtn = dlg
+            .locator('footer button[type="submit"]:not([data-action="cancel"]), footer button[data-action="ok"]')
+            .last();
+          if ((await rollBtn.count()) === 0) {
+            await readDomAccounting(player1Page);
+            return { status: "fail", reason: "Precondition not observed: submit button missing in gear skill dialog." };
+          }
+          await clickTracked(player1Page, rollBtn, counter, "submit-gear-skill");
         }
-        const gearSel = dlg.locator('select[name="gearStatus"]').first();
-        if ((await gearSel.count()) === 0 || !(await gearSel.isVisible().catch(() => false))) {
-          await readDomAccounting(player1Page);
-          return {
-            status: "fail",
-            reason: 'Precondition not observed: select[name="gearStatus"] missing in Electronics gear dialog.'
-          };
-        }
-        await selectTracked(player1Page, gearSel, "available", counter, "select-gear-status");
-        const rollBtn = dlg
-          .locator('footer button[type="submit"]:not([data-action="cancel"]), footer button[data-action="ok"]')
-          .last();
-        if ((await rollBtn.count()) === 0) {
-          await readDomAccounting(player1Page);
-          return { status: "fail", reason: "Precondition not observed: submit button missing in gear skill dialog." };
-        }
-        await clickTracked(player1Page, rollBtn, counter, "submit-gear-skill");
 
         await player1Page
           .waitForFunction(

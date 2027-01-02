@@ -98,10 +98,13 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
   if (methodLabel) root.insertBefore(methodLabel, advanced);
   const quick = doc.createElement("div");
   quick.className = "sc2-skill-quick";
-  for (const name of ["check", "ability", "method", "modifier", "secret"]) {
+  for (const name of ["check", "improvisedNote", "ability", "method", "modifier", "secret"]) {
     const control = root.querySelector(`[name="${name}"]`);
     if (control) quick.append(control.closest("label") ?? control);
   }
+  const customAbilityNote = root.querySelector(".sc2-custom-ability-note");
+  const abilityLabelEl = quick.querySelector('[name="ability"]')?.closest("label");
+  if (customAbilityNote && abilityLabelEl) abilityLabelEl.after(customAbilityNote);
   // 1-line Auto-spend stepper (W2.4a): stays compact inside the quick area with expandable tooltip detail.
   const autoSpend = root.querySelector("[data-sc2-auto-spend]");
   if (autoSpend) {
@@ -295,28 +298,199 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
   }
   const submit = dialog.element.querySelector('[data-action="ok"]');
   const ability = root.querySelector('[name="ability"]');
+  const improvisedTpl = root.querySelector("template[data-sc2-improvised-note]");
+  const varErrorTpl = root.querySelector("template[data-sc2-var-error]");
+  const customModeTpl = root.querySelector("template[data-sc2-custom-mode]");
+  const overrideTpl = root.querySelector("template[data-sc2-override-optin]");
+  let overrideLabel = null;
+  let overrideBox = null;
+  const ensureOverrideOptin = refusal => {
+    if (!overrideTpl) return;
+    if (!overrideLabel) {
+      overrideLabel = overrideTpl.content.firstElementChild?.cloneNode(true) ?? null;
+      overrideBox = overrideLabel?.querySelector('input[name="overrideRuleBlocks"]') ?? null;
+      overrideBox?.addEventListener("change", () => updateSubmitLabel());
+    }
+    if (overrideLabel && refusal && refusal.nextElementSibling !== overrideLabel) refusal.after(overrideLabel);
+  };
+  const removeOverrideOptin = () => {
+    if (overrideBox) overrideBox.checked = false;
+    overrideLabel?.remove();
+    overrideLabel = null;
+    overrideBox = null;
+  };
+  const syncImprovisedField = () => {
+    const selected = checks.find(row => row.id === check.value);
+    if (improvisedTpl) {
+      const existing = root.querySelector("label.sc2-improvised-note");
+      if (check.value === "general") {
+        if (!existing) {
+          const el = improvisedTpl.content.firstElementChild?.cloneNode(true);
+          const anchor = detail.parentElement ? detail : (check.closest("label") ?? check);
+          if (el) anchor.after(el);
+        }
+      } else if (existing) {
+        existing.remove();
+      }
+    }
+    if (varErrorTpl) {
+      const existing = root.querySelector("label.sc2-var-error-field");
+      const needsVarError = ["decipher", "bribe", "cover-up"].includes(selected?.id ?? "");
+      if (needsVarError) {
+        if (!existing) {
+          const el = varErrorTpl.content.firstElementChild?.cloneNode(true);
+          const anchor = customAbilityNote?.parentElement ? customAbilityNote : (ability?.closest("label") ?? check);
+          if (el) anchor.after(el);
+        }
+      } else if (existing) {
+        existing.remove();
+      }
+    }
+    if (customModeTpl) {
+      const existing = root.querySelector("label.sc2-custom-mode-field");
+      const needsMode = /Active or Secret/i.test(selected?.mode ?? "");
+      if (needsMode) {
+        if (!existing) {
+          const el = customModeTpl.content.firstElementChild?.cloneNode(true);
+          const anchor =
+            root.querySelector("label.sc2-var-error-field") ??
+            (customAbilityNote?.parentElement ? customAbilityNote : (ability?.closest("label") ?? check));
+          if (el) anchor.after(el);
+        }
+      } else if (existing) {
+        existing.remove();
+      }
+    }
+  };
+  let userPickedAbility = false;
+  ability?.addEventListener("change", event => {
+    if (event?.isTrusted !== false) userPickedAbility = true;
+    updateAbilityNote();
+  });
   // One line under the select says what the chosen check uses, so the options themselves stay short names.
   const checkHost = check.closest("label") ?? check;
   const detail = root.querySelector('.sc2-check-detail[data-sc2-detail-for="check"]') ?? doc.createElement("p");
   detail.className = "hint sc2-check-detail";
   detail.dataset.sc2DetailFor = "check";
   checkHost.after(detail);
+  function updateAbilityNote() {
+    if (!customAbilityNote || !ability) return;
+    const selected = checks.find(row => row.id === check.value);
+    const usual = selected?.attributes ?? [];
+    const custom = Boolean(selected && !selected.improvised && usual.length && !usual.includes(ability.value));
+    if (custom) {
+      customAbilityNote.textContent = loc`Using ${ability.value.toUpperCase()} instead of ${usual.map(a => a.toUpperCase()).join("/")} — noted on the chat card.`;
+      customAbilityNote.hidden = false;
+    } else {
+      customAbilityNote.textContent = "";
+      customAbilityNote.hidden = true;
+    }
+  }
+  function updateSubmitLabel() {
+    if (!submit) return;
+    const name = check.selectedOptions[0]?.textContent.replace(/ · [^·]*$/, "") ?? "check";
+    const method = root.querySelector('[name="method"]')?.value ?? "roll";
+    const anyway = Boolean(overrideBox?.checked);
+    const label = anyway
+      ? method === "take10"
+        ? loc`Take 10 anyway: ${name}`
+        : method === "take20"
+          ? loc`Take 20 anyway: ${name}`
+          : loc`Roll anyway: ${name}`
+      : method === "take10"
+        ? loc`Take 10: ${name}`
+        : method === "take20"
+          ? loc`Take 20: ${name}`
+          : loc`Roll ${name}`;
+    submit.textContent = label;
+    submit.setAttribute("aria-label", label);
+    submit.dataset.tooltip = label;
+  }
   function update() {
     detail.textContent = check.selectedOptions[0]?.dataset.detail ?? "";
     detail.hidden = !detail.textContent;
     const selected = checks.find(row => row.id === check.value);
+    syncImprovisedField();
     if (ability && selected) {
-      for (const option of ability.options) option.disabled = !selected.attributes.includes(option.value);
-      if (!selected.attributes.includes(ability.value)) ability.value = selected.attributes[0];
-      // Hide locked single-attribute selects (W2.4a) while keeping the select enabled so FormData submits it.
+      // Never disable or hide attributes: all 6 attributes stay selectable (Usual first, Other second).
+      const usual = selected.attributes ?? [];
+      const currentVal = ability.value;
+      const usualGroup = ability.querySelector("optgroup[data-sc2-usual-abilities]");
+      const otherGroup = ability.querySelector("optgroup[data-sc2-other-abilities]");
+      if (usualGroup && otherGroup) {
+        const allOpts = [...ability.querySelectorAll("option")];
+        const byVal = new Map(allOpts.map(o => [o.value, o]));
+        for (const a of ["str", "dex", "con", "int", "wis", "cha"]) {
+          const opt = byVal.get(a);
+          if (!opt) continue;
+          opt.disabled = false;
+          (usual.includes(a) ? usualGroup : otherGroup).append(opt);
+        }
+        otherGroup.hidden = otherGroup.children.length === 0;
+      } else {
+        for (const option of ability.options) option.disabled = false;
+      }
+      if (!userPickedAbility && usual.length && !usual.includes(currentVal)) ability.value = usual[0];
+      else if (currentVal) ability.value = currentVal;
       const abilityHost = ability.closest("label");
-      if (abilityHost) abilityHost.hidden = selected.attributes.length <= 1;
+      if (abilityHost) abilityHost.hidden = false;
+      updateAbilityNote();
     }
-    if (typeof gearDefaultFor === "function" && !gearEdited && gearStatusEl) {
+    removeOverrideOptin();
+    if (typeof gearDefaultFor === "function" && gearStatusEl) {
       const def = gearDefaultFor(check.value);
-      if (def?.required) {
-        gearStatusEl.value = def.gearStatus || "unknown";
-        if (gearItemEl) gearItemEl.value = def.gearItemId || "";
+      const reqHost = root.querySelector("[data-sc2-gear-requirements]");
+      const details = def?.requirementsDetail ?? [];
+      if (reqHost && details.length >= 2) {
+        const prev = new Map(
+          [...reqHost.querySelectorAll('select[name^="gearReq:"]')].map(sel => [sel.name, sel.value])
+        );
+        reqHost.replaceChildren();
+        const doc = root.ownerDocument;
+        for (const item of details) {
+          const fieldName = `gearReq:${item.requirementKey}`;
+          const label = doc.createElement("label");
+          label.append(
+            doc.createTextNode(item.only ? `${item.requirement} (${loc`Gear Only`}) ` : `${item.requirement} `)
+          );
+          const select = doc.createElement("select");
+          select.name = fieldName;
+          const chosen =
+            prev.get(fieldName) ?? (item.status === "available" || item.status === "missing" ? item.status : "unknown");
+          for (const [val, text] of [
+            ["unknown", loc`Not answered yet`],
+            ["available", loc`Have it`],
+            ["missing", loc`Missing`]
+          ]) {
+            const opt = doc.createElement("option");
+            opt.value = val;
+            opt.textContent = text;
+            opt.selected = chosen === val;
+            select.append(opt);
+          }
+          label.append(select);
+          reqHost.append(label);
+        }
+        reqHost.hidden = false;
+        const singleLabel = gearStatusEl.closest("label");
+        if (singleLabel) singleLabel.hidden = true;
+        gearStatusEl.disabled = true;
+        if (gearItemEl && !gearEdited) {
+          const carriedMatch = details.find(d => d.itemId && !d.nonPortable);
+          if (carriedMatch) gearItemEl.value = carriedMatch.itemId;
+        }
+      } else {
+        if (reqHost) {
+          reqHost.replaceChildren();
+          reqHost.hidden = true;
+        }
+        const singleLabel = gearStatusEl.closest("label");
+        if (singleLabel) singleLabel.hidden = false;
+        gearStatusEl.disabled = false;
+        if (!gearEdited && def?.required) {
+          gearStatusEl.value = def.gearStatus || "unknown";
+          if (gearItemEl) gearItemEl.value = def.gearItemId || "";
+        }
       }
     }
     for (const section of sections) {
@@ -353,15 +527,7 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
       if (needsPick && "open" in section && section.dataset.pickOpened !== "1") section.open = true;
       if ("open" in section) section.dataset.pickOpened = needsPick ? "1" : "";
     }
-    const name = check.selectedOptions[0]?.textContent.replace(/ · [^·]*$/, "") ?? "check";
-    const method = root.querySelector('[name="method"]')?.value ?? "roll";
-    if (submit) {
-      const label =
-        method === "take10" ? loc`Take 10: ${name}` : method === "take20" ? loc`Take 20: ${name}` : loc`Roll ${name}`;
-      submit.textContent = label;
-      submit.setAttribute("aria-label", label);
-      submit.dataset.tooltip = label;
-    }
+    updateSubmitLabel();
     organizeOptions(advanced);
   }
   // A roll refused for want of the gear answer puts the question in view and under the keyboard. The refusal line is
@@ -379,17 +545,22 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
   };
   for (const type of ["click", "keydown"]) dialog.element.addEventListener(type, attempt, { capture: true });
   const showGearQuestion = changes => {
-    if (Date.now() - attemptedAt > 1500) return;
     const refusal = form.querySelector(".sc2-dialog-refusal");
-    // Only a change to the refusal line itself counts: other redraws of the form leave the focus where it is.
     const about = node => node === refusal || node?.parentNode === refusal;
     if (!changes.some(change => about(change.target) || [...change.addedNodes].some(about))) return;
-    // The refusal that answers the press spends it, whatever it says: a later redraw within the window never moves
-    // the keyboard (B-506).
-    if (!refusal?.textContent) return;
+    const text = refusal?.textContent?.trim() ?? "";
+    if (!text) {
+      if (!overrideBox?.checked) removeOverrideOptin();
+      return;
+    }
+    // Reveal "Roll anyway" for rule objections (never hiding it behind a dead-end refusal), excluding focus warnings.
+    if (text !== focusWarning() && !/can’t be rolled:/i.test(text)) {
+      ensureOverrideOptin(refusal);
+    }
+    if (Date.now() - attemptedAt > 1500) return;
     attemptedAt = 0;
     // The line is the focus warning: that one keeps the keyboard on the focus list.
-    if (refusal.textContent.trim() === focusWarning()) return;
+    if (text === focusWarning()) return;
     focusGearQuestion(root);
   };
   if (typeof MutationObserver === "function")
