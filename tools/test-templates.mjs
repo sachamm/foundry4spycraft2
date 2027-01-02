@@ -149,7 +149,7 @@ test("every class-ability control runs a sheet action and shows an English strin
 
 const actionsNamedIn = path => [...sourceOf(path).matchAll(/data-action="([A-Za-z]\w*)"/g)].map(([, action]) => action);
 // Actions Foundry's own document sheets provide.
-const FOUNDRY_ACTIONS = new Set(["editImage"]);
+const FOUNDRY_ACTIONS = new Set(["editImage", "tab"]);
 
 /**
  * The document sheets, loaded as Foundry would load them. `also` lists templates a sheet picks when it draws, and

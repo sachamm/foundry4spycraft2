@@ -6,6 +6,8 @@ import { systemDialog } from "../apps/dialog-theme.mjs";
 import { SaveFeedback } from "./save-feedback.mjs";
 import { KeepPlace } from "./keep-place.mjs";
 import { removeSheetItem } from "./remove-item.mjs";
+import { ensureTemplates } from "../templates/registry.mjs";
+import { fastUpdatePosition } from "./sheet-placement.mjs";
 import { enrich } from "./enrich.mjs";
 import { installToolSearch } from "../apps/tool-search.mjs";
 import { installResolutionGuide } from "../apps/resolution-guide.mjs";
@@ -89,6 +91,10 @@ const share = ([n, d]) => `${n}/${d}`;
 /** Sheet for a vehicle placed on a scene: its table statistics, current condition, people aboard and play actions. */
 export class SpycraftVehicleSheet extends KeepPlace(HandlebarsApplicationMixin(SaveFeedback(ActorSheetV2))) {
   _vehicleToolsState = {};
+
+  _updatePosition(position) {
+    return fastUpdatePosition(this, position, pos => super._updatePosition(pos), { minWidth: 320, minHeight: 240 });
+  }
 
   _onRender(context, options) {
     super._onRender(context, options);
@@ -178,6 +184,14 @@ export class SpycraftVehicleSheet extends KeepPlace(HandlebarsApplicationMixin(S
       scrollable: [""]
     }
   };
+
+  async _preRender(context, options) {
+    await ensureTemplates([
+      "systems/spycraft2/templates/actor/vehicle-sheet.hbs",
+      "systems/spycraft2/templates/parts/editor.hbs"
+    ]);
+    await super._preRender(context, options);
+  }
 
   async _prepareContext(options) {
     const context = await super._prepareContext(options);

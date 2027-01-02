@@ -50,6 +50,8 @@ import { itemSheetTips } from "../rules/surface-tips.mjs";
 import { gearTermItems } from "./rule-overrides.mjs";
 import { buildExceptionCommitPatch } from "../exceptions.mjs";
 import { confirmRuleExceptions } from "../apps/exception-dialog.mjs";
+import { ensureTemplates } from "../templates/registry.mjs";
+import { fastUpdatePosition } from "./sheet-placement.mjs";
 
 const { HandlebarsApplicationMixin } = foundry.applications.api;
 const { ItemSheetV2 } = foundry.applications.sheets;
@@ -127,10 +129,20 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
     }
   };
 
+  _updatePosition(position) {
+    return fastUpdatePosition(this, position, pos => super._updatePosition(pos), { minWidth: 320, minHeight: 240 });
+  }
+
   _configureRenderParts(options) {
     const parts = super._configureRenderParts(options);
     parts.details = { ...parts.details, template: `${TPL}/item-${this.item.type}.hbs` };
     return parts;
+  }
+
+  async _preRender(context, options) {
+    const detailsTpl = `${TPL}/item-${this.item.type}.hbs`;
+    await ensureTemplates([`${TPL}/item-header.hbs`, detailsTpl, ...(SpycraftItemSheet.PARTS.details.templates ?? [])]);
+    await super._preRender(context, options);
   }
 
   _onRender(context, options) {
@@ -195,6 +207,10 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
           [label("SPYCRAFT.SkillPoints"), sys.skillPoints]
         ]
       }[item.type] ?? [];
+    const isWeapon = item.type === "weapon";
+    const isEquip = isWeapon || item.type === "armor" || item.type === "gear" || item.type === "vehicle";
+    const ammoCfg = isWeapon ? ammunitionConfiguration(sys) : null;
+    const ammoState = isWeapon ? ammunitionState(sys) : null;
     Object.assign(context, {
       item,
       isGM: game.user?.isGM === true,
@@ -211,76 +227,93 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
       enrichedDescription: await enrich(sys.description, item),
       bonuses: (sys.bonuses ?? []).map((b, i) => ({ ...b, index: i, label: cfg.bonusTargets[b.target] ?? b.target })),
       bonusTargets: cfg.bonusTargets,
-      featTrees: cfg.featTrees,
-      proficiencies: Object.fromEntries(Object.entries(cfg.proficiencies).map(([k, v]) => [k, v.label])),
+      featTrees: item.type === "feat" ? cfg.featTrees : {},
+      proficiencies:
+        isWeapon || item.type === "feat" || item.type === "class"
+          ? Object.fromEntries(Object.entries(cfg.proficiencies).map(([k, v]) => [k, v.label]))
+          : {},
       calibers: cfg.calibers,
-      canPlanAmmunition: compatibleAmmunition(sys, cfg.tables?.ammunitionCatalog ?? []).length > 0,
-      ammunitionConfiguration: ammunitionConfiguration(sys),
-      shotCount: ammunitionState(sys).tracked
+      canPlanAmmunition: isWeapon ? compatibleAmmunition(sys, cfg.tables?.ammunitionCatalog ?? []).length > 0 : false,
+      ammunitionConfiguration: ammoCfg,
+      shotCount: ammoState?.tracked
         ? {
-            state: ammunitionState(sys),
+            state: ammoState,
             loaded: loc`Shots loaded (empty: full)`,
             spare: loc`Shots in reserve (empty: the printed supply)`
           }
         : null,
-      ammunitionCodeOptions: Object.fromEntries(
-        ammunitionConfiguration(sys).options.map(option => [option.code, option.label])
-      ),
-      hasCollapsibleStock: /\bCLS\b/.test(sys.qualities ?? ""),
-      firearmCategories: {
-        other: "Other / not a firearm",
-        ...Object.fromEntries(Object.entries(FIREARM_CATEGORIES).map(([key, value]) => [key, value.label]))
-      },
-      fireModeOptions: Object.fromEntries(
-        weaponFireModes({ ...sys }, item.parent?.system ?? {}).map(key => [key, FIRE_MODES[key] ?? key])
-      ),
-      usesProjectiles: item.type === "weapon" && /as (arrow|bolt)/i.test(sys.damage ?? ""),
-      ammunitionOptions: Object.fromEntries([
-        ["", loc`Choose ammunition…`],
-        ...(item.parent?.items
-          ?.filter(
-            i =>
-              i.type === "weapon" &&
-              (i.system.ammunitionOnly || ["Standard arrow", "Explosive arrow"].includes(ruleName(i)))
+      ammunitionCodeOptions: ammoCfg
+        ? Object.fromEntries(ammoCfg.options.map(option => [option.code, option.label]))
+        : {},
+      hasCollapsibleStock: isWeapon && /\bCLS\b/.test(sys.qualities ?? ""),
+      firearmCategories: isWeapon
+        ? {
+            other: "Other / not a firearm",
+            ...Object.fromEntries(Object.entries(FIREARM_CATEGORIES).map(([key, value]) => [key, value.label]))
+          }
+        : {},
+      fireModeOptions: isWeapon
+        ? Object.fromEntries(
+            weaponFireModes({ ...sys }, item.parent?.system ?? {}).map(key => [key, FIRE_MODES[key] ?? key])
           )
-          .map(i => [i.id, `${i.name} (${i.system.ammunitionKind || "arrow"})`]) ?? [])
-      ]),
-      meleeFamilies: {
-        "": loc`Unclassified / no family bonus`,
-        axe: loc`Axe`,
-        spear: loc`Spear`,
-        whip: loc`Whip`,
-        staff: loc`Staff`,
-        hammer: loc`Hammer`,
-        twoHandedSword: loc`Two-handed sword`,
-        oneHandedSword: loc`One-handed sword`,
-        polearm: loc`Polearm`,
-        flail: loc`Flail`,
-        knife: loc`Knife`,
-        club: loc`Club`
-      },
-      gripOptions: { 0: loc`Normal required grip`, 1: loc`One hand`, 2: loc`Both hands` },
+        : {},
+      usesProjectiles: isWeapon && /as (arrow|bolt)/i.test(sys.damage ?? ""),
+      ammunitionOptions: isWeapon
+        ? Object.fromEntries([
+            ["", loc`Choose ammunition…`],
+            ...(item.parent?.items
+              ?.filter(
+                i =>
+                  i.type === "weapon" &&
+                  (i.system.ammunitionOnly || ["Standard arrow", "Explosive arrow"].includes(ruleName(i)))
+              )
+              .map(i => [i.id, `${i.name} (${i.system.ammunitionKind || "arrow"})`]) ?? [])
+          ])
+        : {},
+      meleeFamilies: isWeapon
+        ? {
+            "": loc`Unclassified / no family bonus`,
+            axe: loc`Axe`,
+            spear: loc`Spear`,
+            whip: loc`Whip`,
+            staff: loc`Staff`,
+            hammer: loc`Hammer`,
+            twoHandedSword: loc`Two-handed sword`,
+            oneHandedSword: loc`One-handed sword`,
+            polearm: loc`Polearm`,
+            flail: loc`Flail`,
+            knife: loc`Knife`,
+            club: loc`Club`
+          }
+        : {},
+      gripOptions: isWeapon ? { 0: loc`Normal required grip`, 1: loc`One hand`, 2: loc`Both hands` } : {},
       // Personal-gear source and signature level (templates/item/parts/acquisition.hbs); labels are localized there.
-      possessionSources: possessionSourceOptions(this.item, {
-        "": "SPYCRAFT.Template.ItemItemGear.UnclassifiedNotAPossession",
-        wealth: "SPYCRAFT.Template.ItemItemGear.WealthPossessionsAllowance",
-        gcGrant: "SPYCRAFT.Template.ItemItemGear.AdditionalGCGrantedPossession",
-        favoredGear: "SPYCRAFT.Template.ItemItemGear.FavoredGearPossession",
-        bugBasics: "SPYCRAFT.Template.ItemItemGear.BugBasicsPossession",
-        diseaseBasics: "SPYCRAFT.Template.ItemItemGear.DiseaseBasicsPossession",
-        poisonBasics: "SPYCRAFT.Template.ItemItemGear.PoisonBasicsPossession",
-        superiorDocumentation: "SPYCRAFT.Template.ItemItemGear.SuperiorDocumentationPossession"
-      }),
-      signatureLevels: {
-        0: "SPYCRAFT.Template.ItemItemGear.SignatureGearNone",
-        1: "SPYCRAFT.Template.ItemItemGear.SignatureGearOne",
-        2: "SPYCRAFT.Template.ItemItemGear.SignatureGearTwo"
-      },
-      pickOptions: Object.fromEntries([
-        ["", "—"],
-        ...Object.entries(cfg.gearPicks).map(([k, v]) => [k, `${k} — ${v}`])
-      ]),
-      originTypes: Object.fromEntries(Object.entries(cfg.originTypes).map(([k, v]) => [k, game.i18n.localize(v)]))
+      possessionSources: isEquip
+        ? possessionSourceOptions(this.item, {
+            "": "SPYCRAFT.Template.ItemItemGear.UnclassifiedNotAPossession",
+            wealth: "SPYCRAFT.Template.ItemItemGear.WealthPossessionsAllowance",
+            gcGrant: "SPYCRAFT.Template.ItemItemGear.AdditionalGCGrantedPossession",
+            favoredGear: "SPYCRAFT.Template.ItemItemGear.FavoredGearPossession",
+            bugBasics: "SPYCRAFT.Template.ItemItemGear.BugBasicsPossession",
+            diseaseBasics: "SPYCRAFT.Template.ItemItemGear.DiseaseBasicsPossession",
+            poisonBasics: "SPYCRAFT.Template.ItemItemGear.PoisonBasicsPossession",
+            superiorDocumentation: "SPYCRAFT.Template.ItemItemGear.SuperiorDocumentationPossession"
+          })
+        : {},
+      signatureLevels: isEquip
+        ? {
+            0: "SPYCRAFT.Template.ItemItemGear.SignatureGearNone",
+            1: "SPYCRAFT.Template.ItemItemGear.SignatureGearOne",
+            2: "SPYCRAFT.Template.ItemItemGear.SignatureGearTwo"
+          }
+        : {},
+      pickOptions: isEquip
+        ? Object.fromEntries([["", "—"], ...Object.entries(cfg.gearPicks).map(([k, v]) => [k, `${k} — ${v}`])])
+        : {},
+      originTypes:
+        item.type === "origin"
+          ? Object.fromEntries(Object.entries(cfg.originTypes).map(([k, v]) => [k, game.i18n.localize(v)]))
+          : {}
     });
 
     if (sys.ammunitionOnly) {

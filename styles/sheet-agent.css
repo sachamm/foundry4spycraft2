@@ -32,7 +32,7 @@
   margin: 2px 0;
   gap: 2px;
 }
-.spycraft2.sheet.agent .sheet-tabs a {
+.spycraft2.sheet.agent .sheet-tabs :is(a, button) {
   flex: 1;
   min-height: var(--sc2-control-compact);
   padding: 2px 8px;
@@ -1528,7 +1528,7 @@
 
 /* A step waiting on Play (a Defense check, a check the GC asked for) marks the Play tab's own label while another tab
    is open: a dot inside the label, so the tab row and the rail keep their height (player-experience.md §2.1, §6.3). */
-.spycraft2.sheet.agent .sheet-tabs a.sc2-tab-waiting:not(.active)::after {
+.spycraft2.sheet.agent .sheet-tabs :is(a, button).sc2-tab-waiting:not(.active)::after {
   content: "";
   display: inline-block;
   width: 8px;

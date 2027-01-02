@@ -3,9 +3,200 @@ import assert from "node:assert/strict";
 import { escapeHTML } from "./lib/fake-foundry.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
 import { SPYCRAFT } from "../module/config.mjs";
+import { summaryText, needsAsyncTipSummary } from "../module/sheets/rule-tips.mjs";
 import { createLazySheets } from "../module/sheets/lazy-sheets.mjs";
-import { readyRefreshActors } from "../module/services/refresh.mjs";
 import { installPendingCardCue } from "../module/apps/pending-card-cue.mjs";
+import { readyRefreshActors } from "../module/services/refresh.mjs";
+
+test("P1-1: external updates evict stale inactive tab DOM so form submission cannot overwrite newer data", async () => {
+  const before = { foundry: globalThis.foundry, CONFIG: globalThis.CONFIG };
+  try {
+    globalThis.foundry = {
+      applications: {
+        api: { ApplicationV2: class {}, HandlebarsApplicationMixin: B => B },
+        sheets: {
+          ActorSheetV2: class {
+            _configureRenderParts() {
+              return {
+                play: { template: "systems/spycraft2/templates/actor/agent-main.hbs", templates: [] },
+                skills: { template: "systems/spycraft2/templates/actor/agent-skills.hbs", templates: [] }
+              };
+            }
+            _configureRenderOptions(options) {
+              options.parts ??= ["rail", "track", "tabs", "play", "skills", "gear", "abilities", "dossier"];
+              options._configuredParts = this._configureRenderParts(options);
+            }
+          }
+        }
+      },
+      utils: { escapeHTML }
+    };
+    globalThis.CONFIG = { SPYCRAFT };
+    const { SpycraftAgentSheet } = await import("../module/sheets/actor-sheet.mjs");
+    const sheet = Object.create(SpycraftAgentSheet.prototype);
+    sheet.tabGroups = { primary: "play" };
+    sheet._renderedTabs = new Set(["play", "skills"]);
+    sheet._dirtyTabs = new Set();
+    let cleared = false;
+    const skillsSection = {
+      dataset: {},
+      children: [{ name: "system.progression.0.skills.sneak", value: "1" }],
+      replaceChildren() {
+        this.children = [];
+        cleared = true;
+      }
+    };
+    sheet.parts = { skills: skillsSection };
+    const options = { isFirstRender: false };
+    sheet._configureRenderOptions(options);
+    assert.equal(cleared, true, "stale inactive skills tab DOM is cleared immediately");
+    assert.equal(skillsSection.dataset.sc2LazyTab, "1");
+    assert.equal(sheet._renderedTabs.has("skills"), false);
+    assert.equal(sheet._dirtyTabs.has("skills"), true);
+    assert.ok(!options.parts.includes("skills"), "inactive tab is not re-rendered while hidden");
+
+    // PR-939 P2: starting combat while editing Skills transitions to Play BEFORE filtering parts and removes .active.
+    const removedClasses = [];
+    const activeSkillsSection = {
+      dataset: {},
+      classList: {
+        remove(cls) {
+          removedClasses.push(cls);
+        }
+      },
+      replaceChildren() {}
+    };
+    sheet.actor = { participatingCombat: { id: "combat-99", started: true } };
+    sheet._editMode = true;
+    sheet._playTurnedFor = null;
+    sheet.tabGroups = { primary: "skills" };
+    sheet._renderedTabs = new Set(["skills"]);
+    sheet.parts = { skills: activeSkillsSection };
+    const combatOpts = { isFirstRender: false };
+    sheet._configureRenderOptions(combatOpts);
+    assert.equal(sheet.tabGroups.primary, "play", "combat start switches primary tab to play before part selection");
+    assert.ok(combatOpts.parts.includes("play"), "play tab is included in rendered parts on combat start");
+    assert.ok(!combatOpts.parts.includes("skills"), "old inactive skills tab is filtered out");
+    assert.ok(removedClasses.includes("active"), "evicted inactive tab has .active class removed");
+    assert.equal(
+      combatOpts._configuredParts.play.template,
+      "systems/spycraft2/templates/actor/agent-main.hbs",
+      "_configureRenderParts runs after combat transition so play keeps its real template"
+    );
+  } finally {
+    globalThis.foundry = before.foundry;
+    globalThis.CONFIG = before.CONFIG;
+  }
+});
+
+test("P1-2: nested sections and quoted '>' attributes inside secret blocks never leak", () => {
+  const html =
+    '<p>Public intro.</p><section data-note="a>b" class="secret"><p>Hidden top</p><section class="nested"><p>Nested</p></section><p>Trailing secret text</p></section><p>Public outro.</p>';
+  assert.equal(needsAsyncTipSummary(html), true);
+  const text = summaryText(html);
+  assert.ok(text.includes("Public intro."), "keeps public prefix");
+  assert.ok(text.includes("Public outro."), "keeps public suffix");
+  assert.ok(!text.includes("Hidden top"), "strips secret prefix");
+  assert.ok(!text.includes("Nested"), "strips nested section inside secret");
+  assert.ok(!text.includes("Trailing secret text"), "strips text after nested section inside secret");
+});
+
+test("P1-2 & P2-4: SpycraftBrowser routes secret previews through fromUuid+enrich and hydrates .preview-text", async () => {
+  const before = {
+    foundry: globalThis.foundry,
+    game: globalThis.game,
+    fromUuid: globalThis.fromUuid,
+    DOMParser: globalThis.DOMParser,
+    CSS: globalThis.CSS
+  };
+  try {
+    globalThis.CSS = { escape: s => String(s) };
+    globalThis.foundry = {
+      applications: {
+        api: { ApplicationV2: class {}, HandlebarsApplicationMixin: B => B },
+        ux: {
+          TextEditor: {
+            implementation: {
+              async enrichHTML(html, opts) {
+                return opts?.secrets ? html : String(html).replace(/<section class="secret">[\s\S]*<\/section>/g, "");
+              }
+            }
+          }
+        }
+      },
+      utils: { escapeHTML }
+    };
+    globalThis.game = { user: { isGM: false }, packs: new Map() };
+    let fromUuidCalls = 0;
+    globalThis.fromUuid = async uuid => {
+      fromUuidCalls += 1;
+      return {
+        uuid,
+        name: "Secret Gear",
+        img: "icons/gear.webp",
+        isOwner: false,
+        system: { description: '<p>Visible</p><section class="secret"><p>GC only</p></section>' }
+      };
+    };
+    const { SpycraftBrowser } = await import("../module/apps/browser.mjs");
+    const browser = Object.create(SpycraftBrowser.prototype);
+    browser.itemType = "gear";
+    browser.selected = "Compendium.spycraft2.gear.Item.1";
+    browser.rendered = true;
+    const rows = [
+      {
+        uuid: "Compendium.spycraft2.gear.Item.1",
+        name: "Secret Gear",
+        extra: "Caliber I",
+        _img: "icons/gear.webp",
+        _rawDescription: '<p>Visible</p><section class="secret"><p>GC only</p></section>'
+      }
+    ];
+    browser._allRows = rows;
+    // First-open preview must defer instead of exposing raw secret HTML directly.
+    const initial = await browser._preparePreview(rows, { deferFetch: true });
+    assert.equal(initial.description, "");
+    assert.equal(browser._pendingPreviewHydrate, rows[0].uuid);
+    assert.equal(fromUuidCalls, 0);
+
+    // Hydration writes into `.preview-text` (matching browser-preview.hbs) with secrets stripped.
+    let replacedNodes = null;
+    const previewTextEl = {
+      replaceChildren(...nodes) {
+        replacedNodes = nodes;
+      }
+    };
+    globalThis.DOMParser = class {
+      parseFromString(str) {
+        return { body: { childNodes: [str] } };
+      }
+    };
+    browser.element = {
+      querySelector(sel) {
+        if (sel.includes(".browser-preview")) {
+          return {
+            querySelector(inner) {
+              return inner === ".preview-text" ? previewTextEl : null;
+            }
+          };
+        }
+        return null;
+      }
+    };
+    browser._resultsContext = { preview: initial };
+    await browser._hydratePendingPreview(rows[0].uuid);
+    assert.equal(fromUuidCalls, 1);
+    assert.ok(Array.isArray(replacedNodes) && replacedNodes.length === 1);
+    assert.ok(replacedNodes[0].includes("Visible"));
+    assert.ok(!replacedNodes[0].includes("GC only"));
+  } finally {
+    globalThis.foundry = before.foundry;
+    globalThis.game = before.game;
+    globalThis.fromUuid = before.fromUuid;
+    globalThis.DOMParser = before.DOMParser;
+    globalThis.CSS = before.CSS;
+  }
+});
 
 test("P2-5: level-3 Personal Lieutenant has Lifestyle 0 during prerequisite evaluation and cannot qualify for Safe House", () => {
   const sys = {
@@ -186,101 +377,6 @@ test("P2-8: startup pending-card catch-up awaits lazy chat controls when Spycraf
     globalThis.Hooks = before.Hooks;
     globalThis.game = before.game;
     globalThis.ui = before.ui;
-  }
-});
-
-test("P1-2 & P2-4: SpycraftBrowser routes secret previews through fromUuid+enrich and hydrates .preview-text", async () => {
-  const before = {
-    foundry: globalThis.foundry,
-    game: globalThis.game,
-    fromUuid: globalThis.fromUuid,
-    DOMParser: globalThis.DOMParser,
-    CSS: globalThis.CSS
-  };
-  try {
-    globalThis.CSS = { escape: s => String(s) };
-    globalThis.foundry = {
-      applications: {
-        api: { ApplicationV2: class {}, HandlebarsApplicationMixin: B => B },
-        ux: {
-          TextEditor: {
-            implementation: {
-              async enrichHTML(html, opts) {
-                return opts?.secrets ? html : String(html).replace(/<section class="secret">[\s\S]*<\/section>/g, "");
-              }
-            }
-          }
-        }
-      },
-      utils: { escapeHTML }
-    };
-    globalThis.game = { user: { isGM: false }, packs: new Map() };
-    let fromUuidCalls = 0;
-    globalThis.fromUuid = async uuid => {
-      fromUuidCalls += 1;
-      return {
-        uuid,
-        name: "Secret Gear",
-        img: "icons/gear.webp",
-        isOwner: false,
-        system: { description: '<p>Visible</p><section class="secret"><p>GC only</p></section>' }
-      };
-    };
-    const { SpycraftBrowser } = await import("../module/apps/browser.mjs");
-    const browser = Object.create(SpycraftBrowser.prototype);
-    browser.itemType = "gear";
-    browser.selected = "Compendium.spycraft2.gear.Item.1";
-    browser.rendered = true;
-    const rows = [
-      {
-        uuid: "Compendium.spycraft2.gear.Item.1",
-        name: "Secret Gear",
-        extra: "Caliber I",
-        _img: "icons/gear.webp",
-        _rawDescription: '<p>Visible</p><section class="secret"><p>GC only</p></section>'
-      }
-    ];
-    browser._allRows = rows;
-    const initial = await browser._preparePreview(rows, { deferFetch: true });
-    assert.equal(initial.description, "");
-    assert.equal(browser._pendingPreviewHydrate, rows[0].uuid);
-    assert.equal(fromUuidCalls, 0);
-
-    let replacedNodes = null;
-    const previewTextEl = {
-      replaceChildren(...nodes) {
-        replacedNodes = nodes;
-      }
-    };
-    globalThis.DOMParser = class {
-      parseFromString(str) {
-        return { body: { childNodes: [str] } };
-      }
-    };
-    browser.element = {
-      querySelector(sel) {
-        if (sel.includes(".browser-preview")) {
-          return {
-            querySelector(inner) {
-              return inner === ".preview-text" ? previewTextEl : null;
-            }
-          };
-        }
-        return null;
-      }
-    };
-    browser._resultsContext = { preview: initial };
-    await browser._hydratePendingPreview(rows[0].uuid);
-    assert.equal(fromUuidCalls, 1);
-    assert.ok(Array.isArray(replacedNodes) && replacedNodes.length === 1);
-    assert.ok(replacedNodes[0].includes("Visible"));
-    assert.ok(!replacedNodes[0].includes("GC only"));
-  } finally {
-    globalThis.foundry = before.foundry;
-    globalThis.game = before.game;
-    globalThis.fromUuid = before.fromUuid;
-    globalThis.DOMParser = before.DOMParser;
-    globalThis.CSS = before.CSS;
   }
 });
 
