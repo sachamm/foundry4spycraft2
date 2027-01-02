@@ -190,12 +190,16 @@ export function reanchorSkillPopover(app) {
   if (!session || !session.panel?.isConnected) return;
   const root = app?.element;
   if (!root) return;
+  const firstVisible = selector => {
+    const matches = [...root.querySelectorAll(selector)];
+    return matches.find(el => el.getClientRects?.().length > 0) ?? matches[0] ?? null;
+  };
   const anchor =
     session.kind === "micro"
-      ? (root.querySelector(`[data-action="rollSkill"][data-skill="${session.skillKey}"]`) ??
-        root.querySelector(`[data-action="openSkillMenu"][data-skill="${session.skillKey}"]`))
-      : (root.querySelector(`[data-action="openSkillMenu"][data-skill="${session.skillKey}"]`) ??
-        root.querySelector(`[data-action="rollSkill"][data-skill="${session.skillKey}"]`));
+      ? (firstVisible(`[data-action="rollSkill"][data-skill="${session.skillKey}"]`) ??
+        firstVisible(`[data-action="openSkillMenu"][data-skill="${session.skillKey}"]`))
+      : (firstVisible(`[data-action="openSkillMenu"][data-skill="${session.skillKey}"]`) ??
+        firstVisible(`[data-action="rollSkill"][data-skill="${session.skillKey}"]`));
   if (!anchor) {
     session.panel.dataset.sc2Replaced = "1";
     try {
@@ -205,6 +209,7 @@ export function reanchorSkillPopover(app) {
     }
     session.panel.remove();
     activeSessions.delete(app);
+    session.cancel?.();
     return;
   }
   session.anchor = anchor;
@@ -226,6 +231,7 @@ export function closeSkillPopoverForApp(app) {
   }
   session.panel?.remove?.();
   activeSessions.delete(app);
+  session.cancel?.();
 }
 
 /**
@@ -263,6 +269,7 @@ export function openSkillCheckMenu({ app = null, actor, skillKey, anchor, onSele
   panel.dataset.skill = skillKey;
 
   let selectedItem = false;
+  let escaped = false;
   const rows = [];
   const session = { kind: "menu", skillKey, panel, anchor, scrollTop: 0 };
 
@@ -431,6 +438,7 @@ export function openSkillCheckMenu({ app = null, actor, skillKey, anchor, onSele
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
+      escaped = true;
       panel.hidePopover?.();
       session.anchor?.focus?.({ preventScroll: true });
       return;
@@ -487,7 +495,7 @@ export function openSkillCheckMenu({ app = null, actor, skillKey, anchor, onSele
     session.scrollTop = panel.scrollTop;
   });
   panel.addEventListener("beforetoggle", event => {
-    if (event.newState === "closed" && !selectedItem && !panel.dataset.sc2Replaced && session.anchor) {
+    if (event.newState === "closed" && !selectedItem && !escaped && !panel.dataset.sc2Replaced && session.anchor) {
       recentLightDismiss.set(session.anchor, { skillKey, at: Date.now() });
     }
   });
@@ -500,7 +508,7 @@ export function openSkillCheckMenu({ app = null, actor, skillKey, anchor, onSele
     } else {
       liveAnchor?.setAttribute?.("aria-expanded", "false");
       if (app && activeSessions.get(app) === session) activeSessions.delete(app);
-      if (!selectedItem && !panel.dataset.sc2Replaced && liveAnchor) {
+      if (!selectedItem && !escaped && !panel.dataset.sc2Replaced && liveAnchor) {
         recentLightDismiss.set(liveAnchor, { skillKey, at: Date.now() });
       }
       const active = doc.activeElement;
@@ -562,8 +570,12 @@ export function openSkillMicroQuestion({ app = null, actor, skillKey, defaults, 
   const baseTotal = baseRow?.total ?? 0;
   const previewTotal = (patch = {}) => {
     try {
-      const gearItem = patch.gearItem
-        ? (actor.items?.get?.(patch.gearItem) ?? [...(actor.items ?? [])].find(i => (i.id ?? i._id) === patch.gearItem))
+      const gearItem = Object.hasOwn(patch, "gearItem")
+        ? patch.gearItem
+          ? (actor.items?.get?.(patch.gearItem) ??
+            [...(actor.items ?? [])].find(i => (i.id ?? i._id) === patch.gearItem) ??
+            null)
+          : null
         : (defaults.gear?.gearItem ?? null);
       const plan = resolveSkillCheck(actor.system, skillKey, check, {
         ability: patch.ability ?? defaults.ability,
@@ -819,7 +831,7 @@ export function openSkillMicroQuestion({ app = null, actor, skillKey, defaults, 
   });
   panel.append(more);
 
-  const session = { kind: "micro", skillKey, panel, anchor };
+  const session = { kind: "micro", skillKey, panel, anchor, cancel: () => settle(null) };
   if (app) activeSessions.set(app, session);
 
   panel.addEventListener("keydown", event => {

@@ -470,3 +470,107 @@ test("enhanceSkillDialog mounts baseErrorOverride for all four variable-error ch
     { key: "bluff:bribe", mounted: false }
   ]);
 });
+
+test("gearLocation micro-popover previews cleared missing-gear penalty for Not here button", async ({ page }) => {
+  const moduleUrl = await serveUiModules(page);
+  await page.setContent(`
+    <style>${css}</style>
+    <div class="spycraft2 theme-light" style="padding: 24px">
+      <button type="button" id="anchor" data-action="rollSkill" data-skill="electronics">Electronics +6</button>
+    </div>
+  `);
+  const labels = await page.evaluate(async url => {
+    window.CONFIG = {
+      SPYCRAFT: {
+        skills: {
+          electronics: {
+            name: "Electronics",
+            abilities: ["int"],
+            checks: [
+              {
+                id: "repair",
+                name: "Repair",
+                attributes: ["int"],
+                mode: "Active",
+                tags: "Gear (Electronics Kit)",
+                error: 1
+              }
+            ]
+          }
+        }
+      }
+    };
+    window.game = {
+      user: { isGM: false, targets: [] },
+      settings: { get: () => false },
+      i18n: { localize: s => s }
+    };
+    const kit = {
+      id: "kit-3",
+      name: "Electronics Kit III",
+      type: "gear",
+      system: {
+        kitType: "electronics",
+        kitGrade: 3,
+        kitPortable: false,
+        kitLocation: "Safe House",
+        quantity: 1
+      }
+    };
+    const actor = {
+      uuid: "Actor.elec",
+      items: [kit],
+      system: {
+        abilities: {
+          str: { mod: 0 },
+          dex: { mod: 0 },
+          con: { mod: 0 },
+          int: { mod: 2 },
+          wis: { mod: 0 },
+          cha: { mod: 0 }
+        },
+        skillTotals: {
+          electronics: {
+            name: "Electronics",
+            ranks: 4,
+            ability: "int",
+            abilities: ["int"],
+            totals: [{ ability: "int", total: 6, skillBonus: 6, normalSkillBonus: 6, checkPenalty: 0 }],
+            checkTotals: []
+          }
+        }
+      }
+    };
+    const { openSkillMicroQuestion } = await import(url);
+    const check = window.CONFIG.SPYCRAFT.skills.electronics.checks[0];
+    const p = openSkillMicroQuestion({
+      actor,
+      skillKey: "electronics",
+      anchor: document.getElementById("anchor"),
+      defaults: {
+        check,
+        ability: "int",
+        gear: { gearItem: kit, gearStatus: "unknown", requiresLocationPrompt: true },
+        microQuestion: {
+          kind: "gearLocation",
+          itemId: "kit-3",
+          itemName: "Electronics Kit III",
+          kitLocation: "Safe House",
+          requirement: "Electronics Kit",
+          requirementKey: "electronics-kit",
+          only: false
+        }
+      },
+      onAnswer: () => null
+    });
+    const texts = [...document.querySelectorAll(".sc2-skill-micro .sc2-skill-micro-actions button")].map(b =>
+      b.textContent.trim()
+    );
+    document.querySelector(".sc2-skill-micro")?.hidePopover?.();
+    await p;
+    return texts;
+  }, moduleUrl("module/apps/skill-menu.mjs"));
+
+  expect(labels.some(t => /At Safe House.*(\+8|\+7|\+6)/.test(t))).toBe(true);
+  expect(labels.some(t => /Not here.*\+2/.test(t))).toBe(true);
+});
