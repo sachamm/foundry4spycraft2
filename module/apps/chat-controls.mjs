@@ -437,15 +437,55 @@ core("requiredBonusControl", 9120, ctx => {
   );
 });
 
+/** Indexed count of damage cards per source attack UUID, rebuilt only when `game.messages` changes. */
+let damageIndexRef = null;
+let damageIndexSize = -1;
+let damageIndexLastId = null;
+let damageIndexMap = null;
+let damageIndexHooked = false;
+function invalidateDamageIndex() {
+  damageIndexRef = null;
+  damageIndexSize = -1;
+  damageIndexLastId = null;
+  damageIndexMap = null;
+}
+function ensureDamageIndexHooks() {
+  if (damageIndexHooked || !globalThis.Hooks?.on) return;
+  damageIndexHooked = true;
+  for (const h of ["createChatMessage", "updateChatMessage", "deleteChatMessage"]) Hooks.on(h, invalidateDamageIndex);
+}
+function damageCountIndex() {
+  const messages = globalThis.game?.messages;
+  if (!messages) return null;
+  ensureDamageIndexHooks();
+  const size = messages.size ?? messages.length ?? -1;
+  const contents = messages.contents;
+  const lastId = Array.isArray(contents) ? (contents[contents.length - 1]?.id ?? null) : null;
+  if (
+    damageIndexMap &&
+    damageIndexRef === messages &&
+    damageIndexSize === size &&
+    damageIndexLastId === lastId &&
+    size >= 0
+  )
+    return damageIndexMap;
+  const map = new Map();
+  for (const m of messages) {
+    const sc = m?.flags?.spycraft2;
+    if (sc?.checkKind === "damage" && sc.sourceAttack?.uuid) {
+      map.set(sc.sourceAttack.uuid, (map.get(sc.sourceAttack.uuid) ?? 0) + 1);
+    }
+  }
+  damageIndexRef = messages;
+  damageIndexSize = size;
+  damageIndexLastId = lastId;
+  damageIndexMap = map;
+  return map;
+}
 /** Whether any damage card answers this attack yet: a critical can no longer be activated once one does. */
-const damageCardsOf = message =>
-  [...(globalThis.game?.messages ?? [])].filter(
-    m => m.flags?.spycraft2?.checkKind === "damage" && m.flags.spycraft2.sourceAttack?.uuid === message?.uuid
-  ).length;
+const damageCardsOf = message => (message?.uuid ? (damageCountIndex()?.get(message.uuid) ?? 0) : 0);
 const damageStarted = message =>
-  [...(globalThis.game?.messages ?? [])].some(
-    m => m.flags?.spycraft2?.checkKind === "damage" && m.flags.spycraft2.sourceAttack?.uuid === message?.uuid
-  ) || message?.flags?.spycraft2?.damageApplicationStarted === true;
+  message?.flags?.spycraft2?.damageApplicationStarted === true || damageCardsOf(message) > 0;
 
 // A player's spend waits while the opponents may still activate the roll's error (p.62). The GC says they decline it
 // here; the waiting spend is then made, with no other payment needed.

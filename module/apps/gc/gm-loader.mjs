@@ -19,6 +19,7 @@ let defaultLazyUIPromise = null;
 let defaultNodeLazyRuntimePromise = null;
 const isNodeRuntime = () => typeof globalThis.process?.versions?.node === "string";
 const hasFoundryAppApi = () =>
+  typeof globalThis.Actor === "function" &&
   typeof globalThis.foundry?.applications?.api?.HandlebarsApplicationMixin === "function" &&
   typeof globalThis.foundry?.applications?.sheets?.ActorSheetV2 === "function";
 

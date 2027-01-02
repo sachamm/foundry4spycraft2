@@ -43,7 +43,7 @@ import {
 import { queueInitiative } from "../../services/combat-queue.mjs";
 import { countNoun, loc, locKey } from "../../i18n.mjs";
 import { aimAfterActionRefund, braceAfterActionRefund } from "../../rules/combat-actions.mjs";
-import { reconcileInvalidatedStancesAfterRefund } from "../called-shot.mjs";
+import { reconcileInvalidatedStancesAfterRefund } from "../stance-refund.mjs";
 import {
   ACTION_COST,
   HALF_ACTIONS_PER_TURN,
@@ -60,7 +60,7 @@ export { actingCombatantFor, triggeredReadied };
 import { formDialog, raw } from "../dialog-kit.mjs";
 import { gcAsk, gcOptions as options, gcSay as say } from "./ui.mjs";
 import { woundState } from "../../rules/damage-application.mjs";
-import { npcIsSpecial } from "./npc-play.mjs";
+import { npcIsSpecial } from "../../rules/gc/npc-state.mjs";
 import {
   antagonistRecorded,
   antagonistRowFor,
@@ -74,7 +74,7 @@ import { postUndo, turnRestorer, withUndo } from "../undo.mjs";
 import { isLeadGM } from "../../writers.mjs";
 import { tokenNumber, combatantName } from "../token-labels.mjs";
 import { actorConditionContext, actorUnableToAct } from "../../rules/condition-context.mjs";
-import { vehicleRoundStart } from "../vehicle-play.mjs";
+import { loadLazyUI } from "./gm-loader.mjs";
 import "../../rolls/initiative-reminder.mjs";
 import { redrawDrawnCard } from "../../chat-redraw.mjs";
 
@@ -301,7 +301,7 @@ export function fluidCombatClass(Base, { canAdvance = () => true } = {}) {
       advancing.add(this);
       try {
         if (settling.has(this.id)) await fluidRoundSettled();
-        if (!spycraft2Checked && !canAdvance(this, { ownTurn: !game.user?.isGM })) return this;
+        if (!spycraft2Checked && !(await canAdvance(this, { ownTurn: !game.user?.isGM }))) return this;
         let result = await super.nextTurn();
         for (
           let skipped = 0;
@@ -327,7 +327,9 @@ export function fluidCombatClass(Base, { canAdvance = () => true } = {}) {
      */
     async _onStartRound(context) {
       await super._onStartRound?.(context);
-      await vehicleRoundStart(this, context).catch(console.error);
+      await loadLazyUI()
+        .then(mod => mod.vehiclePlay.vehicleRoundStart(this, context))
+        .catch(console.error);
     }
 
     _sortCombatants(a, b) {

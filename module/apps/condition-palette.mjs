@@ -16,14 +16,10 @@ const groups = () => [
   [loc`Health`, "bleeding sickened nauseated fatigued exhausted unconscious dying drunk sleep"],
   [loc`Mind and morale`, "enraged baffled incompetent fixated frightened terrified frenzied"]
 ];
+import { registerConditionFavoritesSetting } from "./token-hud-init.mjs";
+
 export function registerFavorites() {
-  game.settings.register("spycraft2", "conditionFavorites", {
-    scope: "client",
-    config: false,
-    type: Array,
-    onChange: refreshPalettes,
-    default: defaults
-  });
+  registerConditionFavoritesSetting(refreshPalettes);
 }
 const mountedPalettes = new Set();
 const paletteCleanupDocs = new WeakSet();

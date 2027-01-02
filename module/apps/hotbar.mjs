@@ -9,10 +9,9 @@ import { loc } from "../i18n.mjs";
 import { actingCombatantFor, triggeredReadied } from "../rules/action-budget.mjs";
 import { actorUnableToAct } from "../rules/condition-context.mjs";
 import { queueResources } from "../services/transactions.mjs";
-import { rollAgentWeaponDamage } from "./damage-application.mjs";
 import { markActionSpent } from "./gc/combat.mjs";
-import { changePosture, commitHudStance, commitHudAttack, guardActor, postureChoices } from "./hud-operations.mjs";
-import { quickAttackOptions, skipDialog } from "./remembered-choices.mjs";
+import { loadLazyUI } from "./gc/gm-loader.mjs";
+import { skipDialog } from "./fast-path-setting.mjs";
 import { combatStamp, endTurnArmed, giveUpNotice, resolveCombatant } from "./turn-guard.mjs";
 
 export const SKILL_DRAG = "spycraft2.skill";
@@ -207,7 +206,7 @@ export function enableHotbarDrag(root, actor) {
   }
 }
 
-function turnContext(actor) {
+function turnContext(actor, guardActorFn) {
   const combatant = resolveCombatant(actor);
   const stamp = combatStamp(actor, combatant);
   const combat = combatant?.parent ?? actor.participatingCombat ?? null;
@@ -216,7 +215,7 @@ function turnContext(actor) {
   const offTurn = !!stamp && (!effective || stamp.combatantId !== effective.id || combatant?.id !== effective.id);
   const allowance = ready ? 1 : (stamp?.halfActionsLeft ?? 0);
   const validateTurn = () => {
-    guardActor(actor, stamp);
+    guardActorFn(actor, stamp);
     if (
       stamp &&
       (actingCombatantFor(combat) !== effective ||
@@ -247,8 +246,10 @@ function macroTarget(dataset = {}) {
 let hotbarHandlers = { hudActionsFor: null };
 
 async function runCombatActionMacro(actor, { action, itemUuid }, event) {
+  const { hudOperations, npcPlay } = await loadLazyUI();
+  const { changePosture, commitHudStance, commitHudAttack, guardActor, postureChoices } = hudOperations;
   const isGM = globalThis.game?.user?.isGM === true;
-  const ctx = turnContext(actor);
+  const ctx = turnContext(actor, guardActor);
   const { combatant, stamp, offTurn, allowance, validateTurn } = ctx;
   const checkStanding = () => {
     if (combatant?.isDefeated || actorUnableToAct(actor)) {
@@ -267,9 +268,11 @@ async function runCombatActionMacro(actor, { action, itemUuid }, event) {
 
   if (action === "npcDamageSave") {
     if (!isGM) return refuse(loc`Only the GC can use that action.`);
-    const [{ npcIsSpecial }, { askNpcDamageSaveInput, damageSaveState }, { npcDamageSaveWithUndo }] = await Promise.all(
-      [import("../rules/gc/npc-state.mjs"), import("./gc/npc-damage-save.mjs"), import("./gc/npc-play.mjs")]
-    );
+    const [{ npcIsSpecial }, { askNpcDamageSaveInput, damageSaveState }] = await Promise.all([
+      import("../rules/gc/npc-state.mjs"),
+      import("./gc/npc-damage-save.mjs")
+    ]);
+    const { npcDamageSaveWithUndo } = npcPlay;
     if (actor.type !== "npc" || npcIsSpecial(actor)) return refuse(loc`Choose a Standard NPC.`);
     const state = damageSaveState(actor);
     if (state.track.state !== "active") return refuse(loc`The damage track is inactive.`);
@@ -326,8 +329,12 @@ async function runCombatActionMacro(actor, { action, itemUuid }, event) {
     if (offTurn) return refuse(loc`Wait for ${actor.name}’s turn.`);
   }
 
-  if (typeof hotbarHandlers.hudActionsFor !== "function") return refuse(loc`That combat action is not ready yet.`);
-  const run = hotbarHandlers.hudActionsFor(
+  const hudActionsFor =
+    typeof hotbarHandlers.hudActionsFor === "function"
+      ? hotbarHandlers.hudActionsFor
+      : (await loadLazyUI()).actorSheet?.hudActionsFor;
+  if (typeof hudActionsFor !== "function") return refuse(loc`That combat action is not ready yet.`);
+  const run = hudActionsFor(
     actor,
     combatant?.token ?? null,
     () => {},
@@ -376,7 +383,8 @@ export async function rollFromMacro(
       if (!actor.isOwner) return notOwner();
       if (item.type !== "weapon") return refuse(loc`That item is no longer a weapon.`);
       if (actor.type === "npc") return await actor.rollDamage(item, skipDialog(event) ? { quick: true } : {});
-      return await rollAgentWeaponDamage(actor, item, event);
+      const { damageApplication } = await loadLazyUI();
+      return await damageApplication.rollAgentWeaponDamage(actor, item, event);
     }
     if (kind === "save") {
       const actor = await resolveMacroTarget(actorUuid);
@@ -416,16 +424,24 @@ export async function rollFromMacro(
       if (!item || !actor || !itemStillOwnedByActor(item, actor)) return gone();
       if (!actor.isOwner) return notOwner();
       if (item.type !== "weapon") return item.sheet?.render(true);
-      const { combatant, stamp, offTurn, allowance, validateTurn } = turnContext(actor);
+      const lazyMod = await loadLazyUI();
+      const { combatant, stamp, offTurn, allowance, validateTurn } = turnContext(
+        actor,
+        lazyMod.hudOperations.guardActor
+      );
       if (combatant?.isDefeated || actorUnableToAct(actor)) return refuse(loc`${actor.name} cannot act now.`);
-      const options = skipDialog(event) ? quickAttackOptions(actor, item) : { askContext: true };
+      const options = skipDialog(event)
+        ? lazyMod.rememberedChoices.quickAttackOptions(actor, item)
+        : { askContext: true };
       if (!stamp || offTurn) return await actor.rollAttack(item, options);
       // Existing weapon macros keep working when the declared cost exceeds what is left on the turn:
       // when enough remains, use the guarded commit; otherwise let the attack go through and mark/warn via markActionSpent.
       const commit = async (cost, post) => {
         const need = cost === "full" ? 2 : cost === "half" ? 1 : 0;
         if (!need) return post();
-        if (allowance >= need) return commitHudAttack(actor, stamp, cost, post, validateTurn);
+        if (allowance >= need) {
+          return lazyMod.hudOperations.commitHudAttack(actor, stamp, cost, post, validateTurn);
+        }
         validateTurn();
         const posted = await post();
         if (posted) {
@@ -456,11 +472,11 @@ export async function rollFromMacro(
     )
       return refuse(loc`That skill is no longer available.`);
     if (actor.type === "npc") {
-      const { rollNpcSkill } = await import("./gc/npc-play.mjs");
+      const { npcPlay } = await loadLazyUI();
       const keyArg = check ? `${skill}/${check}` : skill;
       if (!check || skipDialog(event))
-        return await rollNpcSkill(actor, { key: keyArg, ability: ability || "", modifier: 0 });
-      return await rollNpcSkill(actor, null, { initialSkill: keyArg });
+        return await npcPlay.rollNpcSkill(actor, { key: keyArg, ability: ability || "", modifier: 0 });
+      return await npcPlay.rollNpcSkill(actor, null, { initialSkill: keyArg });
     }
     if (!check && !focus)
       return await actor.rollSkill(skill, ability || null, skipDialog(event) ? { quick: true } : {});

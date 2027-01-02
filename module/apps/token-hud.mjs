@@ -42,7 +42,7 @@ import { gcAvailable } from "./gc-relay.mjs";
 import { withUndo } from "./undo.mjs";
 import { askNpcDamageSaveInput, damageSaveState } from "./gc/npc-damage-save.mjs";
 import { npcDamageSaveWithUndo, rollNpcSkill } from "./gc/npc-play.mjs";
-import { spendGCDice } from "./gc/spend.mjs";
+import { loadGM } from "./gc/gm-loader.mjs";
 import { bindWeaponHover } from "./canvas-telemetry.mjs";
 import { actorSkillChecks, openSkillCheckMenu } from "./skill-menu.mjs";
 import { usualCheckForSkill, skillTotalForAbility } from "../rules/skill-defaults.mjs";
@@ -512,10 +512,12 @@ function renderHud(app, root, handlers, current, redraw, palette) {
           box,
           loc`Spend GC Die`,
           () =>
-            spendGCDice({ preferActor: actor }, () => {
-              check(true);
-              if (!npcIsSpecial(actor)) throw new Refusal(loc`Choose a Special NPC.`);
-            }),
+            loadGM().then(mod =>
+              mod.spendGCDice({ preferActor: actor }, () => {
+                check(true);
+                if (!npcIsSpecial(actor)) throw new Refusal(loc`Choose a Special NPC.`);
+              })
+            ),
           dice.current && dice.value > 0 ? "" : loc`No GC dice available.`,
           "",
           true
@@ -550,8 +552,17 @@ function renderHud(app, root, handlers, current, redraw, palette) {
   return box;
 }
 
+let renderCurrentTokenHud = null;
+export function renderTokenHudNow(app, root) {
+  return renderCurrentTokenHud?.(app, root);
+}
+
 export function installTokenHud(handlers) {
   registerFavorites();
+  return installTokenHudRuntime(handlers);
+}
+
+export function installTokenHudRuntime(handlers) {
   let active = null;
   function close() {
     active?.listeners.abort();
@@ -614,6 +625,7 @@ export function installTokenHud(handlers) {
     remember();
     place(box, root);
   }
+  renderCurrentTokenHud = render;
   Hooks.on("renderTokenHUD", render);
   Hooks.on("closeTokenHUD", app => {
     if (active?.app === app) close();

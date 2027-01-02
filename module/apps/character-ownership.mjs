@@ -12,7 +12,7 @@ import { readSetting } from "../settings.mjs";
 import { loc, locKey } from "../i18n.mjs";
 import { isLeadGM } from "../writers.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
-import { focusOpenedSheet, openAgentChooser } from "./keybindings.mjs";
+import { focusOpenedSheet, openAgentChooser } from "./keybindings-core.mjs";
 
 const SYSTEM = "spycraft2";
 const DEFAULT_SETTING = "characterDefaultOwnership";
