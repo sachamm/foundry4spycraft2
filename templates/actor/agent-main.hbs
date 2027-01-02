@@ -30,6 +30,9 @@
     {{#if pinMode}}<p class="tool-hint pin-hint">{{localize "SPYCRAFT.Pins.Hint"}}</p>{{/if}}
     <p class="combat-tool-empty muted" hidden>{{localize "SPYCRAFT.Template.ActorAgentMain.NoToolMatches"}}</p>
     <div class="combat-tool-groups">
+    {{#if deferCombatTools}}
+      <details class="combat-tool-group" data-sc2-lazy-detail="combatTools"><summary>{{localize "SPYCRAFT.Template.ActorAgentMain.CombatTools"}}</summary></details>
+    {{else}}
     {{> "systems/spycraft2/templates/actor/play/combat-attacks.hbs"}}
     {{#if combatTools.styles}}
     {{> "systems/spycraft2/templates/actor/play/combat-movement.hbs"}}
@@ -44,14 +47,19 @@
       {{> "systems/spycraft2/templates/actor/parts/review-notices.hbs"}}
       </aside>{{/if}}
     {{/if}}
+    {{/if}}
     </div>
   </section>
   {{!-- Play reads the turn, weapons and combat tools first, then the reference figures and the abilities; the markup
   follows the reading order, so the keyboard does too (UX1-10, XP1-31). --}}
-  {{#if editMode}}{{> "systems/spycraft2/templates/actor/play/reference.hbs"}}{{else}}<details class="play-reference play-only" data-key="play-reference">
+  {{#if editMode}}
+  {{> "systems/spycraft2/templates/actor/play/reference.hbs"}}
+  {{else}}
+  <details class="play-reference play-only" data-key="play-reference"{{#if deferPlayReference}} data-sc2-lazy-detail="play-reference"{{/if}}>
     <summary>{{localize "SPYCRAFT.Play.Reference"}} <small class="muted">{{localize "SPYCRAFT.Play.ReferenceHint"}}</small></summary>
-    {{> "systems/spycraft2/templates/actor/play/reference.hbs"}}
-  </details>{{/if}}
+    {{#unless deferPlayReference}}{{> "systems/spycraft2/templates/actor/play/reference.hbs"}}{{/unless}}
+  </details>
+  {{/if}}
 
   {{#if @root.editMode}}<details class="misc-mods edit-only">
     <summary>{{localize "SPYCRAFT.MiscModifiers"}}</summary>

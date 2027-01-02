@@ -3,6 +3,10 @@
   --sc2-class: rgba(241, 196, 15, 0.16);
   --sc2-border: var(--color-border-light-tertiary, rgba(127, 127, 127, 0.35));
 }
+.spycraft2.sheet,
+.spycraft2.browser {
+  contain: style;
+}
 .spycraft2 .window-content {
   padding: 6px 10px;
 }

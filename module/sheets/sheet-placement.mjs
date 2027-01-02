@@ -6,6 +6,8 @@
  * controls and the sidebar, so the middle of the map and the chat stay in view. The sheet's own narrow layout takes
  * over when it is squeezed. The window stays resizable and movable; this is only where it starts.
  */
+export { fastUpdatePosition } from "../apps/window-position.mjs";
+
 const CONTROLS = 110; // room kept clear for the scene controls on the left
 const GAP = 12;
 const MIN_WIDTH = 640;

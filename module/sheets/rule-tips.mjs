@@ -11,6 +11,62 @@ const SUMMARY_CACHE = new Map();
 const TIP_CACHE = new Map();
 const MAX_TIP_CACHE = 600;
 
+/** Resolve a document link's display name synchronously from loaded world/compendium caches, without network I/O. */
+function syncLinkLabel(target) {
+  try {
+    const doc = globalThis.fromUuidSync?.(target);
+    if (doc?.name) return doc.name;
+  } catch {
+    /* ignore malformed UUIDs */
+  }
+  if (typeof target === "string" && target.startsWith("Compendium.")) {
+    const parts = target.split(".");
+    if (parts.length >= 4) {
+      const pack = globalThis.game?.packs?.get?.(`${parts[1]}.${parts[2]}`);
+      const entry = pack?.index?.get?.(parts.at(-1));
+      if (entry?.name) return entry.name;
+    }
+  }
+  return target.split(".").at(-1);
+}
+
+/** Whether raw rich text needs Foundry's async enrichHTML to compute a plain-text tooltip summary. */
+export const needsAsyncTipSummary = html => /@Embed\[|<section\b|\bsecret\b/i.test(String(html ?? ""));
+
+/**
+ * Strip `<section ... class="...secret...">...</section>` blocks with HTML-aware quoted attribute scanning
+ * and balanced `<section>` nesting so attributes containing `>` or nested sections inside a secret block can
+ * never terminate the secret early and leak trailing text.
+ */
+function stripSecretSections(raw) {
+  if (!/<section\b/i.test(raw) || !/\bsecret\b/i.test(raw)) return raw;
+  const tagRe = /<(\/?)section\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
+  let out = "";
+  let lastIndex = 0;
+  let secretDepth = 0;
+  let match;
+  while ((match = tagRe.exec(raw)) !== null) {
+    const isClose = match[1] === "/";
+    const attrs = match[2] ?? "";
+    if (secretDepth === 0) {
+      if (
+        !isClose &&
+        /\bclass\s*=\s*(?:"[^"]*\bsecret\b[^"]*"|'[^']*\bsecret\b[^']*'|[^\s>]*\bsecret\b[^\s>]*)/i.test(attrs)
+      ) {
+        out += raw.slice(lastIndex, match.index) + " ";
+        secretDepth = 1;
+      }
+    } else if (!isClose) {
+      secretDepth += 1;
+    } else {
+      secretDepth -= 1;
+      if (secretDepth === 0) lastIndex = tagRe.lastIndex;
+    }
+  }
+  if (secretDepth === 0) out += raw.slice(lastIndex);
+  return out;
+}
+
 /**
  * Plain text of stored or rendered rich text: secret blocks and tags dropped, block ends kept apart, document links
  * reduced to their label, common entities decoded.
@@ -20,10 +76,8 @@ export function summaryText(html) {
   const raw = String(html);
   const cached = SUMMARY_CACHE.get(raw);
   if (cached !== undefined) return cached;
-  const result = raw
-    // A last guard only: callers pass text already rendered with secrets off (see enrich()).
-    .replace(/<section\b[^>]*\bclass=(["'])[^"']*\bsecret\b[^"']*\1[^>]*>[\s\S]*?<\/section>/gi, " ")
-    .replace(/@\w+\[([^\]]*)\](?:\{([^}]*)\})?/g, (whole, target, label) => label ?? target.split(".").at(-1))
+  const result = stripSecretSections(raw)
+    .replace(/@\w+\[([^\]]*)\](?:\{([^}]*)\})?/g, (whole, target, label) => label ?? syncLinkLabel(target))
     .replace(/<\/(p|div|li|h[1-6])>|<br\s*\/?>/gi, "$& ")
     .replace(/<[^>]*>/g, "")
     .replace(/&(#x?[0-9a-f]+|\w+);/gi, (whole, code) => {

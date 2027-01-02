@@ -71,9 +71,9 @@ import {
 } from "./rule-overrides.mjs";
 import { abilityCounterRows, refreshCounterDay, useCounterContext } from "./ability-counter-rows.mjs";
 import { refuse, refuseStep, Refusal } from "../error-notices.mjs";
-import { placeSheet, rememberSheetPlacement, repairCollapsedSheet } from "./sheet-placement.mjs";
+import { fastUpdatePosition, placeSheet, rememberSheetPlacement, repairCollapsedSheet } from "./sheet-placement.mjs";
 import { enrich } from "./enrich.mjs";
-import { chosenPicks, ruleTip } from "./rule-tips.mjs";
+import { chosenPicks, needsAsyncTipSummary, ruleTip } from "./rule-tips.mjs";
 import { itemPages, classAbilityPages } from "../rules/references.mjs";
 import {
   abilityTip,
@@ -98,7 +98,6 @@ import {
 } from "../rules/action-budget.mjs";
 import { triggeredReadied } from "../rules/action-budget.mjs";
 import { withUndo } from "../apps/undo.mjs";
-import { standUp } from "../apps/combat-actions.mjs";
 import { standUpPlan } from "../rules/combat-movement.mjs";
 import { systemDialog } from "../apps/dialog-theme.mjs";
 import { formDialog } from "../apps/dialog-kit.mjs";
@@ -157,17 +156,7 @@ import {
   drainedView
 } from "../apps/drained.mjs";
 import { nonLethalMeters } from "../rules/accumulated-damage.mjs";
-import {
-  burningRound,
-  cureHazard,
-  exposeToContagion,
-  exposeToFire,
-  extinguish,
-  fightFire,
-  hazardsView,
-  rollContagionSave,
-  rollFireSave
-} from "../apps/hazards.mjs";
+import { hazardsView } from "../apps/hazards-view.mjs";
 import { shiftCount } from "../apps/dueling.mjs";
 import { gcAvailable } from "../apps/gc-relay.mjs";
 import { countContextFor } from "../documents/actor/count-shifts.mjs";
@@ -185,7 +174,6 @@ import {
   markInjuryHealed,
   recordInjurySurgery
 } from "../apps/critical-injuries.mjs";
-import { nextTurnAllowed } from "../apps/gc/console-turn.mjs";
 import { computeAgent } from "../rules/engine.mjs";
 import { currentCampaignRules } from "../rules/gc/campaign.mjs";
 import { trackFall, reviewFallTiming, fallTimingView } from "../apps/falling-time.mjs";
@@ -201,14 +189,10 @@ import {
   createBraceState,
   attackActionCost
 } from "../rules/combat-actions.mjs";
-import { reconcileInvalidatedStancesAfterRefund } from "../apps/called-shot.mjs";
+import { reconcileInvalidatedStancesAfterRefund } from "../apps/stance-refund.mjs";
 import { cqbRangedWeapon } from "../rules/cqb.mjs";
-import {
-  nonLethalTotals,
-  resolveQuickAttack,
-  rollAgentWeaponDamage,
-  targetChoices
-} from "../apps/damage-application.mjs";
+import { targetChoices } from "../apps/target-choices.mjs";
+import { nonLethalTotals } from "../apps/nonlethal-damage.mjs";
 import { woundState, damageReductionSummary } from "../rules/damage-application.mjs";
 import { reloadWeapon, resupplyWeapon, weaponAmmunition, clearWeaponError } from "../apps/ammunition-use.mjs";
 import { ammunitionLabel } from "../rules/ammunition-use.mjs";
@@ -227,18 +211,11 @@ import { armorSlot } from "../rules/gear.mjs";
 import { renderTemplate } from "../rules/formula.mjs";
 import { describe as describePrereq } from "../rules/prerequisites.mjs";
 import { SpycraftBrowser, confirmFeatAdd, equipAddedItem } from "../apps/browser.mjs";
-import {
-  rollNpcSkill,
-  callQualitySave,
-  npcDamageSaveWithUndo,
-  resetDamageTrack,
-  manageDisposition,
-  damageSaveState,
-  npcIsSpecial,
-  dispositionRows
-} from "../apps/gc/npc-play.mjs";
+import { damageSaveState } from "../apps/gc/npc-damage-save.mjs";
+import { npcIsSpecial } from "../rules/gc/npc-state.mjs";
+import { dispositionGrade } from "../rules/gc/disposition.mjs";
 import { endTurnState, markSecondaryAttacks, outsideFightLine } from "../apps/fight-presence.mjs";
-import { waitingDamageHandoffs, waitingDefenseChecks } from "../apps/target-response.mjs";
+import { waitingDamageHandoffs, waitingDefenseChecks } from "../apps/target-response-state.mjs";
 import {
   END_TURN_GUARD_MS,
   combatStamp,
@@ -252,13 +229,13 @@ import {
 import { conflictStrips, requestStrategyPrompt } from "../apps/conflict-strip.mjs";
 import { giveBackHalfActions } from "../apps/gc/combat.mjs";
 import { rollSheetInitiative } from "../apps/sheet-initiative.mjs";
-import { requestLineExpiry, waitingCheckRequests } from "../apps/gc/request-check.mjs";
+import { requestLineExpiry, waitingCheckRequests } from "../apps/gc/request-check-init.mjs";
 import { costsAction, halfActionsLeft, readyCombatant, delayCombatant, delayUnavailable } from "../apps/gc/combat.mjs";
 import { actorUnableToAct } from "../rules/condition-context.mjs";
 import { usesSceneDisposition } from "../rules/scene-disposition.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { signed as signedNumber } from "../handlebars-helpers.mjs";
-import { shortcutLabel } from "../apps/keybindings.mjs";
+import { shortcutLabel } from "../apps/keybindings-core.mjs";
 import { featActions } from "./feat-actions.mjs";
 import { quickAttackOptions, quickAttackHasTarget, skipDialog } from "../apps/remembered-choices.mjs";
 import { enableHotbarDrag } from "../apps/hotbar.mjs";
@@ -266,15 +243,157 @@ import { bindWeaponHover } from "../apps/canvas-telemetry.mjs";
 
 import { contactPeopleRows, editContactPeople, summonContactPerson } from "../apps/contact-people.mjs";
 import { buyFeatWithXP, featTradeContext } from "../apps/feat-purchase.mjs";
+import { ensureTemplates } from "../templates/registry.mjs";
 import { hasLazyUILoader, loadLazyUI } from "../apps/gc/gm-loader.mjs";
 
 const { HandlebarsApplicationMixin } = foundry.applications.api;
 const { ActorSheetV2 } = foundry.applications.sheets;
 const TPL = "systems/spycraft2/templates/actor";
+const AGENT_TAB_PARTS = new Set(["play", "skills", "gear", "abilities", "dossier"]);
 
 /* -------------------------------------------------------------------------- */
 /*  Agent sheet                                                               */
 /* -------------------------------------------------------------------------- */
+
+/** Build or return the cached pure-JS derived-data tips/abilities/saves block for an agent sheet. */
+export function buildAgentDerivedSheetCache(actor, { editMode = false, flatFooted = null } = {}) {
+  const sys = actor?.system;
+  const cfg = globalThis.CONFIG?.SPYCRAFT;
+  if (!sys || !cfg) return null;
+  const ff = flatFooted ?? flatFootedDefense(sys);
+  const derivedKey = `${actor._sc2DerivedRev ?? 0}|${editMode ? 1 : 0}|${actor.isOwner ? 1 : 0}|${ff?.total ?? ""}|${globalThis.game?.i18n?.lang ?? ""}`;
+  if (actor._sc2SheetDerivedCache?.key === derivedKey) return actor._sc2SheetDerivedCache;
+  const src = sys.bonusSources ?? {};
+  const misc = sys.misc ?? {};
+  const tip = (parts, ...targets) => {
+    const rows = parts.filter(([, v]) => v);
+    for (const t of targets) for (const s of src[t] ?? []) rows.push([s.source, s.value]);
+    return rows;
+  };
+  const miscLabel = game.i18n.localize("SPYCRAFT.Misc");
+  const classLabel = game.i18n.localize("SPYCRAFT.Class.Label");
+  const armorLabel = game.i18n.localize("SPYCRAFT.Armor");
+  const conPart = sys.abilities.con.mod * sys.level;
+  const tips = {
+    // Roll bonuses: every part, then a total that matches the button (module/sheets/bonus-tips.mjs).
+    ...agentBonusTips(sys),
+    defense: [
+      ...tip(
+        [
+          [game.i18n.localize("SPYCRAFT.Base"), 10, "plain"],
+          [classLabel, sys.defense.base],
+          ["DEX", sys.defense.dexterity],
+          [loc`Vulnerable: dodge bonuses lost`, -sys.defense.dodgeLost],
+          [armorLabel, sys.defense.armor],
+          [loc`Size`, sys.sizeModifier],
+          [miscLabel, misc.defense]
+        ],
+        "defense"
+      ),
+      [loc`Total`, sys.defense.total, "plain total"]
+    ],
+    flatFootedDefense: flatFootedDefenseTip(sys, ff),
+    vitality: [
+      ...tip(
+        [
+          [game.i18n.localize("SPYCRAFT.VitalityDice"), sys.vitalityBreakdown?.dice ?? 0, "plain"],
+          [`CON × ${sys.level}`, conPart],
+          [loc`Minimum 1 per level`, sys.vitalityBreakdown?.minimumAdjustment],
+          [miscLabel, misc.vitality]
+        ],
+        "vitality"
+      ),
+      [loc`Total`, sys.vitality.max, "plain total"]
+    ],
+    wounds: [
+      ...tip(
+        [
+          ["CON", sys.abilities.con.value, "plain"],
+          [
+            loc`Size`,
+            sys.wounds.max -
+              sys.abilities.con.value -
+              (misc.wounds ?? 0) -
+              (src.wounds ?? []).reduce((n, s) => n + s.value, 0)
+          ],
+          [miscLabel, misc.wounds]
+        ],
+        "wounds"
+      ),
+      [loc`Total`, sys.wounds.max, "plain total"]
+    ],
+    actionDice: [
+      ...tip(
+        [
+          [
+            game.i18n.localize("SPYCRAFT.Level"),
+            sys.actionDice.max -
+              (src["actionDice.count"] ?? []).reduce((n, s) => n + s.value, 0) -
+              (misc.actionDice ?? 0),
+            "plain"
+          ],
+          [miscLabel, misc.actionDice]
+        ],
+        "actionDice.count"
+      ),
+      [loc`Total`, sys.actionDice.max, "plain total"]
+    ]
+  };
+  const abilities = Object.entries(cfg.abilities).map(([key, label]) => ({
+    key,
+    label: game.i18n.localize(label),
+    abbr: game.i18n.localize(`SPYCRAFT.AbilityAbbr.${key}`),
+    ...sys.abilities[key],
+    miscGrantedNow:
+      Number(sys.abilities[key]?.misc) !== 0 && sys.abilities[key]?.miscGrantedValue === sys.abilities[key]?.misc,
+    tip: abilityTip(sys, key, game.i18n.localize(label))
+  }));
+  const saves = Object.entries(cfg.saves).map(([key, s]) => ({
+    key,
+    label: game.i18n.localize(s.label),
+    ...sys.saves[key],
+    tip: saveTip(sys, key, s.ability)
+  }));
+  const entry = { key: derivedKey, tips, abilities, saves };
+  actor._sc2SheetDerivedCache = entry;
+  return entry;
+}
+
+/**
+ * Prewarm the pure-JS Play-mode context & Handlebars template compilation for an agent during post-load idle time.
+ * Produces zero DOM mutations and zero side effects; caches derived tooltips by `actor._sc2DerivedRev`.
+ */
+export async function prewarmAgentSheet(actor) {
+  if (!actor || actor.type !== "agent") return;
+  buildAgentDerivedSheetCache(actor, { editMode: false });
+  const sheet = actor.sheet;
+  if (!sheet || sheet.rendered || typeof sheet._prepareContext !== "function") return;
+  const ctx = await sheet._prepareContext({
+    isFirstRender: true,
+    _sc2Prewarm: true,
+    parts: ["rail", "track", "tabs", "play"],
+    _sc2LazyEmpty: new Set(["skills", "gear", "abilities", "dossier"])
+  });
+  // Warm V8 compilation of the Play Handlebars templates once into a discarded string (0 DOM writes).
+  const partials = globalThis.Handlebars?.partials;
+  if (partials && ctx) {
+    for (const name of [
+      `${TPL}/agent-rail.hbs`,
+      `${TPL}/agent-track.hbs`,
+      `${TPL}/agent-tabs.hbs`,
+      `${TPL}/agent-main.hbs`
+    ]) {
+      const fn = partials[name];
+      if (typeof fn === "function") {
+        try {
+          fn(ctx, { data: { root: ctx } });
+        } catch {
+          // Ignore if Foundry helpers expect live render state.
+        }
+      }
+    }
+  }
+}
 
 /** A weapon's counted shots for the sheets, or null when it has none to count. */
 function weaponShots(item) {
@@ -339,14 +458,26 @@ const actorMethods = (...names) =>
 let lazyUIPromise = null;
 const importLazyUI = () =>
   hasLazyUILoader() ? loadLazyUI() : import(new URL("./lazy-" + "ui.mjs", import.meta.url).href);
-export function loadSheetActions(importer = importLazyUI) {
-  return (lazyUIPromise ??= Promise.resolve()
+const loadLazyUIModule = (importer = importLazyUI) =>
+  (lazyUIPromise ??= Promise.resolve()
     .then(() => importer())
     .catch(error => {
       lazyUIPromise = null;
       throw error;
-    })).then(mod => mod.sheetActions);
+    }));
+export function loadSheetActions(importer = importLazyUI) {
+  return loadLazyUIModule(importer).then(mod => mod.sheetActions);
 }
+const lazyHazard = name => actor => loadLazyUIModule().then(mod => mod.hazards[name](actor));
+const lazyNpcPlay = name => actor => loadLazyUIModule().then(mod => mod.npcPlay[name](actor));
+const dispositionRows = actor => {
+  const record = actor.system.disposition ?? { base: "neutral", toward: {} };
+  return Object.entries(record.toward ?? {}).map(([id, entry]) => ({
+    id,
+    name: game.actors.get(id)?.name ?? id,
+    grade: dispositionGrade(entry.grade).name
+  }));
+};
 const lazySheet = name => actor => loadSheetActions().then(mod => mod[name](actor));
 const takeDropFollowUp = (...args) => loadSheetActions().then(mod => mod.takeDropFollowUp(...args));
 const [
@@ -788,7 +919,23 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
 
   /** Open where this user last left a agent sheet, or against the left edge, clear of the map's centre and the chat. */
   _initializeApplicationOptions(options) {
-    return placeSheet(super._initializeApplicationOptions(options), options, "agent");
+    const applied = placeSheet(super._initializeApplicationOptions(options), options, "agent");
+    // Size the window for its initial view (Play: 640, Edit: 860) before first layout so `_onRender`'s
+    // `updateAgentLayout` does not force a second synchronous `_updatePosition` reflow on cold open.
+    const actor = options?.document ?? applied?.document;
+    if (actor && options?.position?.width === undefined && applied.position?.width === 860) {
+      const sys = actor.system;
+      const fighting = !!actor.participatingCombat?.started;
+      const played =
+        fighting ||
+        !!actor.flags?.spycraft2?.sessionDiceReset ||
+        !!actor.flags?.spycraft2?.startingDiceCreation?.claimed ||
+        !!actor.flags?.spycraft2?.sampleAgent;
+      const startsInPlay =
+        !actor.isOwner || fighting || ((sys?.level ?? 0) > 0 && (played || !(sys?.todo?.length > 0)));
+      if (startsInPlay) applied.position = { ...applied.position, width: 640 };
+    }
+    return applied;
   }
 
   /**
@@ -892,12 +1039,13 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         if (result) this.dismissSaveFailures?.(field);
         return result;
       },
-      resumeInterruptedEdit() {
+      async resumeInterruptedEdit() {
         const saved = this._interruptedEdit;
         this._interruptedEdit = null;
         if (!saved) return null;
         if (saved.tab && typeof this.changeTab === "function") {
           this.changeTab(saved.tab, "primary");
+          if (this._tabRenderPromise) await this._tabRenderPromise;
         }
         const root = this.element;
         const field =
@@ -1007,10 +1155,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         reviewCounterTrip,
         takeTripFinalAttack,
         reviewTripFinalAttack,
-        exposeToContagion,
-        exposeToFire,
-        burningRound,
-        extinguishFire: extinguish,
+        exposeToContagion: lazyHazard("exposeToContagion"),
+        exposeToFire: lazyHazard("exposeToFire"),
+        burningRound: lazyHazard("burningRound"),
+        extinguishFire: lazyHazard("extinguish"),
         settleSilverTongueVictory,
         recoverSilverTongueAtMissionEnd
       }),
@@ -1235,7 +1383,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
               ui.notifications.info(short);
               return null;
             }
-            return standUp(this.actor);
+            return loadLazyUIModule().then(mod => mod.combatActions.standUp(this.actor));
           }
           // Off-turn, or a turn without the time, is refused before the condition changes, not warned about after.
           const short = postureReason(this.actor, { standingUp: false });
@@ -1567,13 +1715,13 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         return loadSheetActions().then(mod => mod.declareDarting(this.actor, { kind: "twoHit" }));
       },
       rollContagionSave(event, target) {
-        return rollContagionSave(this.actor, target.dataset.id);
+        return loadLazyUIModule().then(mod => mod.hazards.rollContagionSave(this.actor, target.dataset.id));
       },
       cureHazard(event, target) {
-        return cureHazard(this.actor, target.dataset.id);
+        return loadLazyUIModule().then(mod => mod.hazards.cureHazard(this.actor, target.dataset.id));
       },
       fightFire(event, target) {
-        return fightFire(this.actor, target.dataset.method);
+        return loadLazyUIModule().then(mod => mod.hazards.fightFire(this.actor, target.dataset.method));
       },
       applyDrained() {
         return applyDrained(this.actor);
@@ -1591,7 +1739,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         return reviewDrainedRecovery(this.actor, { mission: target.dataset.mission });
       },
       rollFireSave(event, target) {
-        return rollFireSave(this.actor, target.dataset.kind, target.dataset.fireSource);
+        return loadLazyUIModule().then(mod =>
+          mod.hazards.rollFireSave(this.actor, target.dataset.kind, target.dataset.fireSource)
+        );
       },
       planAmmunition(event, target) {
         return loadSheetActions().then(mod =>
@@ -1804,7 +1954,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           return null;
         }
         // Damage this turn left unapplied is said first, as the GC's Next turn does.
-        if (!nextTurnAllowed(combat, { ownTurn: true, unspentAnswered: true })) {
+        const { consoleTurn } = await loadLazyUIModule();
+        if (!consoleTurn.nextTurnAllowed(combat, { ownTurn: true, unspentAnswered: true })) {
           // The half-action offer is answered: the button reads End turn again while the other warning waits.
           await this.render(false);
           return null;
@@ -1973,7 +2124,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       scrollable: ["", ".rail-scroll"]
     },
     track: { template: `${TPL}/agent-track.hbs` },
-    tabs: { template: "templates/generic/tab-navigation.hbs" },
+    tabs: { template: `${TPL}/agent-tabs.hbs` },
     // The Play tab is one part built from partials, so it keeps one scroll position and one pinned-tools row.
     play: {
       template: `${TPL}/agent-main.hbs`,
@@ -2102,6 +2253,173 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
 
   /* -------------------------------------------- */
 
+  /** Render only the active tab on open and on full redraws; inactive tabs mount on first activation. */
+  _updatePosition(position) {
+    return fastUpdatePosition(this, position, pos => super._updatePosition(pos), { minWidth: 320, minHeight: 240 });
+  }
+
+  _applyCombatTransition(participatingCombat = this.actor?.participatingCombat) {
+    const fight = participatingCombat?.started ? participatingCombat.id : null;
+    if (!fight || this._playTurnedFor === fight) return false;
+    this._playTurnedFor = fight;
+    if (!this._editMode) return false;
+    const tab = this.tabGroups?.primary || "play";
+    const tabLabels = {
+      play: loc`Attributes`,
+      abilities: loc`Abilities`,
+      classes: loc`Classes`,
+      skills: loc`Skills`,
+      feats: loc`Feats`,
+      training: loc`Training`,
+      gear: loc`Gear`,
+      dossier: loc`Dossier`,
+      bio: loc`Dossier`
+    };
+    const active = this.element?.contains?.(globalThis.document?.activeElement)
+      ? globalThis.document.activeElement
+      : null;
+    const sectionLabel = tabLabels[tab] ?? loc`Edit`;
+    this._interruptedEdit = {
+      tab,
+      sectionLabel,
+      buttonLabel: loc`Resume ${sectionLabel}`,
+      fieldName: active?.getAttribute?.("name") ?? null
+    };
+    this._editMode = false;
+    if (this.tabGroups && this.tabGroups.primary !== "play") this.tabGroups.primary = "play";
+    return true;
+  }
+
+  _configureRenderOptions(options) {
+    const explicitParts = Array.isArray(options.parts);
+    // Apply any combat-start transition to Play BEFORE `super._configureRenderOptions` invokes `_configureRenderParts`.
+    const transitionedToPlay = this.actor ? this._applyCombatTransition(this.actor.participatingCombat) : false;
+    if (transitionedToPlay && explicitParts && !options.parts.includes("play")) {
+      options.parts = [...options.parts, "play"];
+    }
+    super._configureRenderOptions(options);
+    const activeTab = this.tabGroups?.primary || "play";
+    this._renderedTabs ??= new Set();
+    this._dirtyTabs ??= new Set();
+    if (options.isFirstRender && !explicitParts) {
+      const lazyEmpty = new Set();
+      for (const tab of AGENT_TAB_PARTS) {
+        if (tab !== activeTab) lazyEmpty.add(tab);
+      }
+      options._sc2LazyEmpty = lazyEmpty;
+    } else if (!options.isFirstRender && !explicitParts) {
+      for (const tab of AGENT_TAB_PARTS) {
+        if (tab !== activeTab && this._renderedTabs.has(tab)) {
+          this._dirtyTabs.add(tab);
+          this._renderedTabs.delete(tab);
+          // Evict stale inactive tab DOM immediately so subsequent form auto-submits from the active tab
+          // cannot serialize obsolete named inputs from an outdated inactive tab.
+          const staleSection =
+            this.parts?.[tab] ?? this.element?.querySelector?.(`section.tab[data-tab="${tab}"]`) ?? null;
+          if (staleSection) {
+            staleSection.replaceChildren?.();
+            staleSection.classList?.remove?.("active");
+            if (staleSection.dataset) staleSection.dataset.sc2LazyTab = "1";
+          }
+        }
+      }
+      options.parts = options.parts.filter(partId => !AGENT_TAB_PARTS.has(partId) || partId === activeTab);
+    }
+  }
+
+  _configureRenderParts(options) {
+    const parts = super._configureRenderParts(options);
+    const activeTab = this.tabGroups?.primary || "play";
+    const explicitParts = Array.isArray(options.parts) ? new Set(options.parts) : null;
+    for (const [partId, part] of Object.entries(parts)) {
+      if (!AGENT_TAB_PARTS.has(partId)) continue;
+      const skipped =
+        options._sc2LazyEmpty?.has(partId) || (explicitParts ? !explicitParts.has(partId) : partId !== activeTab);
+      if (skipped) {
+        // Point skipped inactive parts at a tiny already-loaded template so Foundry's _preRender does not fetch
+        // inactive tabs' templates over Socket.IO; _renderHTML emits a lightweight placeholder element instead.
+        parts[partId] = { ...part, template: `${TPL}/agent-track.hbs`, templates: [] };
+      }
+    }
+    if (parts.play?.templates?.length && this._editMode === false) {
+      const deferRef = !this._open?.["play-reference"];
+      const deferTools =
+        !this._open?.combatTools &&
+        !this._toolSearch &&
+        !this._pinMode &&
+        !(globalThis.game?.user?.isGM && this._showAllTools) &&
+        !(this.actor?.getFlag?.("spycraft2", "pinnedTools")?.length > 0);
+      if (deferRef && deferTools) {
+        // Only preload partials actually rendered when both closed folds are deferred.
+        parts.play = {
+          ...parts.play,
+          templates: [
+            `${TPL}/play/dashboard.hbs`,
+            `${TPL}/play/identities.hbs`,
+            `${TPL}/parts/weapon-row.hbs`,
+            `${TPL}/parts/use-counter.hbs`,
+            `${TPL}/parts/review-notices.hbs`
+          ]
+        };
+      }
+    }
+    return parts;
+  }
+
+  async _preRender(context, options) {
+    const lazyEmpty = options._sc2LazyEmpty;
+    const configured = this._configureRenderParts(options);
+    const needed = [];
+    for (const partId of options.parts ?? []) {
+      if (lazyEmpty?.has(partId)) continue;
+      const part = configured[partId] ?? SpycraftAgentSheet.PARTS[partId];
+      if (!part) continue;
+      needed.push(part.template);
+      if (part.templates) needed.push(...part.templates);
+    }
+    await ensureTemplates(needed);
+    await super._preRender(context, options);
+  }
+
+  async _renderHTML(context, options) {
+    const lazyEmpty = options._sc2LazyEmpty;
+    if (!lazyEmpty?.size) {
+      const rendered = await super._renderHTML(context, options);
+      for (const partId of options.parts ?? []) {
+        if (AGENT_TAB_PARTS.has(partId)) {
+          this._renderedTabs?.add(partId);
+          this._dirtyTabs?.delete(partId);
+        }
+      }
+      return rendered;
+    }
+    const realParts = (options.parts ?? []).filter(partId => !lazyEmpty.has(partId));
+    const rendered = await super._renderHTML(context, { ...options, parts: realParts });
+    for (const partId of realParts) {
+      if (AGENT_TAB_PARTS.has(partId)) {
+        this._renderedTabs?.add(partId);
+        this._dirtyTabs?.delete(partId);
+      }
+    }
+    for (const partId of lazyEmpty) {
+      const sec = document.createElement("section");
+      sec.className = `tab ${partId}`;
+      sec.dataset.tab = partId;
+      sec.dataset.group = "primary";
+      sec.dataset.applicationPart = partId;
+      sec.dataset.sc2LazyTab = "1";
+      rendered[partId] = sec;
+    }
+    return rendered;
+  }
+
+  _tearDown(options) {
+    this._renderedTabs?.clear();
+    this._dirtyTabs?.clear();
+    this._tabRenderPromise = null;
+    super._tearDown(options);
+  }
+
   async _prepareContext(options) {
     const context = await super._prepareContext(options);
     const actor = this.actor;
@@ -2143,41 +2461,15 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       !!actor.flags?.spycraft2?.sampleAgent ||
       listed ||
       fighting;
+    const isPrewarm = options?._sc2Prewarm === true;
     // A sheet left in its setup view when the fight began turns to Play once for that fight: the turn controls are
     // what its player needs now. Remember the interrupted Edit section/field so returning to Edit offers Resume.
-    const fight = fighting ? participatingCombat.id : null;
-    if (fight && this._playTurnedFor !== fight) {
-      this._playTurnedFor = fight;
-      if (this._editMode) {
-        const tab = this.tabGroups?.primary || "play";
-        const tabLabels = {
-          play: loc`Attributes`,
-          abilities: loc`Abilities`,
-          classes: loc`Classes`,
-          skills: loc`Skills`,
-          feats: loc`Feats`,
-          training: loc`Training`,
-          gear: loc`Gear`,
-          dossier: loc`Dossier`,
-          bio: loc`Dossier`
-        };
-        const active = this.element?.contains?.(globalThis.document?.activeElement)
-          ? globalThis.document.activeElement
-          : null;
-        const sectionLabel = tabLabels[tab] ?? loc`Edit`;
-        this._interruptedEdit = {
-          tab,
-          sectionLabel,
-          buttonLabel: loc`Resume ${sectionLabel}`,
-          fieldName: active?.getAttribute?.("name") ?? null
-        };
-        this._editMode = false;
-        if (this.tabGroups?.primary !== "play") this.tabGroups.primary = "play";
-      }
-    }
+    if (!isPrewarm) this._applyCombatTransition(participatingCombat);
     // A combatant in a started fight opens on its turn controls even at Career Level 0; Edit stays a press away.
-    this._editMode ??= this.isEditable && !fighting && (sys.level === 0 || (!played && setupGuide.count > 0));
-    const showStartingPlans = this._editMode && this.isEditable && (sys.level ?? 0) <= 1;
+    const effectiveEditMode = isPrewarm
+      ? false
+      : (this._editMode ??= this.isEditable && !fighting && (sys.level === 0 || (!played && setupGuide.count > 0)));
+    const showStartingPlans = effectiveEditMode && this.isEditable && (sys.level ?? 0) <= 1;
     let startingPlans = [];
     if (showStartingPlans) {
       SpycraftAgentSheet._startingPlansPromise ??= loadStartingPlans()
@@ -2207,7 +2499,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           ? loc`Viewing ${actor.name} (read-only — owned by another player)`
           : loc`Viewing ${actor.name} (read-only)`,
       editModeCue: loc`Play: roll & track · Edit: change build & overrides, saved automatically`,
-      interruptedEdit: this._editMode && this.isEditable ? (this._interruptedEdit ?? null) : null,
+      interruptedEdit: effectiveEditMode && this.isEditable ? (this._interruptedEdit ?? null) : null,
       pendingOverrideCount: this.isEditable ? pendingOverrides(actor).length : 0,
       pendingOverridesLabel: loc`Unconfirmed rule overrides · Review`,
       showStartingPlans: showStartingPlans && startingPlans.length > 0,
@@ -2272,7 +2564,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         ])
       ),
       open: this._open,
-      editMode: this.isEditable && this._editMode,
+      editMode: this.isEditable && effectiveEditMode,
       activeConditions: activeConditionLabels(sys),
       conditionStamps: conditionStamps(sys),
       flatFootedDefense: flatFootedDefense(sys),
@@ -2283,241 +2575,199 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         actor.participatingCombat?.combatants?.some(member => member.actor?.uuid === actor.uuid) ?? false
       ),
       nonLethalMeters: settledCue(actor, nonLethalMeters(sys)),
-      showAllTools: game.user.isGM && this._showAllTools,
-      combatTools: combatToolVisibility(sys, COMBAT_STANCES, {
-        showAll: game.user.isGM && this._showAllTools,
-        earned: {
-          counterTrip: counterTripCandidates(this.actor).length > 0,
-          tripFinalAttack: tripFinalAttackCandidates(this.actor).length > 0,
-          // Picking teammates matters only when another agent in the world has Improved Fortune, or some are picked.
-          fortuneTeammates:
-            (sys.fortuneTeammateIds?.length ?? 0) > 0 ||
-            [...(game.actors ?? [])].some(actor => actor.id !== this.actor.id && pointmanLevel(actor) >= 10)
-        }
-      })
+      showAllTools: game.user.isGM && this._showAllTools
     });
+    const deferCombatTools =
+      !context.editMode &&
+      !this._open?.combatTools &&
+      !this._toolSearch &&
+      !this._pinMode &&
+      !context.showAllTools &&
+      !(context.pinnedTools?.length > 0);
+    context.deferCombatTools = deferCombatTools;
+    context.deferPlayReference = !context.editMode && !this._open?.["play-reference"];
+    const hasFortuneTeammates = () =>
+      (sys.fortuneTeammateIds?.length ?? 0) > 0 ||
+      [...(game.actors ?? [])].some(other => other.id !== this.actor.id && pointmanLevel(other) >= 10);
+    context.combatTools = deferCombatTools
+      ? context.deferPlayReference
+        ? {}
+        : { fortuneTeammates: hasFortuneTeammates() }
+      : combatToolVisibility(sys, COMBAT_STANCES, {
+          showAll: game.user.isGM && this._showAllTools,
+          earned: {
+            counterTrip: counterTripCandidates(this.actor).length > 0,
+            tripFinalAttack: tripFinalAttackCandidates(this.actor).length > 0,
+            // Picking teammates matters only when another agent in the world has Improved Fortune, or some are picked.
+            fortuneTeammates: hasFortuneTeammates()
+          }
+        });
 
-    // Hover breakdowns: fixed parts first, then every origin/feat/class bonus the engine recorded.
+    // Hover breakdowns, abilities, saves, and origin tooltips depend only on derived actor data + editMode + lang.
+    const parts = Array.isArray(options?.parts) ? new Set(options.parts) : null;
+    const lazyEmpty = options?._sc2LazyEmpty ?? null;
+    const wantPart = id => (!parts || parts.has(id)) && !lazyEmpty?.has(id);
+    const needAbilitySetup =
+      Boolean(context.editMode) || !context.deferPlayReference || wantPart("abilities") || wantPart("dossier");
+    const needOriginFields =
+      Boolean(context.editMode) ||
+      !context.deferPlayReference ||
+      wantPart("rail") ||
+      wantPart("abilities") ||
+      wantPart("dossier");
+
     const src = sys.bonusSources ?? {};
-    const misc = sys.misc ?? {};
     const tip = (parts, ...targets) => {
       const rows = parts.filter(([, v]) => v);
       for (const t of targets) for (const s of src[t] ?? []) rows.push([s.source, s.value]);
       return rows;
     };
     const miscLabel = game.i18n.localize("SPYCRAFT.Misc");
-    const classLabel = game.i18n.localize("SPYCRAFT.Class.Label");
-    const armorLabel = game.i18n.localize("SPYCRAFT.Armor");
-    const conPart = sys.abilities.con.mod * sys.level;
-    context.tips = {
-      // Roll bonuses: every part, then a total that matches the button (module/sheets/bonus-tips.mjs).
-      ...agentBonusTips(sys),
-      defense: [
-        ...tip(
-          [
-            [game.i18n.localize("SPYCRAFT.Base"), 10, "plain"],
-            [classLabel, sys.defense.base],
-            ["DEX", sys.defense.dexterity],
-            [loc`Vulnerable: dodge bonuses lost`, -sys.defense.dodgeLost],
-            [armorLabel, sys.defense.armor],
-            [loc`Size`, sys.sizeModifier],
-            [miscLabel, misc.defense]
-          ],
-          "defense"
-        ),
-        [loc`Total`, sys.defense.total, "plain total"]
-      ],
-      flatFootedDefense: flatFootedDefenseTip(sys, context.flatFootedDefense),
-      vitality: [
-        ...tip(
-          [
-            [game.i18n.localize("SPYCRAFT.VitalityDice"), sys.vitalityBreakdown?.dice ?? 0, "plain"],
-            [`CON × ${sys.level}`, conPart],
-            [loc`Minimum 1 per level`, sys.vitalityBreakdown?.minimumAdjustment],
-            [miscLabel, misc.vitality]
-          ],
-          "vitality"
-        ),
-        [loc`Total`, sys.vitality.max, "plain total"]
-      ],
-      wounds: [
-        ...tip(
-          [
-            ["CON", sys.abilities.con.value, "plain"],
-            [
-              loc`Size`,
-              sys.wounds.max -
-                sys.abilities.con.value -
-                (misc.wounds ?? 0) -
-                (src.wounds ?? []).reduce((n, s) => n + s.value, 0)
-            ],
-            [miscLabel, misc.wounds]
-          ],
-          "wounds"
-        ),
-        [loc`Total`, sys.wounds.max, "plain total"]
-      ],
-      actionDice: [
-        ...tip(
-          [
-            [
-              game.i18n.localize("SPYCRAFT.Level"),
-              sys.actionDice.max -
-                (src["actionDice.count"] ?? []).reduce((n, s) => n + s.value, 0) -
-                (misc.actionDice ?? 0),
-              "plain"
-            ],
-            [miscLabel, misc.actionDice]
-          ],
-          "actionDice.count"
-        ),
-        [loc`Total`, sys.actionDice.max, "plain total"]
-      ]
-    };
+    const derived = buildAgentDerivedSheetCache(actor, {
+      editMode: Boolean(context.editMode),
+      flatFooted: context.flatFootedDefense
+    });
+    context.tips = derived.tips;
+    context.abilities = derived.abilities;
+    context.saves = derived.saves;
 
-    // Abilities
-    context.abilities = Object.entries(cfg.abilities).map(([key, label]) => ({
-      key,
-      label: game.i18n.localize(label),
-      abbr: game.i18n.localize(`SPYCRAFT.AbilityAbbr.${key}`),
-      ...sys.abilities[key],
-      // The GC's grant holds only for the value granted.
-      miscGrantedNow:
-        Number(sys.abilities[key]?.misc) !== 0 && sys.abilities[key]?.miscGrantedValue === sys.abilities[key]?.misc,
-      tip: abilityTip(sys, key, game.i18n.localize(label))
-    }));
-    context.increaseLevels = (sys.abilityIncreaseLevels ?? cfg.abilityIncreaseLevels).map(l => ({
-      level: l,
-      key: `l${l}`,
-      value: sys.abilityIncreases[`l${l}`],
-      reached: sys.level >= l
-    }));
-    context.abilityOptions = Object.fromEntries(
-      Object.entries(cfg.abilities).map(([k, v]) => [k, game.i18n.localize(v)])
-    );
-
-    context.saves = Object.entries(cfg.saves).map(([key, s]) => ({
-      key,
-      label: game.i18n.localize(s.label),
-      ...sys.saves[key],
-      tip: saveTip(sys, key, s.ability)
-    }));
+    context.increaseLevels = needAbilitySetup
+      ? (sys.abilityIncreaseLevels ?? cfg.abilityIncreaseLevels).map(l => ({
+          level: l,
+          key: `l${l}`,
+          value: sys.abilityIncreases[`l${l}`],
+          reached: sys.level >= l
+        }))
+      : [];
+    context.abilityOptions =
+      needAbilitySetup || needOriginFields
+        ? Object.fromEntries(Object.entries(cfg.abilities).map(([k, v]) => [k, game.i18n.localize(v)]))
+        : {};
 
     // Items by type
     const items = actor.items.contents.filter(i => !isResourceLock(i)).sort((a, b) => (a.sort || 0) - (b.sort || 0));
     const byType = t => items.filter(i => i.type === t);
-    context.talent = byType("origin").find(i => i.system.originType === "talent");
-    context.specialty = byType("origin").find(i => i.system.originType === "specialty");
-    context.originSelections = byType("origin").map(item => {
-      const rule = cfg.tables.originChoices?.[originRuleName(item)] ?? {};
-      const choices = item.system.originChoices ?? {};
-      const fields = [];
-      const focusRule = cfg.tables.originFocuses?.[originRuleName(item)];
-      if (focusRule?.choiceSkill) {
-        const skill = focusRule.choiceSkill;
-        fields.push({
-          key: "grantedFocus",
-          label: loc`Granted ${cfg.skills[skill].name} focus`,
-          value: choices.grantedFocus,
-          text: skill === "profession",
-          options:
-            skill === "profession"
-              ? null
-              : Object.fromEntries((focusRule.domain ?? cfg.focuses[skill]).map(focus => [focus, focus]))
-        });
-      }
-      if (rule.attributes) {
-        fields.push({ key: "up", label: loc`+2 attribute`, value: choices.up, options: context.abilityOptions });
-        fields.push({ key: "down", label: loc`−2 attribute`, value: choices.down, options: context.abilityOptions });
-      }
-      const skillOptions = Object.fromEntries(Object.values(cfg.skills).map(s => [s.key, s.name]));
-      for (const [kind, number, label] of [
-        [
-          "classSkill",
-          rule.classSkills === "scaling" ? 1 + Math.floor(sys.level / 4) : (rule.classSkills ?? 0),
-          loc`Class skill`
-        ],
-        ["maxRank", rule.maxRankSkills === "scaling" ? 1 + Math.floor(sys.level / 4) : 0, loc`Maximum-rank skill`]
-      ])
-        for (let index = 0; index < number; index++)
+    const originItems = byType("origin");
+    context.talent = originItems.find(i => i.system.originType === "talent");
+    context.specialty = originItems.find(i => i.system.originType === "specialty");
+    if (needOriginFields) {
+      context.originSelections = originItems.map(item => {
+        const rule = cfg.tables.originChoices?.[originRuleName(item)] ?? {};
+        const choices = item.system.originChoices ?? {};
+        const fields = [];
+        const focusRule = cfg.tables.originFocuses?.[originRuleName(item)];
+        if (focusRule?.choiceSkill) {
+          const skill = focusRule.choiceSkill;
           fields.push({
-            key: `${kind}${index}`,
-            label: `${label} ${index + 1}`,
-            value: choices[`${kind}${index}`],
+            key: "grantedFocus",
+            label: loc`Granted ${cfg.skills[skill].name} focus`,
+            value: choices.grantedFocus,
+            text: skill === "profession",
+            options:
+              skill === "profession"
+                ? null
+                : Object.fromEntries((focusRule.domain ?? cfg.focuses[skill]).map(focus => [focus, focus]))
+          });
+        }
+        if (rule.attributes) {
+          fields.push({ key: "up", label: loc`+2 attribute`, value: choices.up, options: context.abilityOptions });
+          fields.push({ key: "down", label: loc`−2 attribute`, value: choices.down, options: context.abilityOptions });
+        }
+        const skillOptions = Object.fromEntries(Object.values(cfg.skills).map(s => [s.key, s.name]));
+        for (const [kind, number, label] of [
+          [
+            "classSkill",
+            rule.classSkills === "scaling" ? 1 + Math.floor(sys.level / 4) : (rule.classSkills ?? 0),
+            loc`Class skill`
+          ],
+          ["maxRank", rule.maxRankSkills === "scaling" ? 1 + Math.floor(sys.level / 4) : 0, loc`Maximum-rank skill`]
+        ])
+          for (let index = 0; index < number; index++)
+            fields.push({
+              key: `${kind}${index}`,
+              label: `${label} ${index + 1}`,
+              value: choices[`${kind}${index}`],
+              options: skillOptions
+            });
+        if (rule.threatSkill)
+          fields.push({
+            key: "threatSkill",
+            label: loc`Threat-range skill`,
+            value: choices.threatSkill,
             options: skillOptions
           });
-      if (rule.threatSkill)
-        fields.push({
-          key: "threatSkill",
-          label: loc`Threat-range skill`,
-          value: choices.threatSkill,
-          options: skillOptions
-        });
-      if (rule.npcQualities) {
-        const options = Object.fromEntries(
-          Object.entries(cfg.tables.testSubjectQualities).map(([key, quality]) => [key, quality.label])
-        );
-        for (let index = 0; index < rule.npcQualities; index++) {
-          fields.push({
-            key: `npcQuality${index}`,
-            label: loc`NPC quality ${index + 1} (GC approval)`,
-            value: choices[`npcQuality${index}`],
-            options
-          });
-          if (choices[`npcQuality${index}`] === "damageResistance")
+        if (rule.npcQualities) {
+          const options = Object.fromEntries(
+            Object.entries(cfg.tables.testSubjectQualities).map(([key, quality]) => [key, quality.label])
+          );
+          for (let index = 0; index < rule.npcQualities; index++) {
             fields.push({
-              key: `npcDetails${index}`,
-              label: loc`Quality ${index + 1} resisted damage type`,
-              value: resistanceType(choices[`npcDetails${index}`]),
-              options: RESISTANCE_TYPES
+              key: `npcQuality${index}`,
+              label: loc`NPC quality ${index + 1} (GC approval)`,
+              value: choices[`npcQuality${index}`],
+              options
             });
-          else if (choices[`npcQuality${index}`] === "camouflaged")
-            fields.push({
-              key: `npcDetails${index}`,
-              label: loc`Quality ${index + 1} camouflage terrain`,
-              value: camouflageTerrain(choices[`npcDetails${index}`]),
-              options: CAMOUFLAGE_TERRAINS
-            });
-          else if (["augmented", "naturalAttack"].includes(choices[`npcQuality${index}`])) {
-            // The built-in item is one the agent carries: a weapon for a natural attack, any weapon or gear if augmented.
-            const kinds = choices[`npcQuality${index}`] === "naturalAttack" ? ["weapon"] : ["weapon", "armor", "gear"];
-            fields.push({
-              key: `npcDetails${index}`,
-              label: loc`Quality ${index + 1} built-in item`,
-              value: choices[`npcDetails${index}`],
-              options: Object.fromEntries(items.filter(i => kinds.includes(i.type)).map(i => [i.name, i.name]))
-            });
-          } else
-            fields.push({
-              key: `npcDetails${index}`,
-              label: loc`Quality ${index + 1} details / chosen item`,
-              value: choices[`npcDetails${index}`],
-              text: true
-            });
+            if (choices[`npcQuality${index}`] === "damageResistance")
+              fields.push({
+                key: `npcDetails${index}`,
+                label: loc`Quality ${index + 1} resisted damage type`,
+                value: resistanceType(choices[`npcDetails${index}`]),
+                options: RESISTANCE_TYPES
+              });
+            else if (choices[`npcQuality${index}`] === "camouflaged")
+              fields.push({
+                key: `npcDetails${index}`,
+                label: loc`Quality ${index + 1} camouflage terrain`,
+                value: camouflageTerrain(choices[`npcDetails${index}`]),
+                options: CAMOUFLAGE_TERRAINS
+              });
+            else if (["augmented", "naturalAttack"].includes(choices[`npcQuality${index}`])) {
+              // The built-in item is one the agent carries: a weapon for a natural attack, any weapon or gear if augmented.
+              const kinds =
+                choices[`npcQuality${index}`] === "naturalAttack" ? ["weapon"] : ["weapon", "armor", "gear"];
+              fields.push({
+                key: `npcDetails${index}`,
+                label: loc`Quality ${index + 1} built-in item`,
+                value: choices[`npcDetails${index}`],
+                options: Object.fromEntries(items.filter(i => kinds.includes(i.type)).map(i => [i.name, i.name]))
+              });
+            } else
+              fields.push({
+                key: `npcDetails${index}`,
+                label: loc`Quality ${index + 1} details / chosen item`,
+                value: choices[`npcDetails${index}`],
+                text: true
+              });
+          }
         }
-      }
-      return { id: item.id, name: item.name, fields, item };
-    });
-    const parts = Array.isArray(options?.parts) ? new Set(options.parts) : null;
-    const wantPart = id => !parts || parts.has(id);
+        return { id: item.id, name: item.name, fields, item };
+      });
+    } else {
+      context.originSelections = originItems.map(item => ({ id: item.id, name: item.name, fields: [], item }));
+    }
     // Origin text is the item's own rich text: its secrets are for the item's owners and its links resolve from it.
+    // In Play mode with the reference fold closed, origin HTML descriptions are not shown until opened.
     if (wantPart("rail") || wantPart("dossier") || wantPart("play") || wantPart("abilities")) {
+      const needOriginHtml = wantPart("dossier") || (wantPart("play") && !context.deferPlayReference);
       await Promise.all(
         context.originSelections.map(async origin => {
           const desc = origin.item.system.description;
-          const descPromise = enrich(desc, origin.item);
-          const sameNoSecrets = !origin.item.isOwner || !/secret|@embed/i.test(String(desc ?? ""));
-          const [enrichedDesc, summary] = sameNoSecrets
-            ? [await descPromise, null]
-            : await Promise.all([descPromise, enrich(desc, origin.item, { secrets: false })]);
+          const descPromise = needOriginHtml ? enrich(desc, origin.item) : Promise.resolve("");
+          const tipNeedsEnrich = needsAsyncTipSummary(desc);
+          const sameNoSecrets = needOriginHtml && (!origin.item.isOwner || !/secret|@embed/i.test(String(desc ?? "")));
+          const [enrichedDesc, summary] = tipNeedsEnrich
+            ? sameNoSecrets
+              ? [await descPromise, null]
+              : await Promise.all([descPromise, enrich(desc, origin.item, { secrets: false })])
+            : [await descPromise, desc];
           origin.description = enrichedDesc;
           // What the pick does and how its owner set it up, for the rail chip and for viewers who cannot edit it.
-          origin.picks = chosenPicks(origin.fields);
+          origin.picks = origin.fields.length ? chosenPicks(origin.fields) : [];
           // The tooltip shows to anyone, so it leaves out the secret blocks an owner sees in the description.
           origin.tip = ruleTip({
             pages: itemPages(origin.item),
             kind: game.i18n.localize(`SPYCRAFT.Origin.${origin.item.system.originType}`),
-            summary: sameNoSecrets ? enrichedDesc : summary,
+            summary: tipNeedsEnrich ? (sameNoSecrets ? enrichedDesc : summary) : summary,
             picks: origin.picks
           });
           delete origin.item;
@@ -2530,271 +2780,314 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.talentTip = originTip(context.talent);
     context.specialtyTip = originTip(context.specialty);
 
-    // Classes & progression
+    // Classes & progression — only needed when Abilities tab is rendered.
     const classItems = byType("class");
-    context.hasExpertClasses = classItems.some(
-      item => item.system.expert && sys.classLevels?.[item.system.identifier || item.name]
-    );
-    const classById = Object.fromEntries(classItems.map(c => [c.system.identifier || c.name, c]));
     context.finalAttackRound = useById.get("finalAttackRound");
     context.dartingFinalAttack = useById.get("dartingFinalAttack");
-    context.canRecordVitality = this.actor.isOwner === true;
-    context.progression = sys.progression.map((p, i) => {
-      const ci = classById[p.classId];
-      const fixed = i > 0 ? campaignVitalityDie(ci?.system.vitalityDie, sys.campaignEffects) : null;
-      const counts = sys.progression.slice(0, i + 1).filter(x => x.classId === p.classId).length;
-      return {
-        index: i,
-        level: i + 1,
-        classId: p.classId,
-        className: ci?.name ?? p.classId,
-        classLevel: counts,
-        vitalityDie: ci?.system.vitalityDie,
-        vitality: fixed ?? p.vitality,
-        needsVitalityReview: !!p.vitalityHistoryId && !p.vitality,
-        fixedVitality: fixed !== null,
-        fixedVitalityLabel: fixed !== null ? loc`Fragile: fixed class gain.` : "",
-        first: i === 0,
-        isLast: i === sys.progression.length - 1,
-        skillPoints: sys.skillPoints?.[i]
-      };
-    });
-    context.classes = classItems.map(ci => {
-      const ident = ci.system.identifier || ci.name;
-      const lvl = sys.classLevels?.[ident] ?? 0;
-      const lists = Object.fromEntries((ci.system.choiceLists ?? []).map(L => [L.key, L]));
-      return {
-        specialistFields: (sys.weaponSpecialist?.fields ?? []).filter(field => field.itemId === ci.id),
-        specialistModes: { ability: loc`Another ability`, proficiency: loc`Another possessed proficiency` },
-        specialistProficiencies: Object.fromEntries(
-          Object.entries(cfg.proficiencies)
-            .filter(([key]) => sys.proficiencyTotals?.[key]?.proficient)
-            .map(([key, value]) => [key, value.label])
-        ),
-        inheritedChoices: (sys.inheritedClassChoices ?? [])
-          .filter(entry => entry.ownerId === ci.id)
-          .map(entry => ({
-            ...entry,
-            options: Object.fromEntries((entry.menu?.options ?? []).map(option => [option.index, option.name])),
-            skillOptions: Object.fromEntries((entry.skillOptions ?? []).map(key => [key, cfg.skills[key]?.name ?? key]))
-          })),
-        skillChoiceFields: classSkillSelections(ci, lvl).map((field, index, fields) => {
-          const value = ci.system.skillChoices?.[field.key] ?? "";
-          const ownClass = key => ci.system.classSkills?.includes(key) || sys.universalClassSkills?.includes(key);
-          // A skill another pick of the same ability already holds is not offered again.
-          const taken = new Set(
-            fields
-              .filter(other => other !== field && other.name === field.name)
-              .map(other => ci.system.skillChoices?.[other.key])
-              .filter(Boolean)
-          );
-          const fits = key =>
-            !taken.has(key) &&
-            // Talent-granted class skills are already owned; the historical rules check still validates each level.
-            (field.versatility ? !ownClass(key) : field.anySkill || ownClass(key) || sys.skills?.[key]?.classSkill);
-          // A pick that no longer fits stays shown, marked, so the player sees what to change.
-          const invalid = !!value && !fits(value);
-          return {
-            ...field,
-            value,
-            invalid,
-            ...(invalid
-              ? {
-                  error: taken.has(value)
-                    ? loc`${cfg.skills[value]?.name ?? value} is already chosen for ${field.name}: choose another.`
-                    : field.versatility
-                      ? loc`${cfg.skills[value]?.name ?? value} is already a class skill: Versatility takes a cross-class skill.`
-                      : loc`${cfg.skills[value]?.name ?? value} is not one of this class's skills.`
-                }
-              : {}),
-            options: Object.fromEntries(
-              Object.values(cfg.skills)
-                .filter(skill => skill.key === value || fits(skill.key))
-                .map(skill => [skill.key, skill.name])
-            )
-          };
-        }),
-        phdOptions: Object.fromEntries((ci.system.classSkills ?? []).map(key => [key, cfg.skills[key]?.name ?? key])),
-        phdFields:
-          ident === "scientist"
-            ? [
-                [2, "phdSkill"],
-                [11, "phdSkill1"],
-                [19, "phdSkill2"]
-              ]
-                .filter(([level]) => lvl >= level)
-                .map(([level, key]) => ({ level, key, value: ci.system[key] }))
-            : [],
-        item: ci,
-        levels: lvl,
-        qualificationNote: sys.expertClassStatus?.[ident]
-          ? !sys.expertClassStatus[ident].active
-            ? loc`Expert-class abilities are inactive. Review current requirements and original entry history.`
-            : sys.expertClassStatus[ident].entryNeedsReview
-              ? loc`Original expert-class entry needs GC review.`
-              : ""
-          : "",
-        isVirtuoso: ident === "virtuoso",
-        skillOptions: Object.fromEntries(Object.values(cfg.skills).map(s => [s.key, s.name])),
-        abilities: (ci.system.abilities ?? [])
-          .filter(a => a.level <= lvl)
-          .map(a => {
-            const text = renderTemplate(a.description, { ...rollData, classes: { ...rollData.classes } });
+    if (wantPart("abilities")) {
+      context.hasExpertClasses = classItems.some(
+        item => item.system.expert && sys.classLevels?.[item.system.identifier || item.name]
+      );
+      const classById = Object.fromEntries(classItems.map(c => [c.system.identifier || c.name, c]));
+      context.canRecordVitality = this.actor.isOwner === true;
+      context.progression = sys.progression.map((p, i) => {
+        const ci = classById[p.classId];
+        const fixed = i > 0 ? campaignVitalityDie(ci?.system.vitalityDie, sys.campaignEffects) : null;
+        const counts = sys.progression.slice(0, i + 1).filter(x => x.classId === p.classId).length;
+        return {
+          index: i,
+          level: i + 1,
+          classId: p.classId,
+          className: ci?.name ?? p.classId,
+          classLevel: counts,
+          vitalityDie: ci?.system.vitalityDie,
+          vitality: fixed ?? p.vitality,
+          needsVitalityReview: !!p.vitalityHistoryId && !p.vitality,
+          fixedVitality: fixed !== null,
+          fixedVitalityLabel: fixed !== null ? loc`Fragile: fixed class gain.` : "",
+          first: i === 0,
+          isLast: i === sys.progression.length - 1,
+          skillPoints: sys.skillPoints?.[i]
+        };
+      });
+      context.classes = classItems.map(ci => {
+        const ident = ci.system.identifier || ci.name;
+        const lvl = sys.classLevels?.[ident] ?? 0;
+        const lists = Object.fromEntries((ci.system.choiceLists ?? []).map(L => [L.key, L]));
+        return {
+          specialistFields: (sys.weaponSpecialist?.fields ?? []).filter(field => field.itemId === ci.id),
+          specialistModes: { ability: loc`Another ability`, proficiency: loc`Another possessed proficiency` },
+          specialistProficiencies: Object.fromEntries(
+            Object.entries(cfg.proficiencies)
+              .filter(([key]) => sys.proficiencyTotals?.[key]?.proficient)
+              .map(([key, value]) => [key, value.label])
+          ),
+          inheritedChoices: (sys.inheritedClassChoices ?? [])
+            .filter(entry => entry.ownerId === ci.id)
+            .map(entry => ({
+              ...entry,
+              options: Object.fromEntries((entry.menu?.options ?? []).map(option => [option.index, option.name])),
+              skillOptions: Object.fromEntries(
+                (entry.skillOptions ?? []).map(key => [key, cfg.skills[key]?.name ?? key])
+              )
+            })),
+          skillChoiceFields: classSkillSelections(ci, lvl).map((field, index, fields) => {
+            const value = ci.system.skillChoices?.[field.key] ?? "";
+            const ownClass = key => ci.system.classSkills?.includes(key) || sys.universalClassSkills?.includes(key);
+            // A skill another pick of the same ability already holds is not offered again.
+            const taken = new Set(
+              fields
+                .filter(other => other !== field && other.name === field.name)
+                .map(other => ci.system.skillChoices?.[other.key])
+                .filter(Boolean)
+            );
+            const fits = key =>
+              !taken.has(key) &&
+              // Talent-granted class skills are already owned; the historical rules check still validates each level.
+              (field.versatility ? !ownClass(key) : field.anySkill || ownClass(key) || sys.skills?.[key]?.classSkill);
+            // A pick that no longer fits stays shown, marked, so the player sees what to change.
+            const invalid = !!value && !fits(value);
             return {
-              ...a,
-              text,
-              tip: ruleTip({ kind: a.name, summary: text, pages: classAbilityPages(ident, a.name) })
+              ...field,
+              value,
+              invalid,
+              ...(invalid
+                ? {
+                    error: taken.has(value)
+                      ? loc`${cfg.skills[value]?.name ?? value} is already chosen for ${field.name}: choose another.`
+                      : field.versatility
+                        ? loc`${cfg.skills[value]?.name ?? value} is already a class skill: Versatility takes a cross-class skill.`
+                        : loc`${cfg.skills[value]?.name ?? value} is not one of this class's skills.`
+                  }
+                : {}),
+              options: Object.fromEntries(
+                Object.values(cfg.skills)
+                  .filter(skill => skill.key === value || fits(skill.key))
+                  .map(skill => [skill.key, skill.name])
+              )
             };
           }),
-        choices: orderedClassChoices(ci)
-          .map(({ slot, index: idx }) => ({
-            idx,
-            level: slot.level,
-            list: lists[slot.list]?.name ?? slot.list,
-            active:
-              slot.level <= lvl &&
-              !(
-                ident === "soldier" &&
-                slot.list === "weaponSpecialist" &&
-                slot.level > 6 &&
-                ci.system.weaponSpecialist?.[slot.level]?.mode === "proficiency"
-              ),
-            value: ci.system.choices?.[idx] ?? "",
-            options: Object.fromEntries((lists[slot.list]?.options ?? []).map(o => [o.index, o.name])),
-            description:
-              lists[slot.list]?.options?.find(o => o.index === Number(ci.system.choices?.[idx]))?.description ?? ""
-          }))
-          .filter(c => c.active)
-      };
-    });
+          phdOptions: Object.fromEntries((ci.system.classSkills ?? []).map(key => [key, cfg.skills[key]?.name ?? key])),
+          phdFields:
+            ident === "scientist"
+              ? [
+                  [2, "phdSkill"],
+                  [11, "phdSkill1"],
+                  [19, "phdSkill2"]
+                ]
+                  .filter(([level]) => lvl >= level)
+                  .map(([level, key]) => ({ level, key, value: ci.system[key] }))
+              : [],
+          item: ci,
+          levels: lvl,
+          qualificationNote: sys.expertClassStatus?.[ident]
+            ? !sys.expertClassStatus[ident].active
+              ? loc`Expert-class abilities are inactive. Review current requirements and original entry history.`
+              : sys.expertClassStatus[ident].entryNeedsReview
+                ? loc`Original expert-class entry needs GC review.`
+                : ""
+            : "",
+          isVirtuoso: ident === "virtuoso",
+          skillOptions: Object.fromEntries(Object.values(cfg.skills).map(s => [s.key, s.name])),
+          abilities: (ci.system.abilities ?? [])
+            .filter(a => a.level <= lvl)
+            .map(a => {
+              const text = renderTemplate(a.description, { ...rollData, classes: { ...rollData.classes } });
+              return {
+                ...a,
+                text,
+                tip: ruleTip({ kind: a.name, summary: text, pages: classAbilityPages(ident, a.name) })
+              };
+            }),
+          choices: orderedClassChoices(ci)
+            .map(({ slot, index: idx }) => ({
+              idx,
+              level: slot.level,
+              list: lists[slot.list]?.name ?? slot.list,
+              active:
+                slot.level <= lvl &&
+                !(
+                  ident === "soldier" &&
+                  slot.list === "weaponSpecialist" &&
+                  slot.level > 6 &&
+                  ci.system.weaponSpecialist?.[slot.level]?.mode === "proficiency"
+                ),
+              value: ci.system.choices?.[idx] ?? "",
+              options: Object.fromEntries((lists[slot.list]?.options ?? []).map(o => [o.index, o.name])),
+              description:
+                lists[slot.list]?.options?.find(o => o.index === Number(ci.system.choices?.[idx]))?.description ?? ""
+            }))
+            .filter(c => c.active)
+        };
+      });
+    } else {
+      context.hasExpertClasses = false;
+      context.canRecordVitality = false;
+      context.progression = [];
+      context.classes = [];
+    }
     context.xpNext = sys.xpNext;
     // Enough experience for the next Career Level: the rail offers to add it when the timing allows, and says why
     // when it does not. A level-0 agent is still being made: its first class level comes from the Classes step.
     Object.assign(context, advancementCues(actor, { editable: this.isEditable, fighting }));
 
-    // Skills
+    // Skills — build full 32-skill table only for Skills tab; Play tab only needs trained + pinned skills.
     const lvl = Math.clamp(this._skillLevel ?? sys.level, 1, Math.max(1, sys.level));
     context.skillLevel = sys.level ? lvl : null;
-    const entry = sys.progression[lvl - 1];
-    context.skillLevelInfo = sys.skillPoints?.[lvl - 1];
-    const skillLevelClass = actor.items.find(
-      item => item.type === "class" && (item.system.identifier || item.name) === context.skillLevelInfo?.classId
-    );
-    context.skillPointsTip = skillPointsTip(context.skillLevelInfo, Number(skillLevelClass?.system?.skillPoints) || 0);
-    context.maxRanksTip = maxRanksTip(context.skillLevelInfo);
-    context.canReviewSkillPurchasePolicy = game.user.isGM && sys.level > 0 && !sys.companionOf?.ownerUuid;
-    context.skillPurchasePolicyLabel = loc`Review skill-cost history`;
-    const costPolicy = context.skillLevelInfo?.skillPolicy;
-    context.skillPurchasePolicyNeedsReview = costPolicy?.needsReview === true;
-    context.skillPurchasePolicyHint = costPolicy?.needsReview
-      ? loc`Review this level's purchase-time campaign rules before relying on its skill ranks.`
-      : costPolicy?.allSkillsClass
-        ? loc`Jack-of-All-Trades applied when these points were spent; historical class-skill costs are retained.`
-        : costPolicy?.recorded && sys.campaignEffects?.allSkillsClass === 1
-          ? loc`This level retains its normal class-skill costs despite the current Jack-of-All-Trades quality.`
-          : "";
-    context.skillLevels = sys.progression.map((p, i) => ({
-      level: i + 1,
-      active: i + 1 === lvl,
-      label: loc`Spend skill points at Career Level ${i + 1}`
-    }));
-    context.skills = Object.values(sys.skillTotals ?? {}).map(s => ({
-      ...s,
-      // The accessible name carries the number the button shows.
-      rollLabel: loc`Roll ${s.name} ${s.totals.map(t => `${t.total >= 0 ? "+" : ""}${t.total}`).join(" / ")}`.trim(),
-      capLabel: s.cap === null ? loc`No cap` : s.cap,
-      points: entry?.skills?.[s.key] ?? 0,
-      historicalRanks: context.skillLevelInfo?.skills?.[s.key]?.ranks ?? s.ranks,
-      purchaseMaxRanks: context.skillLevelInfo?.skills?.[s.key]?.maxRanks ?? s.maxRanks,
-      classAtLevel: !!sys.skillPoints?.[lvl - 1]?.classSkills?.includes(s.key),
-      abilityLabel: s.abilities.map(a => a.toUpperCase()).join("/"),
-      totalsLabel: s.totals.map(t => `${t.total >= 0 ? "+" : ""}${t.total}`).join(" / "),
-      bonusTip: tip([[miscLabel, s.misc]], `skills.${s.key}.misc`),
-      threatTip: tip([], `skills.${s.key}.threat`),
-      threatLabel: formatRange("threat", s.threat),
-      capTip: tip([], `skills.${s.key}.cap`),
-      totals: s.totals.map(t => ({
-        ...t,
-        rollLabel: loc`Roll ${s.name} (${t.ability.toUpperCase()})`,
-        tip: skillTip(sys, s.key, [t.ability])
-      })),
-      // The Play tab's button shows every total at once.
-      playTip: skillTip(
-        sys,
-        s.key,
-        s.totals.map(t => t.ability)
-      )
-    }));
-
-    // Feats
-    context.feats = byType("feat")
-      .map(f => {
-        const status = sys.featStatus?.[f.id] ?? { ok: true, unmet: [] };
-        const treeLabel = cfg.featTrees[f.system.tree] ?? f.system.tree;
-        return {
-          item: f,
-          treeLabel,
-          tipKind: treeLabel ? loc`${treeLabel} feat` : game.i18n.localize("TYPES.Item.feat"),
-          status,
-          actions: featActions(f, { qualified: status.ok, isGM: game.user.isGM }),
-          prereqText: describePrereq(f.system.prerequisites)
-        };
-      })
-      .sort((a, b) => compareText(a.treeLabel, b.treeLabel) || compareText(a.item.name, b.item.name));
-    // The same buttons on the Play tab, under "Abilities in play", so a feat is used where the turn is played.
-    context.featPlayActions = context.feats.flatMap(row =>
-      row.actions.map(entry => ({ ...entry, feat: row.item.name }))
-    );
-    // Hover help shows to anyone who can open the sheet, so it is rendered with every secret block left out.
-    if (wantPart("abilities")) {
-      await Promise.all(
-        context.feats.map(async feat => {
-          feat.tip = ruleTip({
-            pages: itemPages(feat.item),
-            kind: feat.tipKind,
-            summary: await enrich(feat.item.system.description, feat.item, { secrets: false })
-          });
-        })
+    if (wantPart("skills")) {
+      const entry = sys.progression[lvl - 1];
+      context.skillLevelInfo = sys.skillPoints?.[lvl - 1];
+      const skillLevelClass = actor.items.find(
+        item => item.type === "class" && (item.system.identifier || item.name) === context.skillLevelInfo?.classId
       );
+      context.skillPointsTip = skillPointsTip(
+        context.skillLevelInfo,
+        Number(skillLevelClass?.system?.skillPoints) || 0
+      );
+      context.maxRanksTip = maxRanksTip(context.skillLevelInfo);
+      context.canReviewSkillPurchasePolicy = game.user.isGM && sys.level > 0 && !sys.companionOf?.ownerUuid;
+      context.skillPurchasePolicyLabel = loc`Review skill-cost history`;
+      const costPolicy = context.skillLevelInfo?.skillPolicy;
+      context.skillPurchasePolicyNeedsReview = costPolicy?.needsReview === true;
+      context.skillPurchasePolicyHint = costPolicy?.needsReview
+        ? loc`Review this level's purchase-time campaign rules before relying on its skill ranks.`
+        : costPolicy?.allSkillsClass
+          ? loc`Jack-of-All-Trades applied when these points were spent; historical class-skill costs are retained.`
+          : costPolicy?.recorded && sys.campaignEffects?.allSkillsClass === 1
+            ? loc`This level retains its normal class-skill costs despite the current Jack-of-All-Trades quality.`
+            : "";
+      context.skillLevels = sys.progression.map((p, i) => ({
+        level: i + 1,
+        active: i + 1 === lvl,
+        label: loc`Spend skill points at Career Level ${i + 1}`
+      }));
+      context.skills = Object.values(sys.skillTotals ?? {}).map(s => ({
+        ...s,
+        // The accessible name carries the number the button shows.
+        rollLabel: loc`Roll ${s.name} ${s.totals.map(t => `${t.total >= 0 ? "+" : ""}${t.total}`).join(" / ")}`.trim(),
+        capLabel: s.cap === null ? loc`No cap` : s.cap,
+        points: entry?.skills?.[s.key] ?? 0,
+        historicalRanks: context.skillLevelInfo?.skills?.[s.key]?.ranks ?? s.ranks,
+        purchaseMaxRanks: context.skillLevelInfo?.skills?.[s.key]?.maxRanks ?? s.maxRanks,
+        classAtLevel: !!sys.skillPoints?.[lvl - 1]?.classSkills?.includes(s.key),
+        abilityLabel: s.abilities.map(a => a.toUpperCase()).join("/"),
+        totalsLabel: s.totals.map(t => `${t.total >= 0 ? "+" : ""}${t.total}`).join(" / "),
+        bonusTip: tip([[miscLabel, s.misc]], `skills.${s.key}.misc`),
+        threatTip: tip([], `skills.${s.key}.threat`),
+        threatLabel: formatRange("threat", s.threat),
+        capTip: tip([], `skills.${s.key}.cap`),
+        totals: s.totals.map(t => ({
+          ...t,
+          rollLabel: loc`Roll ${s.name} (${t.ability.toUpperCase()})`,
+          tip: skillTip(sys, s.key, [t.ability])
+        })),
+        // The Play tab's button shows every total at once.
+        playTip: skillTip(
+          sys,
+          s.key,
+          s.totals.map(t => t.ability)
+        )
+      }));
+    } else {
+      context.skills = [];
+      context.skillLevels = [];
     }
-    context.featAnySlotLabel = loc`${sys.feats.any.spent} filled of ${sys.feats.any.slots}, ${sys.feats.any.remaining} open`;
-    context.featTrees = Object.entries(sys.feats?.trees ?? {})
-      .filter(([, v]) => v.slots || v.spent || v.owned)
-      .map(([k, v]) => {
-        // A tree chip counts only the feats that fill that tree's own slots; any more of its feats use Any slots.
-        const filled = v.slots ? Math.min(v.spent, v.slots) : v.spent;
-        const inAny = v.slots ? Math.max(0, v.spent - v.slots) : 0;
-        return {
-          key: k,
-          label: cfg.featTrees[k],
-          ...v,
-          filled,
-          slotLabel: v.slots
-            ? loc`${filled} filled of ${v.slots}, ${Math.max(0, v.slots - v.spent - (v.lent ?? 0))} open`
-            : loc`${v.owned} owned`,
-          lentLabel: v.lent ? loc`${v.lent} lent to another tree` : "",
-          inAny: inAny ? loc`+${inAny} in Any` : "",
-          inAnyTip: inAny
-            ? loc`${inAny} more ${cfg.featTrees[k]} ${countNoun(inAny, loc`feat`, loc`feats`)} ${inAny === 1 ? loc`fills an Any slot` : loc`fill Any slots`}, counted on the Any chip.`
-            : ""
-        };
-      });
-    context.campaignFeatReplacements = (sys.feats?.campaignReplacements ?? []).map(
-      r => loc`Campaign feat replacement: ${cfg.featTrees[r.source]} → ${cfg.featTrees[r.target]}; ${r.count} used.`
-    );
-    context.coreAbilities = (sys.coreAbilities ?? []).map(row => ({
-      ...row,
-      tip: ruleTip({
-        kind: row.name,
-        summary: row.description,
-        pages: classAbilityPages(classItems.find(item => item.name === row.className)?.system.identifier, row.name)
-      })
-    }));
-    // A rolled injury is a row with its effect and care; only a record that needs the GC stays a review line.
-    context.criticalInjuries = criticalInjuryRows(this.actor);
-    context.criticalInjuryReviews = criticalInjuryReviews(this.actor).filter(
-      review => !context.criticalInjuries.some(row => row.id === review.id)
-    );
+
+    // Feats — full feat list, trees, prerequisites, tooltips and core abilities are only needed on Abilities tab.
+    const featItems = byType("feat");
+    if (wantPart("abilities")) {
+      context.feats = featItems
+        .map(f => {
+          const status = sys.featStatus?.[f.id] ?? { ok: true, unmet: [] };
+          const treeLabel = cfg.featTrees[f.system.tree] ?? f.system.tree;
+          return {
+            item: f,
+            treeLabel,
+            tipKind: treeLabel ? loc`${treeLabel} feat` : game.i18n.localize("TYPES.Item.feat"),
+            status,
+            actions: featActions(f, { qualified: status.ok, isGM: game.user.isGM }),
+            prereqText: describePrereq(f.system.prerequisites)
+          };
+        })
+        .sort((a, b) => compareText(a.treeLabel, b.treeLabel) || compareText(a.item.name, b.item.name));
+      context.featPlayActions = context.feats.flatMap(row =>
+        row.actions.map(entry => ({ ...entry, feat: row.item.name }))
+      );
+      // Hover help shows to anyone who can open the sheet, so it is rendered with every secret block left out.
+      const asyncFeats = [];
+      for (const feat of context.feats) {
+        const desc = feat.item.system.description;
+        if (needsAsyncTipSummary(desc)) {
+          asyncFeats.push(
+            enrich(desc, feat.item, { secrets: false }).then(summary => {
+              feat.tip = ruleTip({ pages: itemPages(feat.item), kind: feat.tipKind, summary });
+            })
+          );
+        } else {
+          feat.tip = ruleTip({ pages: itemPages(feat.item), kind: feat.tipKind, summary: desc });
+        }
+      }
+      if (asyncFeats.length) await Promise.all(asyncFeats);
+      context.featAnySlotLabel = loc`${sys.feats.any.spent} filled of ${sys.feats.any.slots}, ${sys.feats.any.remaining} open`;
+      context.featTrees = Object.entries(sys.feats?.trees ?? {})
+        .filter(([, v]) => v.slots || v.spent || v.owned)
+        .map(([k, v]) => {
+          const filled = v.slots ? Math.min(v.spent, v.slots) : v.spent;
+          const inAny = v.slots ? Math.max(0, v.spent - v.slots) : 0;
+          return {
+            key: k,
+            label: cfg.featTrees[k],
+            ...v,
+            filled,
+            slotLabel: v.slots
+              ? loc`${filled} filled of ${v.slots}, ${Math.max(0, v.slots - v.spent - (v.lent ?? 0))} open`
+              : loc`${v.owned} owned`,
+            lentLabel: v.lent ? loc`${v.lent} lent to another tree` : "",
+            inAny: inAny ? loc`+${inAny} in Any` : "",
+            inAnyTip: inAny
+              ? loc`${inAny} more ${cfg.featTrees[k]} ${countNoun(inAny, loc`feat`, loc`feats`)} ${inAny === 1 ? loc`fills an Any slot` : loc`fill Any slots`}, counted on the Any chip.`
+              : ""
+          };
+        });
+      context.campaignFeatReplacements = (sys.feats?.campaignReplacements ?? []).map(
+        r => loc`Campaign feat replacement: ${cfg.featTrees[r.source]} → ${cfg.featTrees[r.target]}; ${r.count} used.`
+      );
+      context.coreAbilities = (sys.coreAbilities ?? []).map(row => ({
+        ...row,
+        tip: ruleTip({
+          kind: row.name,
+          summary: row.description,
+          pages: classAbilityPages(classItems.find(item => item.name === row.className)?.system.identifier, row.name)
+        })
+      }));
+    } else {
+      context.feats = [];
+      context.featTrees = [];
+      context.campaignFeatReplacements = [];
+      context.coreAbilities = [];
+      context.featPlayActions = wantPart("play")
+        ? [...featItems]
+            .sort(compareByLabelThenName(f => cfg.featTrees[f.system.tree] ?? f.system.tree ?? ""))
+            .flatMap(f => {
+              const status = sys.featStatus?.[f.id] ?? { ok: true, unmet: [] };
+              return featActions(f, { qualified: status.ok, isGM: game.user.isGM }).map(entry => ({
+                ...entry,
+                feat: f.name
+              }));
+            })
+        : [];
+    }
+    // Skip heavy combat-toolbox / reference-only context builders when both folds are closed and no other tab needs them.
+    const needPlayExtras =
+      !deferCombatTools ||
+      !context.deferPlayReference ||
+      wantPart("abilities") ||
+      wantPart("dossier") ||
+      wantPart("gear");
+    context.criticalInjuries = needPlayExtras ? criticalInjuryRows(this.actor) : [];
+    context.criticalInjuryReviews = needPlayExtras
+      ? criticalInjuryReviews(this.actor).filter(review => !context.criticalInjuries.some(row => row.id === review.id))
+      : [];
     context.startedCharacterCombat = participatingCombat?.started === true;
     // Picks Charisma still owes: the fold where they are chosen opens by itself.
     context.chaPickOwed =
@@ -2822,20 +3115,24 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.flawlessIdentity = this.actor.system.activeFeatNames?.includes("Flawless Identity") === true;
     context.jinxUse = useById.get("jinx");
     context.markUse = useById.get("mark");
-    context.silverVictories = silverVictoryRows(this.actor);
-    context.attributeDamageRows = Object.entries(sys.attributeDamageState?.byAbility ?? {})
-      .filter(([_k, v]) => v.total > 0)
-      .map(([key, v]) => ({ key, label: game.i18n.localize(cfg.abilities[key]), ...v }));
+    context.silverVictories = needPlayExtras ? silverVictoryRows(this.actor) : [];
+    context.attributeDamageRows = needPlayExtras
+      ? Object.entries(sys.attributeDamageState?.byAbility ?? {})
+          .filter(([_k, v]) => v.total > 0)
+          .map(([key, v]) => ({ key, label: game.i18n.localize(cfg.abilities[key]), ...v }))
+      : [];
     context.attributeDamageHistory = !!sys.attributeDamageState?.events?.length;
-    context.attributeMissionRecovered = (sys.attributeDamage?.recoveries ?? []).some(
-      r => r.kind === "missionEnd" && r.missionId === (this.actor.usagePeriods?.mission ?? "initial")
-    );
-    context.markObservations = markRows(this.actor.flags.spycraft2?.markObservations, cfg);
+    context.attributeMissionRecovered = needPlayExtras
+      ? (sys.attributeDamage?.recoveries ?? []).some(
+          r => r.kind === "missionEnd" && r.missionId === (this.actor.usagePeriods?.mission ?? "initial")
+        )
+      : false;
+    context.markObservations = needPlayExtras ? markRows(this.actor.flags.spycraft2?.markObservations, cfg) : [];
     context.featFreeActions = uses.filter(spec => ["featFreeAction", "featFreeActionRound"].includes(spec.workflow));
     context.limitedUses = uses
       .filter(spec => !spec.hidden || spec.counterReview)
       .map(spec => ({ ...spec, control: classAbilityControl(spec.workflow) }));
-    context.abilityCounterRows = abilityCounterRows(actor);
+    context.abilityCounterRows = needPlayExtras ? abilityCounterRows(actor) : [];
     context.combatReviewNeeded = !!(
       context.usagePeriodReview.needsReview ||
       actor.flags.spycraft2?.missionXPReview?.needsReview ||
@@ -2843,17 +3140,19 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       sys.actionDiceSettlementReview?.needsReview ||
       Object.values(actor.flags.spycraft2?.triggeredAttacks ?? {}).some(r => r?.state === "reserved")
     );
-    const brightStatus = brightIdeaPoolStatus(sys, this.actor.usagePeriods);
+    const brightStatus = needPlayExtras
+      ? brightIdeaPoolStatus(sys, this.actor.usagePeriods)
+      : { needsReview: false, legacyUsed: 0 };
     context.brightIdeaLegacy = brightStatus.needsReview;
     context.brightIdeaLegacyMalformed = brightStatus.legacyUsed === null;
     context.isGM = game.user.isGM;
     context.canApprove = canApprove(actor);
-    context.approvalHistory = approvalHistory(actor);
+    context.approvalHistory = needPlayExtras ? approvalHistory(actor) : [];
     context.canViewExceptionLog = Boolean(game.user?.isGM || actor.isOwner);
-    context.exceptionLogCount = context.canViewExceptionLog ? actorExceptionLog(actor).length : 0;
+    context.exceptionLogCount = needPlayExtras && context.canViewExceptionLog ? actorExceptionLog(actor).length : 0;
     context.exceptionLogHeading = loc`Rule-override history`;
     context.exceptionLogOpenLabel = loc`View rule-override log`;
-    context.downtime = downtimeSummary(actor);
+    context.downtime = needPlayExtras ? downtimeSummary(actor) : null;
     context.favoredGearSessionControl =
       game.user.isGM && this.actor.items.some(i => i.system?.possessionSource === "favoredGear");
     context.favoredGearSessionLabel = loc`Settle favored items for session`;
@@ -2876,132 +3175,147 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       context.favoredGearSessionControl && Number.isSafeInteger(favoredPriorLevel) && favoredPriorLevel < sys.level;
     context.favoredGearLevelLabel = loc`Record new-level favored items`;
     if (context.canRecordFavoredLevelChoices && !favoredReceipt) context.canSettleFavoredGear = false;
-    context.hazards = hazardsView(this.actor);
-    context.drained = drainedView(this.actor);
-    context.fallTiming = fallTimingView(this.actor);
+    context.hazards = needPlayExtras ? hazardsView(this.actor) : null;
+    context.drained = needPlayExtras ? drainedView(this.actor) : null;
+    context.fallTiming = needPlayExtras ? fallTimingView(this.actor) : null;
     context.canReviewFallTiming = game.user.isGM && this.actor.isOwner;
     context.professor = sys.coreClassIds?.includes("scientist");
     context.trailblazer = sys.coreClassIds?.includes("scout");
 
-    // Training
-    context.skillForteSkillLabel = loc`Skill for this forte`;
-    context.skillForteFocusLabel = loc`Owned focus for this forte`;
-    context.skillForteLabel = loc`Forte specialization`;
-    context.contactGradeLabel = loc`Contact grade`;
-    context.contactPickLabel = loc`Contact choices: ${sys.contactPicks.used} spent of ${sys.contactPicks.available}, ${sys.contactPicks.remaining} left`;
-    context.contactCostHint = loc`Each contact spends choices equal to its grade (1–4).`;
-    context.wealthAllocationLabel = loc`Allocated ${sys.wealth.allocated} / ${sys.wealth.total}`;
-    context.proficiencies = Object.entries(cfg.proficiencies).map(([k, p]) => ({
-      key: k,
-      label: p.label,
-      ...(sys.proficiencyTotals ?? sys.proficiencies)[k],
-      hint: sys.proficiencyPicks?.hints?.[k],
-      unpaidLabel: loc`not paid`,
-      unpaidTip: loc`Ticked, but no pick is left to pay for it: it gives nothing until one is earned, or untick another.`
-    }));
-    context.focusGroups = focusGroupRows(sys, cfg);
-    context.professionText = sys.focuses.profession.join("\n");
-    // A blank level-1 INT field falls back to the sheet's own score; show that value as the field's placeholder.
-    const startingInt = sys.skillPoints?.[0]?.intelligenceModifier;
-    context.startingIntPlaceholder = Number.isFinite(startingInt) ? String(startingInt) : "";
-    // The rarely needed Dossier fields open by themselves once one of them holds a value (NP1-12).
-    context.correctionsSet =
-      (sys.relinquishedInterests ?? 0) > 0 ||
-      !!sys.crossroadsTitle ||
-      Number.isFinite(sys.startingIntelligenceModifier);
-    context.forteSkills = {
-      cultures: loc`Cultures`,
-      drive: loc`Drive`,
-      profession: loc`Profession`,
-      science: loc`Science`
-    };
-    context.crossroadsTitles = Object.fromEntries(
-      Object.entries(cfg.tables.crossroads).map(([key, value]) => [key, value.label])
-    );
-    if (sys.crossroadsTitle && !Object.hasOwn(context.crossroadsTitles, sys.crossroadsTitle))
-      context.crossroadsTitles = {
-        ...context.crossroadsTitles,
-        [sys.crossroadsTitle]: loc`${sys.crossroadsTitle} — review saved title`
+    // Training & Dossier — only build when Dossier tab is rendered.
+    if (wantPart("dossier")) {
+      context.skillForteSkillLabel = loc`Skill for this forte`;
+      context.skillForteFocusLabel = loc`Owned focus for this forte`;
+      context.skillForteLabel = loc`Forte specialization`;
+      context.contactGradeLabel = loc`Contact grade`;
+      context.contactPickLabel = loc`Contact choices: ${sys.contactPicks.used} spent of ${sys.contactPicks.available}, ${sys.contactPicks.remaining} left`;
+      context.contactCostHint = loc`Each contact spends choices equal to its grade (1–4).`;
+      context.wealthAllocationLabel = loc`Allocated ${sys.wealth.allocated} / ${sys.wealth.total}`;
+      context.proficiencies = Object.entries(cfg.proficiencies).map(([k, p]) => ({
+        key: k,
+        label: p.label,
+        ...(sys.proficiencyTotals ?? sys.proficiencies)[k],
+        hint: sys.proficiencyPicks?.hints?.[k],
+        unpaidLabel: loc`not paid`,
+        unpaidTip: loc`Ticked, but no pick is left to pay for it: it gives nothing until one is earned, or untick another.`
+      }));
+      context.focusGroups = focusGroupRows(sys, cfg);
+      context.professionText = sys.focuses.profession.join("\n");
+      const startingInt = sys.skillPoints?.[0]?.intelligenceModifier;
+      context.startingIntPlaceholder = Number.isFinite(startingInt) ? String(startingInt) : "";
+      context.correctionsSet =
+        (sys.relinquishedInterests ?? 0) > 0 ||
+        !!sys.crossroadsTitle ||
+        Number.isFinite(sys.startingIntelligenceModifier);
+      context.forteSkills = {
+        cultures: loc`Cultures`,
+        drive: loc`Drive`,
+        profession: loc`Profession`,
+        science: loc`Science`
       };
-    context.subplotKindLabel = loc`Subplot type`;
-    context.crossroadsXPReviewLabel = loc`Review mission title XP`;
-    context.canManageSceneDisposition = game.user.isGM && usesSceneDisposition(this.actor.type, sys);
-    context.sceneDispositionLabel = loc`Scene disposition effects`;
-    context.crossroadsSessionReviewLabel = loc`Review session title dice`;
-    context.completeCrossroadsLabel = loc`Complete Crossroads and award title`;
-    context.canCompleteCrossroads = sys.subplots.some(
-      row => !row.complete && Object.hasOwn(cfg.tables.crossroads, row.kind)
-    );
-    context.subplotNameLabel = loc`Subplot name`;
-    context.subplotNotesLabel = loc`Subplot notes`;
-    context.subplotCompleteLabel = loc`Completed Subplot`;
-    context.routineSubplotHint =
-      sys.campaignEffects?.forbidCrossroads === true
-        ? loc`Routine: choose standard Subplots. Completed Crossroads history and existing titles remain logged.`
-        : "";
-    context.subplotRows = sys.subplots.map(row => ({
-      ...row,
-      kindLabel: Object.hasOwn(cfg.tables.crossroads, row.kind)
-        ? loc`Crossroads: ${cfg.tables.crossroads[row.kind].label}`
-        : row.kind === "standard"
-          ? loc`Standard Subplot`
-          : loc`Review Subplot type`,
-      kinds: [
-        { value: "", label: loc`Choose Subplot type` },
-        { value: "standard", label: loc`Standard Subplot` },
-        ...(row.kind && row.kind !== "standard" && !Object.hasOwn(cfg.tables.crossroads, row.kind)
-          ? [{ value: row.kind, label: loc`${row.kind} — review saved type` }]
-          : []),
-        ...Object.entries(cfg.tables.crossroads).map(([value, title]) => ({
-          value,
-          label: loc`Crossroads: ${title.label}`
+      context.crossroadsTitles = Object.fromEntries(
+        Object.entries(cfg.tables.crossroads).map(([key, value]) => [key, value.label])
+      );
+      if (sys.crossroadsTitle && !Object.hasOwn(context.crossroadsTitles, sys.crossroadsTitle))
+        context.crossroadsTitles = {
+          ...context.crossroadsTitles,
+          [sys.crossroadsTitle]: loc`${sys.crossroadsTitle} — review saved title`
+        };
+      context.subplotKindLabel = loc`Subplot type`;
+      context.crossroadsXPReviewLabel = loc`Review mission title XP`;
+      context.canManageSceneDisposition = game.user.isGM && usesSceneDisposition(this.actor.type, sys);
+      context.sceneDispositionLabel = loc`Scene disposition effects`;
+      context.crossroadsSessionReviewLabel = loc`Review session title dice`;
+      context.completeCrossroadsLabel = loc`Complete Crossroads and award title`;
+      context.canCompleteCrossroads = sys.subplots.some(
+        row => !row.complete && Object.hasOwn(cfg.tables.crossroads, row.kind)
+      );
+      context.subplotNameLabel = loc`Subplot name`;
+      context.subplotNotesLabel = loc`Subplot notes`;
+      context.subplotCompleteLabel = loc`Completed Subplot`;
+      context.routineSubplotHint =
+        sys.campaignEffects?.forbidCrossroads === true
+          ? loc`Routine: choose standard Subplots. Completed Crossroads history and existing titles remain logged.`
+          : "";
+      context.subplotRows = sys.subplots.map(row => ({
+        ...row,
+        kindLabel: Object.hasOwn(cfg.tables.crossroads, row.kind)
+          ? loc`Crossroads: ${cfg.tables.crossroads[row.kind].label}`
+          : row.kind === "standard"
+            ? loc`Standard Subplot`
+            : loc`Review Subplot type`,
+        kinds: [
+          { value: "", label: loc`Choose Subplot type` },
+          { value: "standard", label: loc`Standard Subplot` },
+          ...(row.kind && row.kind !== "standard" && !Object.hasOwn(cfg.tables.crossroads, row.kind)
+            ? [{ value: row.kind, label: loc`${row.kind} — review saved type` }]
+            : []),
+          ...Object.entries(cfg.tables.crossroads).map(([value, title]) => ({
+            value,
+            label: loc`Crossroads: ${title.label}`
+          }))
+        ].map(option => ({
+          ...option,
+          selected: option.value === (row.kind ?? ""),
+          disabled:
+            sys.campaignEffects?.forbidCrossroads === true &&
+            !row.complete &&
+            option.value !== "" &&
+            option.value !== "standard" &&
+            option.value !== row.kind
         }))
-      ].map(option => ({
-        ...option,
-        selected: option.value === (row.kind ?? ""),
-        disabled:
-          sys.campaignEffects?.forbidCrossroads === true &&
-          !row.complete &&
-          option.value !== "" &&
-          option.value !== "standard" &&
-          option.value !== row.kind
-      }))
-    }));
-    context.fortesText = sys.focuses.fortes.join("\n");
-    context.hasContactFeatUpgrades =
-      !!sys.contactFeatBindings?.length || sys.contacts.some(c => c.networkingFeat || c.networkingMilestone);
-    context.contactFeatOptions = Object.fromEntries([
-      ["", loc`No contact feat`],
-      ...(sys.contactFeatBindings ?? []).map(b => [b.name, b.name]),
-      ...sys.contacts
-        .filter(c => c.networkingFeat && !sys.contactFeatBindings?.some(b => b.name === c.networkingFeat))
-        .map(c => [c.networkingFeat, c.networkingFeat + " — source unavailable"])
-    ]);
-    const contactMilestones = new Set(
-      Array.from({ length: Math.floor((sys.skillTotals?.networking?.purchasedRanks ?? 0) / 4) }, (_, i) => (i + 1) * 4)
-    );
-    for (const c of sys.contacts) if (c.networkingMilestone) contactMilestones.add(c.networkingMilestone);
-    context.contactMilestones = Object.fromEntries([
-      ["0", loc`No Networking feat upgrade`],
-      ...[...contactMilestones].sort((a, b) => a - b).map(n => [n, "Networking " + n + " purchased ranks"])
-    ]);
-    context.contactGrades = Object.fromEntries(cfg.tables.contacts.map(c => [c.rank, `${c.rank} — ${c.grade}`]));
-    context.contactPeople = contactPeopleRows(sys);
-    context.featTrades = featTradeContext(sys);
+      }));
+      context.fortesText = sys.focuses.fortes.join("\n");
+      context.hasContactFeatUpgrades =
+        !!sys.contactFeatBindings?.length || sys.contacts.some(c => c.networkingFeat || c.networkingMilestone);
+      context.contactFeatOptions = Object.fromEntries([
+        ["", loc`No contact feat`],
+        ...(sys.contactFeatBindings ?? []).map(b => [b.name, b.name]),
+        ...sys.contacts
+          .filter(c => c.networkingFeat && !sys.contactFeatBindings?.some(b => b.name === c.networkingFeat))
+          .map(c => [c.networkingFeat, c.networkingFeat + " — source unavailable"])
+      ]);
+      const contactMilestones = new Set(
+        Array.from(
+          { length: Math.floor((sys.skillTotals?.networking?.purchasedRanks ?? 0) / 4) },
+          (_, i) => (i + 1) * 4
+        )
+      );
+      for (const c of sys.contacts) if (c.networkingMilestone) contactMilestones.add(c.networkingMilestone);
+      context.contactMilestones = Object.fromEntries([
+        ["0", loc`No Networking feat upgrade`],
+        ...[...contactMilestones].sort((a, b) => a - b).map(n => [n, "Networking " + n + " purchased ranks"])
+      ]);
+      context.contactGrades = Object.fromEntries(cfg.tables.contacts.map(c => [c.rank, `${c.rank} — ${c.grade}`]));
+      context.contactPeople = contactPeopleRows(sys);
+      context.featTrades = featTradeContext(sys);
+    } else {
+      context.proficiencies = [];
+      context.focusGroups = [];
+      context.subplotRows = [];
+      context.contactPeople = [];
+    }
 
-    // Gear
-    // Weapons by kind (handgun, then pistols before revolvers), then name; the kind is shown on each card.
-    context.weapons = sortedWeapons(items).map(w => ({
-      item: w,
-      kind: weaponKind(w.system).label,
-      canResistDisarm:
-        !sys.disarmWeapons?.blockedReason && sys.disarmWeapons?.weapons?.some(source => source.id === w.id) === true,
-      ammoConfiguration: ammunitionConfiguration(w.system),
-      canPlanAmmunition: compatibleAmmunition(w.system, CONFIG.SPYCRAFT.tables?.ammunitionCatalog ?? []).length > 0,
-      attack: actor.weaponAttack(w),
-      shots: weaponShots(w),
-      caliber: cfg.calibers[w.system.caliber]
-    }));
+    // Gear — weapons are needed for Play and Gear tabs.
+    const wantGearPart = wantPart("gear");
+    const ammoCatalog = wantGearPart ? (CONFIG.SPYCRAFT.tables?.ammunitionCatalog ?? []) : null;
+    context.weapons =
+      wantPart("play") || wantGearPart
+        ? sortedWeapons(items).map(w => ({
+            item: w,
+            kind: weaponKind(w.system).label,
+            canResistDisarm:
+              !sys.disarmWeapons?.blockedReason &&
+              sys.disarmWeapons?.weapons?.some(source => source.id === w.id) === true,
+            ammoConfiguration: wantGearPart ? ammunitionConfiguration(w.system) : null,
+            canPlanAmmunition: wantGearPart ? compatibleAmmunition(w.system, ammoCatalog).length > 0 : false,
+            attack: actor.weaponAttack(w),
+            shots: weaponShots(w),
+            caliber: cfg.calibers[w.system.caliber]
+          }))
+        : [];
+    let aimTargetUuid;
+    const aimFlag = context.weapons.length ? actor.getFlag?.("spycraft2", "aim") : null;
     for (const row of context.weapons) {
       row.errorState = weaponErrorState(row.item.system);
       row.untrained = row.attack?.trained === false;
@@ -3009,23 +3323,21 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       row.attackUnavailable = row.errorState?.reason || (row.trainingRequiredLabel ? trainedOnlyAttackReason() : "");
       const aimCost = row.attack?.trained === false ? "full" : "half";
       row.brace = braceControl(actor, row.item);
-      row.aim =
-        row.item.system.equipped === true && row.item.system.carried !== false && cqbRangedWeapon(row.item.system)
-          ? {
-              id: row.item.id,
-              label: aimCost === "full" ? loc`Aim (full action, untrained)` : loc`Aim (half action)`,
-              ariaLabel:
-                aimCost === "full"
-                  ? loc`Aim with ${row.item.name} (full action, untrained)`
-                  : loc`Aim with ${row.item.name} (half action)`,
-              taken: aimMarked(
-                actor.getFlag?.("spycraft2", "aim"),
-                participatingCombat,
-                aimTarget(actor)?.actor.uuid ?? ""
-              ),
-              unavailable: row.attackUnavailable || aimUnavailable(actor, participatingCombat, aimCost)
-            }
-          : null;
+      if (row.item.system.equipped === true && row.item.system.carried !== false && cqbRangedWeapon(row.item.system)) {
+        if (aimTargetUuid === undefined) aimTargetUuid = aimTarget(actor)?.actor.uuid ?? "";
+        row.aim = {
+          id: row.item.id,
+          label: aimCost === "full" ? loc`Aim (full action, untrained)` : loc`Aim (half action)`,
+          ariaLabel:
+            aimCost === "full"
+              ? loc`Aim with ${row.item.name} (full action, untrained)`
+              : loc`Aim with ${row.item.name} (half action)`,
+          taken: aimMarked(aimFlag, participatingCombat, aimTargetUuid),
+          unavailable: row.attackUnavailable || aimUnavailable(actor, participatingCombat, aimCost)
+        };
+      } else {
+        row.aim = null;
+      }
       // Said before the click: the attack goes ahead, with a notice, from a weapon not in hand.
       row.notEquipped = row.item.system?.equipped === false;
       row.attackTip = weaponAttackTip(row.attack);
@@ -3055,16 +3367,33 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         }
       : null;
     // Play: the skills the character is trained in, one click from a roll.
-    context.miscLabels = miscModifierLabels(cfg);
+    context.miscLabels = context.editMode ? miscModifierLabels(cfg) : {};
     // An untrained skill the player pinned from the Skills tab joins them.
     const pinned = new Set(actor.getFlag?.("spycraft2", "playSkills") ?? []);
-    for (const skill of context.skills) skill.pinned = pinned.has(skill.key);
-    const swappedQuick = readSetting("skipRollDialogs", false) === true;
-    const optionalSkillRules = game.settings?.get?.("spycraft2", "linguistics") ? ["linguistics"] : [];
-    const signedNum = n => (n >= 0 ? `+${n}` : `−${Math.abs(n)}`);
-    context.playSkills = context.skills
-      .filter(skill => skill.ranks > 0 || skill.pinned)
-      .map(skill => {
+    if (wantPart("skills")) {
+      for (const skill of context.skills) skill.pinned = pinned.has(skill.key);
+    }
+    if (wantPart("play")) {
+      const basePlaySkills = wantPart("skills")
+        ? context.skills.filter(skill => skill.ranks > 0 || skill.pinned)
+        : Object.values(sys.skillTotals ?? {})
+            .filter(s => s.ranks > 0 || pinned.has(s.key))
+            .map(s => ({
+              ...s,
+              pinned: pinned.has(s.key),
+              rollLabel:
+                loc`Roll ${s.name} ${s.totals.map(t => `${t.total >= 0 ? "+" : ""}${t.total}`).join(" / ")}`.trim(),
+              totalsLabel: s.totals.map(t => `${t.total >= 0 ? "+" : ""}${t.total}`).join(" / "),
+              playTip: skillTip(
+                sys,
+                s.key,
+                s.totals.map(t => t.ability)
+              )
+            }));
+      const swappedQuick = readSetting("skipRollDialogs", false) === true;
+      const optionalSkillRules = game.settings?.get?.("spycraft2", "linguistics") ? ["linguistics"] : [];
+      const signedNum = n => (n >= 0 ? `+${n}` : `−${Math.abs(n)}`);
+      context.playSkills = basePlaySkills.map(skill => {
         const liveChecks = rollPipeline.skillChecks(
           { actor, checkKind: "skill", skillKey: skill.key, options: {}, optionalRules: optionalSkillRules },
           cfg.skills[skill.key]?.checks ?? []
@@ -3119,6 +3448,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           errorLabel: skill.errorFloor > 1 ? loc`error ${formatRange("error", skill.errorFloor)}` : ""
         };
       });
+    } else {
+      context.playSkills = [];
+    }
     context.activeEffects = activeEffectLines(sys);
     context.ownTurn =
       participatingCombat?.started === true && participatingCombat.combatant?.actor?.uuid === actor.uuid;
@@ -3265,10 +3597,12 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.playMoreActionsLabel = loc`More actions`;
     context.playSkillActionLabel = loc`Skill…`;
     // The point-buy scale, for the Cost header's tooltip: costs do not rise evenly, so the whole scale is shown.
-    context.abilityCostScale = (cfg.tables?.abilityScores ?? [])
-      .filter(row => Number.isFinite(row.cost) && row.score >= 8)
-      .map(row => `${row.score}: ${row.cost}`)
-      .join(", ");
+    context.abilityCostScale = needAbilitySetup
+      ? (cfg.tables?.abilityScores ?? [])
+          .filter(row => Number.isFinite(row.cost) && row.score >= 8)
+          .map(row => `${row.score}: ${row.cost}`)
+          .join(", ")
+      : "";
     // How to move is said where the turn is played, not only in a tooltip: drag the token.
     const standPlan = standUpPlan(actor);
     context.canStandUp = standPlan.canStandUp;
@@ -3297,60 +3631,68 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           : loc`Free. Click to mark one half action spent for something this sheet did not count.`
     }));
     context.dying = woundState(Number(sys.wounds?.value), sys.deathThreshold) === "dying";
-    context.armor = byType("armor")
-      .sort(compareByName)
-      .map(a => ({ item: a, caliber: cfg.calibers[a.system.caliber] }));
-    context.safeHouseSource = safeHouseSource(sys);
-    context.safeHouseMissionUse = useById.get("safeHouseMission") ?? null;
-    context.safeHouseSceneUse = useById.get("safeHouseScene") ?? null;
-    context.safeHouseSpent = !!(
-      context.safeHouseMissionUse?.counterReview ||
-      context.safeHouseSceneUse?.counterReview ||
-      context.safeHouseMissionUse?.remaining === 0 ||
-      context.safeHouseSceneUse?.remaining === 0
-    );
-    context.safeHouseSpentTooltip =
-      context.safeHouseMissionUse?.counterReview || context.safeHouseSceneUse?.counterReview
-        ? loc`Saved use history needs GC review.`
-        : context.safeHouseMissionUse?.remaining === 0
-          ? context.safeHouseMissionUse.spentTooltip
-          : context.safeHouseSceneUse?.remaining === 0
-            ? context.safeHouseSceneUse.spentTooltip
-            : "";
-    context.safeHouses = safeHouseRows(sys, cfg);
-    context.careerAgentReward = {
-      active: sys.activeFeatNames?.includes("Career Agent"),
-      record: sys.careerAgentRewards?.[careerAgentMissionKey(sys)],
-      review: getCareerAgentReview(this.actor)
-    };
-    context.wellFundedActive = sys.activeFeatNames?.includes("Well-Funded");
-    context.wellFundedUse = useById.get("wellFunded") ?? null;
-    context.wellFundedCash = wellFundedCashHistory(sys);
-    context.toolShedSource = toolShedSource(sys);
-    context.toolShedUse = useById.get("toolShed") ?? null;
-    context.personalStashUse = useById.get("personalStash") ?? null;
-    context.gear = byType("gear")
-      .sort(compareByName)
-      .map(g => ({
-        item: g,
-        caliber: cfg.calibers[g.system.caliber],
-        toolShed: toolShedKitState(sys, g)
+    if (wantPart("gear")) {
+      context.armor = byType("armor")
+        .sort(compareByName)
+        .map(a => ({ item: a, caliber: cfg.calibers[a.system.caliber] }));
+      context.safeHouseSource = safeHouseSource(sys);
+      context.safeHouseMissionUse = useById.get("safeHouseMission") ?? null;
+      context.safeHouseSceneUse = useById.get("safeHouseScene") ?? null;
+      context.safeHouseSpent = !!(
+        context.safeHouseMissionUse?.counterReview ||
+        context.safeHouseSceneUse?.counterReview ||
+        context.safeHouseMissionUse?.remaining === 0 ||
+        context.safeHouseSceneUse?.remaining === 0
+      );
+      context.safeHouseSpentTooltip =
+        context.safeHouseMissionUse?.counterReview || context.safeHouseSceneUse?.counterReview
+          ? loc`Saved use history needs GC review.`
+          : context.safeHouseMissionUse?.remaining === 0
+            ? context.safeHouseMissionUse.spentTooltip
+            : context.safeHouseSceneUse?.remaining === 0
+              ? context.safeHouseSceneUse.spentTooltip
+              : "";
+      context.safeHouses = safeHouseRows(sys, cfg);
+      context.careerAgentReward = {
+        active: sys.activeFeatNames?.includes("Career Agent"),
+        record: sys.careerAgentRewards?.[careerAgentMissionKey(sys)],
+        review: getCareerAgentReview(this.actor)
+      };
+      context.wellFundedActive = sys.activeFeatNames?.includes("Well-Funded");
+      context.wellFundedUse = useById.get("wellFunded") ?? null;
+      context.wellFundedCash = wellFundedCashHistory(sys);
+      context.toolShedSource = toolShedSource(sys);
+      context.toolShedUse = useById.get("toolShed") ?? null;
+      context.personalStashUse = useById.get("personalStash") ?? null;
+      context.gear = byType("gear")
+        .sort(compareByName)
+        .map(g => ({
+          item: g,
+          caliber: cfg.calibers[g.system.caliber],
+          toolShed: toolShedKitState(sys, g)
+        }));
+      context.vehicles = byType("vehicle")
+        .sort(compareByLabelThenName(v => vehicleClass(v.system.vehicleClass)?.label ?? ""))
+        .map(v => ({
+          item: v,
+          caliber: cfg.calibers[v.system.caliber],
+          classLabel: vehicleClass(v.system.vehicleClass)?.label ?? ""
+        }));
+      context.gearPicks = Object.entries(sys.gearPicks ?? {}).map(([k, v]) => ({
+        key: k,
+        label: cfg.gearPicks[k],
+        canLose: (v.classGranted ?? 0) > 0 || (sys.gearPickLosses?.[k] ?? 0) > 0,
+        tip: gearPickTip(sys, k, cfg.gearPicks[k], v),
+        ...v
       }));
-    context.vehicles = byType("vehicle")
-      .sort(compareByLabelThenName(v => vehicleClass(v.system.vehicleClass)?.label ?? ""))
-      .map(v => ({
-        item: v,
-        caliber: cfg.calibers[v.system.caliber],
-        classLabel: vehicleClass(v.system.vehicleClass)?.label ?? ""
-      }));
-    context.gearPicks = Object.entries(sys.gearPicks ?? {}).map(([k, v]) => ({
-      key: k,
-      label: cfg.gearPicks[k],
-      canLose: (v.classGranted ?? 0) > 0 || (sys.gearPickLosses?.[k] ?? 0) > 0,
-      tip: gearPickTip(sys, k, cfg.gearPicks[k], v),
-      ...v
-    }));
-    context.pickOptions = Object.fromEntries([["", "—"], ...Object.entries(cfg.gearPicks).map(([k]) => [k, k])]);
+      context.pickOptions = Object.fromEntries([["", "—"], ...Object.entries(cfg.gearPicks).map(([k]) => [k, k])]);
+    } else {
+      context.armor = [];
+      context.safeHouses = [];
+      context.gear = [];
+      context.vehicles = [];
+      context.gearPicks = [];
+    }
     // Mission readiness (player-experience.md 5): the Gear tab's header and row states, and Play's mission strip.
     if (wantPart("gear")) Object.assign(context, await gearReadinessContext(this, context));
     else if (wantPart("play")) context.missionGear = missionContext(game.user);
@@ -3413,15 +3755,20 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         ? context.weapons
         : [];
     if (itemRowsToEnrich.length) {
-      await Promise.all(
-        itemRowsToEnrich.map(async row => {
-          row.tip = ruleTip({
-            kind: row.item.name,
-            summary: await enrich(row.item.system.description, row.item, { secrets: false }),
-            pages: itemPages(row.item)
-          });
-        })
-      );
+      const asyncRows = [];
+      for (const row of itemRowsToEnrich) {
+        const desc = row.item.system.description;
+        if (needsAsyncTipSummary(desc)) {
+          asyncRows.push(
+            enrich(desc, row.item, { secrets: false }).then(summary => {
+              row.tip = ruleTip({ kind: row.item.name, summary, pages: itemPages(row.item) });
+            })
+          );
+        } else {
+          row.tip = ruleTip({ kind: row.item.name, summary: desc, pages: itemPages(row.item) });
+        }
+      }
+      if (asyncRows.length) await Promise.all(asyncRows);
     }
 
     context.enrichedBiography = wantPart("dossier") ? await enrich(sys.biography, actor, { rollData }) : "";
@@ -3513,6 +3860,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   /** Remember which header panels the player has opened or closed. */
   _onRender(context, options) {
     super._onRender(context, options);
+    // Keep primary tab section `.active` classes synchronized when a combat transition or lazy eviction shifts tabs.
+    const activePrimary = this.tabGroups?.primary || "play";
+    for (const section of this.element?.querySelectorAll?.('section.tab[data-group="primary"]') ?? []) {
+      section.classList?.toggle?.("active", section.dataset?.tab === activePrimary);
+    }
     // A sheet reopened after a collapsed restore draws at a usable height.
     repairCollapsedSheet(this, "agent");
     installEscapeClose(this);
@@ -3550,6 +3902,48 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     nameRemoveButtons(this.element);
     // The guide is reading for a quiet moment: it closes the Play tab, after the tools, not ahead of Your turn.
     const playTab = this.element.querySelector('section.tab[data-tab="play"]');
+    if (playTab) {
+      for (const lazyDetail of playTab.querySelectorAll("details[data-sc2-lazy-detail]")) {
+        if (lazyDetail.dataset.sc2LazyBound) continue;
+        lazyDetail.dataset.sc2LazyBound = "true";
+        const key = lazyDetail.dataset.sc2LazyDetail;
+        lazyDetail.addEventListener("toggle", () => {
+          if (!lazyDetail.open) return;
+          this._open ??= {};
+          this._open[key] = true;
+          this.render({ parts: ["play"] });
+        });
+      }
+      if (context.deferCombatTools) {
+        const toolSearch = playTab.querySelector(".combat-tool-search");
+        if (toolSearch && !toolSearch.dataset.sc2LazySearch) {
+          toolSearch.dataset.sc2LazySearch = "true";
+          const expandTools = () => {
+            this._toolSearch = toolSearch.value;
+            this._open ??= {};
+            if (this._open.combatTools) return;
+            this._open.combatTools = true;
+            this._focusToolSearch = true;
+            this.render({ parts: ["play"] });
+          };
+          toolSearch.addEventListener("input", () => {
+            this._toolSearch = toolSearch.value;
+            expandTools();
+          });
+          toolSearch.addEventListener("focus", expandTools, { once: true });
+        }
+      } else if (this._focusToolSearch) {
+        this._focusToolSearch = false;
+        const toolSearch = playTab.querySelector(".combat-tool-search");
+        if (toolSearch) {
+          const val = String(this._toolSearch ?? "");
+          if (toolSearch.value !== val) toolSearch.value = val;
+          toolSearch.focus({ preventScroll: true });
+          toolSearch.setSelectionRange?.(val.length, val.length);
+          if (val) toolSearch.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      }
+    }
     installResolutionGuide(playTab, "play", { append: true });
     playTab?.querySelector(":scope > .sc2-resolution-guide")?.classList.add("play-only");
     // A keyboard user lands in the sheet, on the next setup step while the agent is being built.
@@ -4196,7 +4590,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     return this.actor.rollAttack(item, { fireAction: "suppressiveFire", ...turn }, this.commitHudAttack);
   }
   static async #onRollDamage(event, target) {
-    return rollAgentWeaponDamage(this.actor, this._item(target), event);
+    const { damageApplication } = await loadLazyUIModule();
+    return damageApplication.rollAgentWeaponDamage(this.actor, this._item(target), event);
   }
   static #onRollInitiative() {
     return rollSheetInitiative(this.actor, { token: this.token ?? null });
@@ -4211,17 +4606,33 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     return this.actor.setFlag("spycraft2", "playSkills", [...pinned]);
   }
   /** All skills on Play: Skills opens with its whole list shown, the search ready and the old filters one press away. */
-  static #onShowAllSkills() {
+  static async #onShowAllSkills() {
     this.changeTab("skills", "primary");
+    if (this._tabRenderPromise) await this._tabRenderPromise;
     const search = showAllSkills(this.element, this);
     search?.focus?.({ preventScroll: true });
     search?.scrollIntoView?.({ block: "nearest" });
   }
-  /** Leaving Skills drops the filters All skills put aside. */
+  /** Leaving Skills drops the filters All skills put aside; entering an unrendered or stale tab renders it on demand. */
   changeTab(tab, group, options) {
     if (group === "primary" && tab !== "skills" && this._skillFilterRestore)
       forgetSkillFilterRestore(this.element, this);
-    return super.changeTab(tab, group, options);
+    const res = super.changeTab(tab, group, options);
+    if (
+      group === "primary" &&
+      AGENT_TAB_PARTS.has(tab) &&
+      this.rendered &&
+      (!this._renderedTabs?.has(tab) || this._dirtyTabs?.has(tab))
+    ) {
+      const renderPromise = this.render({ parts: [tab] });
+      this._tabRenderPromise = renderPromise;
+      renderPromise.finally(() => {
+        if (this._tabRenderPromise === renderPromise) this._tabRenderPromise = null;
+      });
+    } else if (group === "primary") {
+      this._tabRenderPromise = null;
+    }
+    return res;
   }
   static #onRollVitality(event, target) {
     return this.actor.rollVitality(Number(target.dataset.index));
@@ -4695,14 +5106,14 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       ),
       // Buttons that hand the actor to a workflow.
       ...actorWorkflows({
-        npcDamageSave: npcDamageSaveWithUndo,
+        npcDamageSave: lazyNpcPlay("npcDamageSaveWithUndo"),
         trackFall,
         reviewFallTiming,
-        manageDisposition,
-        exposeToContagion,
-        exposeToFire,
-        burningRound,
-        extinguishFire: extinguish,
+        manageDisposition: lazyNpcPlay("manageDisposition"),
+        exposeToContagion: lazyHazard("exposeToContagion"),
+        exposeToFire: lazyHazard("exposeToFire"),
+        burningRound: lazyHazard("burningRound"),
+        extinguishFire: lazyHazard("extinguish"),
         // The same combat outcomes as the agent's Play tab, so the GC can settle them for an NPC.
         manageTripOutcomes,
         manageFeintOutcomes,
@@ -4743,13 +5154,17 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
         // A skill named on the sheet rolls at once with the usual defaults; "Skill check" opens the full dialog.
         const key = target?.dataset?.skill;
         // No error range is named, so the skill's first check rolls with its own.
-        return rollNpcSkill(this.actor, key ? { key, ability: "", modifier: 0 } : null);
+        return loadLazyUIModule().then(mod =>
+          mod.npcPlay.rollNpcSkill(this.actor, key ? { key, ability: "", modifier: 0 } : null)
+        );
       },
       applyNpcDrained() {
         return applyNpcDrained(this.actor);
       },
       escapeRestraint() {
-        return rollNpcSkill(this.actor, null, { initialSkill: "athletics/restraint-escape" });
+        return loadLazyUIModule().then(mod =>
+          mod.npcPlay.rollNpcSkill(this.actor, null, { initialSkill: "athletics/restraint-escape" })
+        );
       },
       reviewRestraintRelease() {
         return this.actor.reviewRestraintRelease();
@@ -4773,11 +5188,11 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
         return reviewNpcDrainedHistory(this.actor);
       },
       callQualitySave(event, target) {
-        return callQualitySave(this.actor, target.dataset.id);
+        return loadLazyUIModule().then(mod => mod.npcPlay.callQualitySave(this.actor, target.dataset.id));
       },
       // The actor update redraws the sheet; nothing changed means nothing to redraw.
       resetDamageTrack() {
-        return resetDamageTrack(this.actor);
+        return loadLazyUIModule().then(mod => mod.npcPlay.resetDamageTrack(this.actor));
       },
       async endPromotion() {
         await this.actor.update({ "system.promotion": null });
@@ -4824,16 +5239,18 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
         return resupplyWeapon(this._item(target));
       },
       rollContagionSave(event, target) {
-        return rollContagionSave(this.actor, target.dataset.id);
+        return loadLazyUIModule().then(mod => mod.hazards.rollContagionSave(this.actor, target.dataset.id));
       },
       cureHazard(event, target) {
-        return cureHazard(this.actor, target.dataset.id);
+        return loadLazyUIModule().then(mod => mod.hazards.cureHazard(this.actor, target.dataset.id));
       },
       fightFire(event, target) {
-        return fightFire(this.actor, target.dataset.method);
+        return loadLazyUIModule().then(mod => mod.hazards.fightFire(this.actor, target.dataset.method));
       },
       rollFireSave(event, target) {
-        return rollFireSave(this.actor, target.dataset.kind, target.dataset.fireSource);
+        return loadLazyUIModule().then(mod =>
+          mod.hazards.rollFireSave(this.actor, target.dataset.kind, target.dataset.fireSource)
+        );
       },
       takeBrace: SpycraftAgentSheet.DEFAULT_OPTIONS.actions.takeBrace,
       rollAttack: costsAction(attackActionCost, SpycraftNpcSheet.#onRollAttack, () => loc`Attack`),
@@ -4872,6 +5289,15 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       scrollable: [""]
     }
   };
+
+  _updatePosition(position) {
+    return fastUpdatePosition(this, position, pos => super._updatePosition(pos), { minWidth: 320, minHeight: 240 });
+  }
+
+  async _preRender(context, options) {
+    await ensureTemplates([SpycraftNpcSheet.PARTS.main.template, ...(SpycraftNpcSheet.PARTS.main.templates ?? [])]);
+    await super._preRender(context, options);
+  }
 
   async _prepareContext(options) {
     const context = await super._prepareContext(options);
@@ -4922,25 +5348,29 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
         ...sys.saves[key],
         tip: saveTip(sys, key, s.ability)
       })),
-      weapons: sortedWeapons(this.actor.items)
-        .map(w => ({
-          item: w,
-          ammoConfiguration: ammunitionConfiguration(w.system),
-          canPlanAmmunition: compatibleAmmunition(w.system, CONFIG.SPYCRAFT.tables?.ammunitionCatalog ?? []).length > 0,
-          attack: this.actor.weaponAttack(w),
-          shots: weaponShots(w)
-        }))
-        .map(row => ({
-          ...row,
-          errorState: weaponErrorState(row.item.system),
-          facts: weaponFacts(row.attack),
-          attackTip: weaponAttackTip(row.attack),
-          attackUnavailable:
-            weaponErrorState(row.item.system)?.reason ||
-            (row.attack?.trained === false && row.attack?.trainedOnly?.trainedOnly ? trainedOnlyAttackReason() : ""),
-          trainingRequiredLabel:
-            row.attack?.trained === false && row.attack?.trainedOnly?.trainedOnly ? loc`Training required` : ""
-        })),
+      weapons: (() => {
+        const list = sortedWeapons(this.actor.items);
+        const ammoCatalog = list.length ? (CONFIG.SPYCRAFT.tables?.ammunitionCatalog ?? []) : [];
+        return list
+          .map(w => ({
+            item: w,
+            ammoConfiguration: ammunitionConfiguration(w.system),
+            canPlanAmmunition: compatibleAmmunition(w.system, ammoCatalog).length > 0,
+            attack: this.actor.weaponAttack(w),
+            shots: weaponShots(w)
+          }))
+          .map(row => ({
+            ...row,
+            errorState: weaponErrorState(row.item.system),
+            facts: weaponFacts(row.attack),
+            attackTip: weaponAttackTip(row.attack),
+            attackUnavailable:
+              weaponErrorState(row.item.system)?.reason ||
+              (row.attack?.trained === false && row.attack?.trainedOnly?.trainedOnly ? trainedOnlyAttackReason() : ""),
+            trainingRequiredLabel:
+              row.attack?.trained === false && row.attack?.trainedOnly?.trainedOnly ? loc`Training required` : ""
+          }));
+      })(),
       playLabels: playLabels(),
       featPlay: npcFeatPlay(sys.featEffects),
       damageSaveHealthModes: {
@@ -5017,8 +5447,12 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
         dispositions: dispositionRows(this.actor),
         baseDisposition: sys.disposition?.base ?? "neutral"
       },
-      enrichedBiography: await enrich(sys.biography, this.actor)
+      enrichedBiography:
+        sys.biography && (this._editMode || this._open?.["play:npcNotes"])
+          ? await enrich(sys.biography, this.actor)
+          : ""
     });
+    this._npcBioDeferred = !this._editMode && !this._open?.["play:npcNotes"] && !!sys.biography;
     for (const row of context.weapons) row.brace = braceControl(this.actor, row.item);
     markSecondaryAttacks(context.weapons);
     return context;
@@ -5034,6 +5468,19 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
     this._open ??= {};
     const mode = context.editMode ? "edit" : "play";
     rememberDisclosures(this.element, this._open, { prefix: `${mode}:` });
+    if (this._npcBioDeferred) {
+      const notes = this.element.querySelector("details.npc-notes");
+      if (notes && !notes.dataset.sc2BioWired) {
+        notes.dataset.sc2BioWired = "1";
+        notes.addEventListener("toggle", () => {
+          if (notes.open && this._npcBioDeferred) {
+            this._open["play:npcNotes"] = true;
+            this._npcBioDeferred = false;
+            this.render();
+          }
+        });
+      }
+    }
     // The pinned figures are redrawn whole; only the ones that changed are said.
     announceChanges(this, this.element, this.element.querySelector(".npc-pinned"));
     enableHotbarDrag(this.element, this.actor);
@@ -5042,8 +5489,8 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
 
   _npcContext() {
     const sys = this.actor.system,
-      profile =
-        (this.isEditable && this._editMode ? ownedNpcProfile(this.actor) : sys.npcProfile) ?? defaultNpcProfile();
+      editMode = this.isEditable && this._editMode,
+      profile = (editMode ? ownedNpcProfile(this.actor) : sys.npcProfile) ?? defaultNpcProfile();
     const result =
       sys.npcProfile?.enabled && sys.npcBuild
         ? sys.npcBuild
@@ -5057,12 +5504,62 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
             npcSkillConditionContext(this.actor)
           );
     const statics = getNpcSheetStatics();
-    const skillOptions = Object.fromEntries(Object.entries(CONFIG.SPYCRAFT.skills).map(([k, v]) => [k, v.name]));
-    const orgs = organizationChoices();
+    const skills = (profile.skills ?? []).map((s, index) => ({
+      ...s,
+      index,
+      resolved: result.skills?.[index],
+      tip: npcSkillTip(result.skills?.[index])
+    }));
+    const qualities = (profile.qualities ?? []).map((q, index) => {
+      const rule = statics.qualityById.get(q.id);
+      return {
+        ...q,
+        index,
+        rule,
+        classLevel: rule?.mode === "classLevel",
+        decision: rule?.mode === "decision",
+        linked: rule?.mode === "linked",
+        movement: rule?.mode === "movement",
+        caliberCost: rule?.mode === "caliber"
+      };
+    });
+    const organizationCapsNote = result.organizationCaps
+      ? loc`${result.organizationCaps.name}'s Tools: weapons up to Caliber ${NPC_RULES.grades[result.organizationCaps.weapons - 1]}, gear up to ${NPC_RULES.grades[result.organizationCaps.gear - 1]}, vehicles up to ${NPC_RULES.grades[result.organizationCaps.vehicles - 1]}.`
+      : "";
     const wealthOptions = { 0: loc`None`, ...statics.gradeOptions };
+    const grades = Object.entries(NPC_STATS)
+      .filter(([key]) => !(result.type === "animal" && ["competence", "wealth"].includes(key)))
+      .map(([key, label]) => ({
+        key,
+        label: key === "health" ? (result.type === "special" ? loc`Vitality / wounds` : loc`Damage save`) : label,
+        value: profile.grades?.[key],
+        // What the grade is worth at this Threat Level, so the GC need not look the table up.
+        gives: npcGradeGives(key, result),
+        options: key === "wealth" ? wealthOptions : statics.gradeOptions
+      }));
+    const qualityOptions = statics.qualityOptionsByType[result.type] ?? statics.qualityOptionsByType.standard;
+    const skillOptions = Object.fromEntries(Object.entries(CONFIG.SPYCRAFT.skills).map(([k, v]) => [k, v.name]));
+    if (!editMode) {
+      return {
+        profile,
+        drainedBuildNote: false,
+        result,
+        organizationCapsNote,
+        skillOptions,
+        grades,
+        skills,
+        qualityOptions,
+        qualities,
+        referenceTables: statics.referenceTables,
+        levels: statics.levels,
+        special: result.type === "special",
+        animal: result.type === "animal"
+      };
+    }
+    const orgs = organizationChoices();
     return {
       profile,
-      drainedBuildNote: !!sys.drainedState && this.isEditable && this._editMode,
+      drainedBuildNote: !!sys.drainedState,
       result,
       gradeOptions: statics.gradeOptions,
       wealthOptions,
@@ -5070,26 +5567,10 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       caliberOptions: statics.caliberOptions,
       // Tools (p.394): the organization this NPC serves caps its gear Calibers.
       organizationOptions: orgs.length ? { "": loc`None logged`, ...Object.fromEntries(orgs) } : null,
-      organizationCapsNote: result.organizationCaps
-        ? loc`${result.organizationCaps.name}'s Tools: weapons up to Caliber ${NPC_RULES.grades[result.organizationCaps.weapons - 1]}, gear up to ${NPC_RULES.grades[result.organizationCaps.gear - 1]}, vehicles up to ${NPC_RULES.grades[result.organizationCaps.vehicles - 1]}.`
-        : "",
+      organizationCapsNote,
       skillOptions,
-      grades: Object.entries(NPC_STATS)
-        .filter(([key]) => !(result.type === "animal" && ["competence", "wealth"].includes(key)))
-        .map(([key, label]) => ({
-          key,
-          label: key === "health" ? (result.type === "special" ? loc`Vitality / wounds` : loc`Damage save`) : label,
-          value: profile.grades?.[key],
-          // What the grade is worth at this Threat Level, so the GC need not look the table up.
-          gives: npcGradeGives(key, result),
-          options: key === "wealth" ? wealthOptions : statics.gradeOptions
-        })),
-      skills: (profile.skills ?? []).map((s, index) => ({
-        ...s,
-        index,
-        resolved: result.skills?.[index],
-        tip: npcSkillTip(result.skills?.[index])
-      })),
+      grades,
+      skills,
       equipment: NPC_CATEGORIES.map(category => ({
         category,
         picks: (profile.equipment?.[category] ?? []).map((caliber, index) => ({
@@ -5099,20 +5580,8 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
           budget: npcPickBudgetNote(result.carriedEquipment?.[category]?.picks?.[index])
         }))
       })),
-      qualityOptions: statics.qualityOptionsByType[result.type] ?? statics.qualityOptionsByType.standard,
-      qualities: (profile.qualities ?? []).map((q, index) => {
-        const rule = statics.qualityById.get(q.id);
-        return {
-          ...q,
-          index,
-          rule,
-          classLevel: rule?.mode === "classLevel",
-          decision: rule?.mode === "decision",
-          linked: rule?.mode === "linked",
-          movement: rule?.mode === "movement",
-          caliberCost: rule?.mode === "caliber"
-        };
-      }),
+      qualityOptions,
+      qualities,
       referenceTables: statics.referenceTables,
       levels: statics.levels,
       catalog: NPC_RULES.qualities,
@@ -5212,7 +5681,9 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       this.commitHudAttack
     );
     // A quick NPC attack on a targeted token goes straight on to hit or miss.
-    return quick ? resolveQuickAttack(message) : message;
+    if (!quick) return message;
+    const { damageApplication } = await loadLazyUIModule();
+    return damageApplication.resolveQuickAttack(message);
   }
   static #onRollDamage(event, target) {
     return this.actor.rollDamage(this._item(target), skipDialog(event) ? { quick: true } : {});

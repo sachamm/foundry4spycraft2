@@ -23,12 +23,13 @@ export function updateAgentLayout(element, context, sheet) {
   if (Number.isFinite(wanted)) {
     const width = Number.isFinite(viewport) ? Math.min(wanted, Math.max(0, viewport - 24)) : wanted;
     const left = sheet.position?.left;
-    sheet.setPosition?.({
-      width,
-      ...(Number.isFinite(left) && Number.isFinite(viewport) && left + width > viewport
-        ? { left: Math.max(12, viewport - width - 12) }
-        : {})
-    });
+    const clampLeft = Number.isFinite(left) && Number.isFinite(viewport) && left + width > viewport;
+    if (width !== current || clampLeft) {
+      sheet.setPosition?.({
+        width,
+        ...(clampLeft ? { left: Math.max(12, viewport - width - 12) } : {})
+      });
+    }
   }
   sheet._sc2LayoutMode = mode;
   if (previous === "edit" && mode === "play")
