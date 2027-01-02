@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { computeAgent } from "../module/rules/engine.mjs";
 import { SPYCRAFT } from "../module/config.mjs";
 import { readyRefreshActors } from "../module/services/refresh.mjs";
+import { installPendingCardCue } from "../module/apps/pending-card-cue.mjs";
 
 test("P2-5: level-3 Personal Lieutenant has Lifestyle 0 during prerequisite evaluation and cannot qualify for Safe House", () => {
   const sys = {
@@ -129,5 +130,59 @@ test("P2-7: pre-ready AgentData preparation flags _sc2NeedsReadyRefresh when und
     globalThis.foundry = before.foundry;
     globalThis.game = before.game;
     globalThis.CONFIG = before.CONFIG;
+  }
+});
+
+test("P2-8: startup pending-card catch-up awaits lazy chat controls when Spycraft cards exist", async () => {
+  const before = { Hooks: globalThis.Hooks, game: globalThis.game, ui: globalThis.ui };
+  try {
+    const hooks = {};
+    globalThis.Hooks = {
+      once: (name, fn) => (hooks[name] = fn),
+      on: () => {}
+    };
+    const infos = [];
+    globalThis.ui = { notifications: { info: msg => infos.push(msg) } };
+    globalThis.game = {
+      user: { id: "u1", isGM: false },
+      combat: null,
+      messages: [{ id: "m1", visible: true, timestamp: 100, flags: { spycraft2: { checkKind: "attack" } } }]
+    };
+    let loaded = false;
+    let loadCalls = 0;
+    installPendingCardCue({
+      primaryStep: () => (loaded ? "Roll damage" : null),
+      isPrimaryStepReady: () => loaded,
+      loadPrimaryStep: async () => {
+        loadCalls += 1;
+        loaded = true;
+      }
+    });
+    hooks["spycraft2.ready"]();
+    await new Promise(r => setTimeout(r, 0));
+    assert.equal(loadCalls, 1);
+    assert.equal(infos.length, 1);
+    assert.ok(infos[0].includes("Roll damage"));
+
+    // Empty startup must NOT defer a late catch-up scan that would announce a post-startup card.
+    const lateInfos = [];
+    let readyCallback = null;
+    globalThis.ui = { notifications: { info: msg => lateInfos.push(msg) } };
+    globalThis.game = { user: { id: "u1", isGM: false }, combat: null, messages: [] };
+    installPendingCardCue({
+      primaryStep: () => "Roll damage",
+      isPrimaryStepReady: () => false,
+      onPrimaryStepReady: fn => (readyCallback = fn),
+      loadPrimaryStep: async () => {}
+    });
+    hooks["spycraft2.ready"]();
+    globalThis.game.messages.push({ id: "m-new", visible: true, timestamp: 200, flags: { spycraft2: {} } });
+    readyCallback?.();
+    assert.equal(readyCallback, null, "empty startup registers no deferred catch-up listener");
+    assert.equal(lateInfos.length, 0);
+  } finally {
+    globalThis.Hooks = before.Hooks;
+    globalThis.game = before.game;
+    globalThis.ui = before.ui;
   }
 });

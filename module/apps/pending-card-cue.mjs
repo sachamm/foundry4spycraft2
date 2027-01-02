@@ -6,7 +6,7 @@
 import { loc } from "../i18n.mjs";
 import { announce } from "../announcements.mjs";
 import { appliedDamageEntries } from "../rules/damage-application.mjs";
-import { noteAnnouncedCard, shortcutLabel } from "./keybindings.mjs";
+import { noteAnnouncedCard, shortcutLabel } from "./keybindings-core.mjs";
 
 const SELECTOR = "button.sc2-primary-action[data-roll-control]";
 /** Messages created or changed in this session: a card drawn again when the log loads is not news. */
@@ -82,18 +82,47 @@ export function pendingCardNotice(message, html, { user, shown = false, isFresh 
     : loc`Your card is waiting for you: ${label}. Find it in the Chat tab.`;
 }
 
-export function installPendingCardCue({ primaryStep } = {}) {
-  const catchUp = () => {
+export function installPendingCardCue({ primaryStep, isPrimaryStepReady, onPrimaryStepReady, loadPrimaryStep } = {}) {
+  const relevantMessages = () => {
     // Cards from before the running fight began are not news for it.
     const fightStart = game.combat?.started ? Number(game.combat._stats?.createdTime) || 0 : 0;
-    const messages = [...(game.messages ?? [])].filter(
-      message => !fightStart || (message.timestamp ?? 0) >= fightStart
-    );
-    const text = startupPendingCardNotice(messages, { user: game.user, primaryStep });
+    return [...(game.messages ?? [])].filter(message => !fightStart || (message.timestamp ?? 0) >= fightStart);
+  };
+  let catchUpPending = false;
+  const runNotice = () => {
+    const text = startupPendingCardNotice(relevantMessages(), { user: game.user, primaryStep });
     if (text) {
       ui.notifications.info(text);
       announce(text);
     }
+  };
+  const catchUp = () => {
+    if (typeof isPrimaryStepReady === "function" && !isPrimaryStepReady()) {
+      const messages = relevantMessages();
+      const hasSpycraftCard = messages.some(m => m?.id && m.visible !== false && m.flags?.spycraft2);
+      if (!hasSpycraftCard || catchUpPending) {
+        // Nothing pending at startup; do not defer a late scan that could announce newly arrived cards later.
+        return;
+      }
+      catchUpPending = true;
+      if (typeof loadPrimaryStep === "function") {
+        Promise.resolve(loadPrimaryStep())
+          .then(() => {
+            catchUpPending = false;
+            runNotice();
+          })
+          .catch(() => {
+            catchUpPending = false;
+          });
+      } else if (typeof onPrimaryStepReady === "function") {
+        onPrimaryStepReady(() => {
+          catchUpPending = false;
+          runNotice();
+        });
+      }
+      return;
+    }
+    runNotice();
   };
   // After migrations and actor preparation; no chat tab or already-rendered card is required.
   Hooks.once("spycraft2.ready", catchUp);

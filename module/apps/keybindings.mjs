@@ -11,17 +11,57 @@ import { Refusal, refuse } from "../error-notices.mjs";
 import { combatStamp, END_TURN_GUARD_MS, giveUpNotice, pressEndTurn, resolveCombatant } from "./turn-guard.mjs";
 import { canUse, commitHudAttack, guardActor } from "./hud-operations.mjs";
 import { quickAttackOptions, skipDialog } from "./remembered-choices.mjs";
-import { TACTICAL_PEEK_DEFAULT_KEY, TACTICAL_PEEK_KEYBINDING, tacticalPeekHandlers } from "./canvas-telemetry.mjs";
 
-let cardStepHooks = { nextCardStep: null, validateTurnTransition: null, runChatAction: null };
-
-/** Register shared card-step and turn-transition validators from `chat-controls.mjs` without creating an import cycle. */
-export function registerCardStepHooks(hooks = {}) {
-  cardStepHooks = { ...cardStepHooks, ...hooks };
-}
+import {
+  announcedCard,
+  attachKeybindingDocument,
+  cardMessage,
+  cardStepHooks,
+  chooseAgentRow,
+  clearAnnouncedCard,
+  defenseDone,
+  focusOpenedSheet,
+  gcStepKey,
+  gcStepsPressed,
+  getFightEndedAt,
+  getRoundSeenAt,
+  getTurnSeenAt,
+  installShortcutFocusRelease,
+  myCharacter,
+  noPlayerStepNotice,
+  noteAnnouncedCard,
+  noteDefenseChecked,
+  openAgentChooser,
+  openDialog,
+  openMySheet,
+  pickPreferredAgent,
+  playsAgent,
+  registerCardStepHooks,
+  registerKeybindings,
+  registerKeybindingsModule,
+  releaseFocusAfterClick,
+  shortcutLabel,
+  shortcutProgress
+} from "./keybindings-core.mjs";
+export {
+  attachKeybindingDocument,
+  focusOpenedSheet,
+  installShortcutFocusRelease,
+  myCharacter,
+  noteAnnouncedCard,
+  noteDefenseChecked,
+  openAgentChooser,
+  openDialog,
+  pickPreferredAgent,
+  playsAgent,
+  registerCardStepHooks,
+  registerKeybindings,
+  releaseFocusAfterClick,
+  shortcutLabel,
+  shortcutProgress
+};
 import { combatantName, shownCombatantName } from "./token-labels.mjs";
-import { loc, locKey } from "../i18n.mjs";
-import { systemDialog } from "./dialog-theme.mjs";
+import { loc } from "../i18n.mjs";
 import { settleChatScroll } from "./chat-follow.mjs";
 import { requestOf, requestTakesKey } from "./gc/request-state.mjs";
 import { appliedDamageEntries } from "../rules/damage-application.mjs";
@@ -36,33 +76,6 @@ import {
   stepBackTurn
 } from "./gc/combat.mjs";
 
-/** When this client saw the current turn begin (0 when not seen): cards from before it belong to an earlier turn. */
-let turnSeenAt = 0,
-  turnSeenFor = "",
-  roundSeenAt = 0,
-  roundSeenFor = "";
-globalThis.Hooks?.on?.("updateCombat", (combat, changed) => {
-  if (!Object.hasOwn(changed ?? {}, "turn") && !Object.hasOwn(changed ?? {}, "round")) return;
-  // Another scene's fight moving on says nothing about the cards of the one in front.
-  if (globalThis.game?.combat && combat !== globalThis.game.combat) return;
-  // Only a new combatant or round starts a turn: a re-sort that keeps the same combatant acting does not.
-  const round = `${combat.id}:${combat.round}`;
-  if (round !== roundSeenFor) {
-    // The first change this client sees (after a reload or a join) is not the round's start: that is unknown, and
-    // the fight's start stands in for it.
-    if (roundSeenFor) roundSeenAt = Date.now();
-    roundSeenFor = round;
-  }
-  const now = `${combat.id}:${combat.round}:${combat.combatant?.id ?? ""}`;
-  if (now === turnSeenFor) return;
-  turnSeenFor = now;
-  turnSeenAt = Date.now();
-});
-/** When this client saw the last fight end: with none running, the key leaves that fight's cards alone. */
-let fightEndedAt = 0;
-globalThis.Hooks?.on?.("deleteCombat", () => {
-  if (!globalThis.game?.combat?.started) fightEndedAt = Date.now();
-});
 const thisTurn = card => {
   const recorded = cardMessage(card)?.flags?.spycraft2?.rollCombat;
   const combat = globalThis.game?.combat;
@@ -76,35 +89,21 @@ const thisTurn = card => {
   // Never a card from before this fight, even when this client has not seen a turn change yet (a reload).
   const fightStart = Number(globalThis.game?.combat?._stats?.createdTime) || 0;
   if (at && fightStart && at < fightStart) return false;
+  const turnSeenAt = getTurnSeenAt();
   return !turnSeenAt || at >= turnSeenAt - 2000;
 };
-/**
- * Attack cards whose Defense this client has checked, with the attack roll as it stood: the key does not open that
- * check again, unless the attack on the card has changed since.
- */
-const defenseChecked = new Map();
-const attackRevision = messageId =>
-  JSON.stringify((globalThis.game?.messages?.get?.(messageId)?.rolls ?? []).map(roll => roll?.total ?? null));
-/** Called when this client finishes a Defense check against an attack card. */
-export const noteDefenseChecked = messageId => messageId && defenseChecked.set(messageId, attackRevision(messageId));
-const defenseDone = messageId =>
-  defenseChecked.has(messageId) && defenseChecked.get(messageId) === attackRevision(messageId);
-function noPlayerStepNotice() {
-  const checked = [...defenseChecked.keys()].some(id => {
-    const check = globalThis.game?.messages?.get?.(id)?.flags?.spycraft2;
-    return check && defenseDone(id) && !check.resolved && !check.superseded && !check.attackResolution;
-  });
-  return checked
-    ? loc`Defense is checked. Wait for the attacker to resolve the attack.`
-    : loc`No card of yours is waiting for a next step.`;
-}
 
 /** Whether a card can still be live: during a fight any card, else one posted since the last fight ended. */
-const sinceFightEnded = card =>
-  !!globalThis.game?.combat?.started || !fightEndedAt || (Number(cardMessage(card)?.timestamp) || 0) >= fightEndedAt;
+const sinceFightEnded = card => {
+  const fightEndedAt = getFightEndedAt();
+  return (
+    !!globalThis.game?.combat?.started || !fightEndedAt || (Number(cardMessage(card)?.timestamp) || 0) >= fightEndedAt
+  );
+};
 /** Whether a card belongs to this round of the fight (with none running, any card since the last fight ended). */
 const thisRound = card => {
   const at = Number(cardMessage(card)?.timestamp) || 0;
+  const fightEndedAt = getFightEndedAt();
   if (!globalThis.game?.combat?.started) return !fightEndedAt || !at || at >= fightEndedAt;
   const recorded = cardMessage(card)?.flags?.spycraft2?.rollCombat;
   if (
@@ -114,6 +113,7 @@ const thisRound = card => {
     return false;
   const fightStart = Number(globalThis.game.combat._stats?.createdTime) || 0;
   if (at && fightStart && at < fightStart) return false;
+  const roundSeenAt = getRoundSeenAt();
   return !roundSeenAt || at >= roundSeenAt - 2000;
 };
 /** Whether a card speaks for the combatant now acting: its token, or its actor for a card with no token. */
@@ -122,44 +122,6 @@ const actingCard = (card, acting) => {
     tokenId = acting?.tokenId ?? acting?.token?.id;
   if (tokenId && speaker.token) return speaker.token === tokenId;
   return !!acting?.actor && speaker.actor === acting.actor.id;
-};
-
-/** GC steps the key has pressed: the same button still on screen means its card has not moved on since. */
-// Kept for this browser tab, so a GC who reloads is not offered again a step they already opened and left.
-const GC_STEPS_STORE = "spycraft2.gcStepsPressed";
-const gcStepsPressed = (() => {
-  let saved;
-  try {
-    saved = JSON.parse(globalThis.sessionStorage?.getItem(GC_STEPS_STORE) ?? "[]");
-  } catch {
-    saved = [];
-  }
-  const set = new Set(Array.isArray(saved) ? saved.slice(-200) : []);
-  const save = () => {
-    try {
-      globalThis.sessionStorage?.setItem(GC_STEPS_STORE, JSON.stringify([...set].slice(-200)));
-    } catch {
-      // Without storage the set lasts until the page reloads.
-    }
-  };
-  const add = set.add.bind(set),
-    remove = set.delete.bind(set);
-  set.add = key => {
-    add(key);
-    save();
-    return set;
-  };
-  set.delete = key => {
-    const had = remove(key);
-    save();
-    return had;
-  };
-  return set;
-})();
-/** A GC step by its card and the step's words: the same after any redraw of the card. */
-const gcStepKey = button => {
-  const message = cardMessage(button.closest?.("[data-message-id]") ?? button);
-  return [message?.id ?? "", button.textContent?.trim() ?? ""].join("|");
 };
 
 /** A button the keyboard may press: not spent, and not a request the GC has just declined. */
@@ -246,7 +208,6 @@ const chatRoots = () => {
   }
   return roots.size ? [...roots] : globalThis.document ? [globalThis.document] : [];
 };
-const cardMessage = card => globalThis.game?.messages?.get?.(card?.dataset?.messageId);
 /** Read both views as one timeline. A duplicate view never changes a card's place in the queue. */
 function chatCards() {
   const cards = chatRoots().flatMap(root => [...(root?.querySelectorAll?.("[data-message-id]") ?? [])]);
@@ -501,53 +462,6 @@ function showPressed(button) {
   (doc?.defaultView?.setTimeout ?? setTimeout)(() => card.classList?.remove("sc2-pressed"), 1500);
 }
 
-/**
- * Alt+Enter: during a fight, the acting combatant's newest card when it has a next step, else this user's own newest
- * card that has one; outside a fight, the newest card in the log. The console's "Next step on this combatant's card" uses the first half alone.
- */
-/** The card the newest "your card is waiting" notice named: the key it advertises presses that card. */
-let lastAnnounced = null;
-export function noteAnnouncedCard(id) {
-  lastAnnounced = { id, at: Date.now() };
-}
-const announcedCard = (within = 60000) =>
-  lastAnnounced && Date.now() - lastAnnounced.at < within ? lastAnnounced.id : null;
-
-/** An open dialog this user still has to answer: a next step is not pressed under it, which would open a second copy. */
-export function openDialog(event = null) {
-  const DialogV2 = globalThis.foundry?.applications?.api?.DialogV2;
-  if (!DialogV2) return null;
-  const open = [...(globalThis.foundry.applications.instances?.values?.() ?? [])].filter(
-    app =>
-      app instanceof DialogV2 &&
-      app.rendered &&
-      !(app.constructor.RENDER_STATES?.CLOSING !== undefined && app.state === app.constructor.RENDER_STATES.CLOSING) &&
-      !app.element?.classList?.contains("sc2-outcome-dialog") &&
-      !app.element?.classList?.contains("closing")
-  );
-  if (!open.length) return null;
-  // 1. Dialog directly containing the event target.
-  if (event?.target) {
-    const direct = open.find(app => app.element?.contains?.(event.target));
-    if (direct) return direct;
-  }
-  // 2. Dialog whose owning document actually holds OS/browser focus and whose activeElement is inside it.
-  const focused = open.find(app => {
-    const doc = app.element?.ownerDocument;
-    return doc?.hasFocus?.() === true && app.element?.contains?.(doc.activeElement);
-  });
-  if (focused) return focused;
-  // 3. Topmost by z-index, preferring dialogs in the event's own document.
-  const eventDoc = event?.target?.ownerDocument ?? null;
-  const byZ = list =>
-    [...list].sort((a, b) => (Number(b.position?.zIndex) || 0) - (Number(a.position?.zIndex) || 0))[0];
-  if (eventDoc) {
-    const sameDoc = open.filter(app => app.element?.ownerDocument === eventDoc);
-    if (sameDoc.length) return byZ(sameDoc);
-  }
-  return byZ(open) ?? null;
-}
-
 export function pressNextStep(selector, { event } = {}) {
   // Never hijack Shift+Enter when focus is on a roll control, skill chip, open skill menu, or micro-popover.
   const activeEl = event?.target ?? globalThis.document?.activeElement;
@@ -658,7 +572,7 @@ export function pressNextStep(selector, { event } = {}) {
     const drawn = chatRoots().some(root =>
       root.querySelector?.(`[data-message-id="${CSS.escape(String(announced))}"]`)
     );
-    if (drawn) lastAnnounced = null;
+    if (drawn) clearAnnouncedCard();
     else if (announcedMessage) {
       ui.notifications.info(loc`Your waiting card is not shown in the chat log. Open the chat log and scroll to it.`);
       return true;
@@ -802,7 +716,7 @@ export function pressNextStep(selector, { event } = {}) {
   // Outside a fight a request put to the GC still comes first.
   if (!acting && globalThis.game?.user?.isGM && pressWaitingRequest()) return true;
   if (!acting) {
-    if (pressNewestCard(selector, { notify: true, quietMiss: true, since: fightEndedAt, event })) return true;
+    if (pressNewestCard(selector, { notify: true, quietMiss: true, since: getFightEndedAt(), event })) return true;
     ui.notifications.info(game.user?.isGM ? loc`No chat card is waiting for a next step.` : noPlayerStepNotice());
     return true;
   }
@@ -905,20 +819,6 @@ const RECEIPT_FLAGS = [
   "tableAgreement",
   "saveApplied"
 ];
-
-/**
- * Whether this player is the one playing an agent they own, for the shortcut's sake: their assigned character, or an
- * agent no other connected player owns. Owner on a teammate's agent, held to cover for them when they are away, never
- * has the key roll or choose for that agent while the teammate is at the table.
- */
-export function playsAgent(actor, user = globalThis.game?.user, users = Array.from(globalThis.game?.users ?? [])) {
-  if (actor?.type !== "agent" || actor.isOwner !== true) return false;
-  const assigned = user?.character;
-  if (assigned && (assigned === actor || (!!assigned.uuid && assigned.uuid === actor.uuid))) return true;
-  return !users.some(
-    other => other?.active && !other.isGM && other.id !== user?.id && actor.testUserPermission?.(other, "OWNER")
-  );
-}
 
 /**
  * The one step waiting on each agent this player owns, in the order the key takes them for a single agent: a save, a
@@ -1151,19 +1051,6 @@ export function pressActorCard(
     loc`No card of ${combatant ? combatantName(combatant) : loc`this combatant`} is waiting for a next step.`
   );
   return false;
-}
-
-/** The keys bound to one of this system's shortcuts, as a person reads them ("Alt+N"), or "" when unbound. */
-export function shortcutLabel(id) {
-  try {
-    const bound = globalThis.game?.keybindings?.get?.("spycraft2", id) ?? [];
-    const first = bound[0];
-    if (!first?.key) return "";
-    const key = first.key.replace(/^Key/, "").replace(/^Digit/, "");
-    return [...(first.modifiers ?? []), key].join("+");
-  } catch {
-    return "";
-  }
 }
 
 /**
@@ -1619,237 +1506,6 @@ export function notYourTurnNotice(acting, user = globalThis.game?.user) {
   return name ? loc`It is ${name}'s turn, not yours.` : loc`It is not your turn.`;
 }
 
-/** The character this user plays: the one chosen in their User Configuration, else the only agent they own. */
-export function myCharacter(user, actors = []) {
-  if (user?.character) return user.character;
-  if (user?.isGM) return null;
-  const owned = actors.filter(actor => actor.type === "agent" && actor.isOwner === true);
-  return owned.length === 1 ? owned[0] : null;
-}
-
-/** Pick the preferred owned agent to pre-focus in the multi-agent chooser: acting combatant, single controlled token, else first. */
-export function pickPreferredAgent(
-  owned = [],
-  { combat = globalThis.game?.combat, controlledTokens = globalThis.canvas?.tokens?.controlled ?? [] } = {}
-) {
-  if (!owned.length) return null;
-  const byUuid = new Map(owned.map(actor => [actor.uuid ?? actor.id, actor]));
-  const byId = new Map(owned.filter(actor => actor.id).map(actor => [actor.id, actor]));
-  const match = candidate =>
-    candidate ? (byUuid.get(candidate.uuid ?? candidate.id) ?? byId.get(candidate.id) ?? null) : null;
-  if (combat?.started && combat.combatant?.actor) {
-    const acting = match(combat.combatant.actor);
-    if (acting) return acting;
-  }
-  if (controlledTokens.length === 1) {
-    const controlled = match(controlledTokens[0]?.actor);
-    if (controlled) return controlled;
-  }
-  return owned[0];
-}
-
-/** Open an agent's sheet, bring it to front, and move keyboard focus to its primary actionable control. */
-export function focusOpenedSheet(actor) {
-  const sheet = actor?.sheet;
-  if (!sheet) return false;
-  if (sheet.rendered) sheet.bringToFront?.();
-  Promise.resolve(sheet.render(true))
-    .then(() => {
-      const root = sheet.element;
-      const shown = selector =>
-        [...(root?.querySelectorAll?.(selector) ?? [])].find(element => element.getClientRects?.().length > 0);
-      const combat = globalThis.game?.combat?.started ? globalThis.game.combat : null;
-      const mine = combat ? [...combat.combatants].find(row => row.actor?.uuid === actor.uuid) : null;
-      const ownTurn = !!mine && combat.combatant?.id === mine.id;
-      let fresh;
-      try {
-        fresh = ownTurn && halfActionsLeft(mine) >= 1;
-      } catch {
-        fresh = false;
-      }
-      const target =
-        (mine && !Number.isFinite(mine.initiative) ? shown('[data-action="rollInitiative"]') : null) ??
-        (fresh ? shown('.quick-actions [data-action="rollAttack"]') : null) ??
-        (fresh ? shown(".quick-actions button:not([disabled]):not([data-action='endTurn'])") : null) ??
-        shown('[data-action="endTurn"]:not([disabled])') ??
-        shown('.sheet-rail [data-action="setupTask"].sc2-primary-action') ??
-        shown('.sc2-compact-setup-cue [data-action="setupTask"].sc2-primary-action') ??
-        shown('[data-action="reviewWarnings"]') ??
-        shown('[aria-current="step"]') ??
-        shown(".window-content .tab.active button:not([disabled]), .window-content nav [aria-selected='true']") ??
-        shown(".window-content button:not([disabled]), .window-content [tabindex='0']");
-      target?.focus?.({ preventScroll: true });
-      target?.scrollIntoView?.({ block: "nearest" });
-    })
-    .catch(() => null);
-  return true;
-}
-
-const escHtml = value =>
-  String(value ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-
-let activeAgentChooser = null;
-let chooserOpening = false;
-
-/**
- * The single-instance, keyboard-accessible list both agent choosers use: one button per agent, the preferred one
- * focused, Enter to confirm, Escape to cancel with the focus put back. A second call while one is open brings that
- * one forward and answers `undefined`.
- * @param {{title: string, hint: string, rows: {key: string, name: string, img?: string, detail?: string}[],
- *          preferredKey?: string, validate?: (key: string) => boolean}} options
- * @returns {Promise<string|null|undefined>} the chosen row's key, or null when nothing was chosen
- */
-async function chooseAgentRow({ title, hint, rows, preferredKey = "", validate = () => true, event = null }) {
-  if (activeAgentChooser || chooserOpening) {
-    activeAgentChooser?.bringToFront?.();
-    const el = activeAgentChooser?.element;
-    (el?.querySelector?.("[data-sc2-preferred]") ?? el?.querySelector?.(".sc2-agent-choice"))?.focus?.();
-    return undefined;
-  }
-  chooserOpening = true;
-  const priorDoc =
-    event?.target?.ownerDocument ??
-    globalThis.foundry?.applications?.detached?.focused?.document ??
-    globalThis.document;
-  const priorFocus = priorDoc?.activeElement ?? null;
-  let chosen = null;
-  // The row the keyboard starts on. The dialog's own focus pass (dialog-theme.mjs) runs a frame later and would
-  // otherwise put the focus on Cancel, where Enter dismisses the chooser.
-  const firstKey = (rows.find(row => row.key === preferredKey) ?? rows[0])?.key;
-  const list = rows
-    .map(row => {
-      const portrait = row.img
-        ? `<img class="sc2-agent-choice-img" src="${escHtml(row.img)}" alt="" width="32" height="32" />`
-        : "";
-      const detail = row.detail ? `<span class="sc2-agent-choice-detail">${escHtml(row.detail)}</span>` : "";
-      return `<li>
-        <button type="button" class="sc2-action sc2-agent-choice"${row.key === preferredKey ? ' data-sc2-preferred="true"' : ""}${row.key === firstKey ? " data-sc2-first" : ""} data-actor-key="${escHtml(row.key)}">
-          ${portrait}
-          <span class="sc2-agent-choice-name">${escHtml(row.name)}</span>
-          ${detail}
-        </button>
-      </li>`;
-    })
-    .join("");
-  const content = `<div class="sc2-agent-chooser">
-    <p class="sc2-agent-chooser-hint">${escHtml(hint)}</p>
-    <ul class="sc2-agent-chooser-list">
-      ${list}
-    </ul>
-  </div>`;
-  try {
-    await systemDialog.wait({
-      window: { title },
-      position: { width: 420 },
-      content,
-      rejectClose: false,
-      buttons: [{ action: "cancel", label: loc`Cancel` }],
-      render: (_event, dialog) => {
-        activeAgentChooser = dialog;
-        const root = dialog?.element;
-        const choices = [...(root?.querySelectorAll?.(".sc2-agent-choice") ?? [])];
-        const first = root?.querySelector?.("[data-sc2-preferred]") ?? choices[0];
-        first?.focus?.();
-        // Foundry focuses the dialog's default button (Cancel) once it has drawn: take the list back, so Enter
-        // picks a row and never dismisses the chooser.
-        const again = () => {
-          if (
-            activeAgentChooser === dialog &&
-            first?.isConnected &&
-            !choices.includes(root.ownerDocument?.activeElement)
-          )
-            first.focus?.();
-        };
-        const win = root?.ownerDocument?.defaultView ?? globalThis;
-        (win.requestAnimationFrame ?? globalThis.requestAnimationFrame ?? (run => setTimeout(run, 0)))(again);
-        (win.setTimeout ?? setTimeout)(again, 60);
-        choices.forEach((button, index) => {
-          button.addEventListener("click", () => {
-            const key = button.dataset.actorKey;
-            if (validate(key)) chosen = key;
-            dialog?.close?.();
-          });
-          // The arrow keys walk the list, as Tab does.
-          button.addEventListener("keydown", event => {
-            const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
-            if (!step) return;
-            event.preventDefault();
-            choices[(index + step + choices.length) % choices.length]?.focus?.();
-          });
-        });
-      }
-    });
-  } finally {
-    activeAgentChooser = null;
-    chooserOpening = false;
-  }
-  if (chosen === null && priorFocus && priorFocus.isConnected !== false) priorFocus.focus?.();
-  return chosen;
-}
-
-/**
- * Single-instance, keyboard-accessible chooser when a player owns 2+ agents without an assigned character
- * (docs/design/player-experience.md §3.1). Never overwrites `game.user.character`.
- */
-export async function openAgentChooser({
-  actors = [...(globalThis.game?.actors ?? [])],
-  combat = globalThis.game?.combat,
-  controlledTokens = globalThis.canvas?.tokens?.controlled ?? [],
-  opener = focusOpenedSheet,
-  event = null
-} = {}) {
-  const owned = actors.filter(actor => actor?.type === "agent" && actor.isOwner === true);
-  if (!owned.length) return null;
-  if (owned.length === 1) {
-    opener(owned[0]);
-    return owned[0];
-  }
-  const keyOf = actor => actor.uuid ?? actor.id ?? "";
-  const preferred = pickPreferredAgent(owned, { combat, controlledTokens });
-  // The agent as it stands when chosen: one deleted or handed to someone else meanwhile is not opened.
-  const live = key => {
-    const current = globalThis.game?.actors ? [...globalThis.game.actors] : owned;
-    return current.find(actor => keyOf(actor) === key) ?? null;
-  };
-  const key = await chooseAgentRow({
-    title: loc`Choose agent`,
-    hint: loc`Choose which agent sheet to open.`,
-    rows: owned.map(actor => ({ key: keyOf(actor), name: actor.name, img: actor.img })),
-    preferredKey: preferred ? keyOf(preferred) : "",
-    event,
-    validate: chosen => {
-      if (live(chosen)?.isOwner === true) return true;
-      globalThis.ui?.notifications?.warn?.(loc`You no longer own that agent.`);
-      return false;
-    }
-  });
-  const chosenActor = key ? live(key) : null;
-  if (chosenActor?.isOwner === true) {
-    opener(chosenActor);
-    return chosenActor;
-  }
-  return null;
-}
-
-function openMySheet(context = null) {
-  const actors = [...(game.actors ?? [])];
-  const actor = myCharacter(game.user, actors);
-  if (actor?.sheet) return focusOpenedSheet(actor);
-  if (!game.user?.isGM) {
-    const owned = actors.filter(a => a.type === "agent" && a.isOwner === true);
-    if (owned.length >= 2) {
-      openAgentChooser({ actors, event: context?.event ?? null }).catch(() => null);
-      return true;
-    }
-  }
-  ui.notifications.info(loc`No character is assigned to you. Choose one in your User Configuration.`);
-  return true;
-}
-
 /** Open or focus the Token HUD for the single controlled owned token; otherwise show a clear message. */
 export function openControlledTokenHud() {
   if (globalThis.game?.settings?.get?.("core", "noCanvas") || !globalThis.canvas?.ready) {
@@ -1894,150 +1550,30 @@ export function openControlledTokenHud() {
   return true;
 }
 
-/**
- * Foundry ignores its keyboard shortcuts while a button holds the focus, and a button keeps the focus after a mouse
- * click. Release it after a pointer click on this system's sheets, cards and console, so the next shortcut works.
- * A press from the keyboard keeps its focus.
- */
-export function releaseFocusAfterClick(
-  event,
-  active = event?.target?.ownerDocument?.activeElement ?? globalThis.document?.activeElement
-) {
-  if (!event || event.detail === 0) return false;
-  const button = event.target?.closest?.("button, a[data-action]");
-  if (!button || button !== active) return false;
-  // This system's own surfaces only: Foundry's sidebar tabs and chat controls keep their usual focus.
-  if (!button.closest?.(".spycraft2, .chat-message .message-content, .spycraft2-row-state")) return false;
-  if (button.closest?.("dialog, .dialog, .application.dialog")) return false;
-  button.blur?.();
-  return true;
-}
-/** Request bookkeeping alone does not make a canceled optional step ready again. */
-export function shortcutProgress(changed = {}) {
-  const bookkeeping = new Set(["gcDeclinedSteps", "criticalRequest", "coverRequest", "opponentCriticalAsk"]);
-  const flags = Object.keys(changed.flags?.spycraft2 ?? {}).filter(key => !bookkeeping.has(key.split(".")[0]));
-  const freshRequest = [changed.flags?.spycraft2?.criticalRequest, changed.flags?.spycraft2?.coverRequest].some(
-    request => request?.state === "waiting"
-  );
-  return Object.hasOwn(changed, "content") || Object.hasOwn(changed, "rolls") || flags.length > 0 || freshRequest;
-}
-let shortcutHooksInstalled = false;
-export function installShortcutFocusRelease() {
-  if (shortcutHooksInstalled) return;
-  shortcutHooksInstalled = true;
-  // A card that changed since its step was pressed (a review now ready, a cover save rolled) offers that step to the
-  // key again: only a step left on an unchanged card is passed over.
-  globalThis.Hooks?.on?.("updateChatMessage", (message, changed) => {
-    // A change that only records which steps were declined or pressed is not the card moving on.
-    if (!shortcutProgress(changed)) return;
-    for (const key of gcStepsPressed) if (key.startsWith(`${message.id}|`)) gcStepsPressed.delete(key);
-  });
-  // An optional GC step whose dialog was closed with nothing chosen, by a click or Space: the key passes over it too.
-  globalThis.Hooks?.on?.("spycraft2.gcStepLeft", button => {
-    if (globalThis.game?.user?.isGM) gcStepsPressed.add(gcStepKey(button));
-  });
-}
-
-/** [id, name, hint, default keys, GC only, handler] */
-const bindings = ({ openConsole }) => [
-  [
-    "nextTurn",
-    locKey`Next turn`,
-    locKey`Ends the current turn in the active combat.`,
-    [{ key: "KeyN", modifiers: ["Alt"] }],
-    true,
-    () => changeTurn("nextTurn")
-  ],
-  [
-    "previousTurn",
-    locKey`Previous turn`,
-    locKey`Steps the active combat back one turn.`,
-    [{ key: "KeyP", modifiers: ["Alt"] }],
-    true,
-    () => changeTurn("previousTurn")
-  ],
-  [
-    "gcConsole",
-    locKey`Open the GC Console`,
-    locKey`Opens the GC Console, or brings it to the front.`,
-    [{ key: "KeyG", modifiers: ["Alt"] }],
-    true,
-    () => (openConsole(), true)
-  ],
-  [
-    "activeSheet",
-    locKey`Open the acting character's sheet`,
-    locKey`Opens the sheet of the combatant whose turn it is.`,
-    [{ key: "KeyS", modifiers: ["Alt"] }],
-    true,
-    openActingSheet
-  ],
-  [
-    "endMyTurn",
-    locKey`End my turn`,
-    locKey`Ends your combatant's turn, as End turn on its sheet does. Works only while it is your turn.`,
-    [{ key: "KeyE", modifiers: ["Alt"] }],
-    false,
-    endMyTurn
-  ],
-  [
-    "mySheet",
-    locKey`Open my character sheet`,
-    locKey`Opens the sheet of the character you play, or brings it to the front.`,
-    [{ key: "KeyC", modifiers: ["Alt"] }],
-    false,
-    openMySheet
-  ],
-  [
-    "cardPrimary",
-    locKey`Press the next step on the newest card`,
-    locKey`Presses waiting requests, saves and damage first, then the acting combatant's step or your newest card. Taking a player's card needs a double press.`,
-    [{ key: "Enter", modifiers: ["Alt"] }],
-    false,
-    context => pressNextStep("button.sc2-primary-action[data-roll-control]", context)
-  ],
-  [
-    "cardQuick",
-    locKey`Quick-press the next step on the newest card`,
-    locKey`Runs the next card step with Shift held (for example, quick damage on a confirmed hit).`,
-    [{ key: "Enter", modifiers: ["Shift"] }],
-    false,
-    context =>
-      pressNextStep("button.sc2-primary-action[data-roll-control]", {
-        ...context,
+export function runShortcut(id, context = null) {
+  switch (id) {
+    case "nextTurn":
+      return changeTurn("nextTurn");
+    case "previousTurn":
+      return changeTurn("previousTurn");
+    case "activeSheet":
+      return openActingSheet();
+    case "endMyTurn":
+      return endMyTurn();
+    case "mySheet":
+      return openMySheet(context);
+    case "cardPrimary":
+      return pressNextStep("button.sc2-primary-action[data-roll-control]", context ?? {});
+    case "cardQuick":
+      return pressNextStep("button.sc2-primary-action[data-roll-control]", {
+        ...(context ?? {}),
         event: { ...(context?.event ?? {}), shiftKey: true }
-      })
-  ],
-  [
-    "spendDice",
-    locKey`Spend GC action dice`,
-    locKey`Opens Spend dice, with the acting NPC chosen when one is acting.`,
-    [{ key: "KeyD", modifiers: ["Alt"] }],
-    true,
-    () => {
-      const actor = game.combat?.started ? game.combat.combatant?.actor : null;
-      import("./gc/gm-loader.mjs")
-        .then(({ loadGM }) => loadGM())
-        .then(module => module.spendGCDice({ preferActor: actor?.type === "npc" ? actor : null }))
-        .catch(error => ui.notifications.warn(error.message));
-      return true;
-    }
-  ],
-  ...[1, 2].map(number => [
-    `actingWeapon${number}`,
-    number === 1 ? locKey`Attack with the first weapon` : locKey`Attack with the second weapon`,
-    locKey`Attacks with the first or second weapon of the acting character (for the GC) or your active agent (for a player).`,
-    [{ key: `Digit${number}`, modifiers: ["Alt"] }],
-    false,
-    context => actingWeapon(number - 1, context?.event ?? null)
-  ]),
-  [
-    "mobAttack",
-    locKey`Mob attack for the acting NPC's group`,
-    locKey`Opens the mob attack for the group of standard NPCs the acting combatant belongs to.`,
-    [{ key: "KeyM", modifiers: ["Alt"] }],
-    true,
-    () => {
+      });
+    case "actingWeapon1":
+      return actingWeapon(0, context?.event ?? null);
+    case "actingWeapon2":
+      return actingWeapon(1, context?.event ?? null);
+    case "mobAttack": {
       const fight = game.combat?.started ? game.combat : null;
       if (!fight?.combatant) return false;
       import("./gc/console-turn.mjs")
@@ -2047,7 +1583,6 @@ const bindings = ({ openConsole }) => [
             ui.notifications.info(loc`${combatantName(fight.combatant)} is not part of a mob in this fight.`);
             return null;
           }
-          // As the Console shows it: one member acting is an ordinary attack, and a blocked mob says why.
           if (module.mobAttackers(fight, group).length < 2) {
             ui.notifications.info(loc`Only one of ${group.name} acts now: attack with its weapon instead.`);
             return null;
@@ -2062,153 +1597,13 @@ const bindings = ({ openConsole }) => [
         .catch(error => ui.notifications.warn(error.message));
       return true;
     }
-  ],
-  [
-    "gcBoost",
-    locKey`GC boost on your newest NPC card`,
-    locKey`Spends a GC action die on the card under the pointer, or on the newest result you posted that can still be boosted. Press twice: the first press names the card.`,
-    [{ key: "KeyB", modifiers: ["Alt"] }],
-    true,
-    gcBoostShortcut
-  ],
-  [
-    "openTokenHud",
-    locKey`Open Token HUD`,
-    locKey`Opens the Token HUD for your single selected token and focuses its toolbar.`,
-    [{ key: "KeyH", modifiers: ["Alt"] }],
-    false,
-    openControlledTokenHud
-  ],
-  (() => {
-    const { onDown, onUp } = tacticalPeekHandlers();
-    return [
-      TACTICAL_PEEK_KEYBINDING,
-      locKey`Peek tactical map overlay`,
-      locKey`Hold to show the on-canvas tactical overlay for the selected token when the overlay setting is enabled.`,
-      [...TACTICAL_PEEK_DEFAULT_KEY],
-      false,
-      onDown,
-      onUp
-    ];
-  })()
-];
-
-let registeredHandlers = [];
-const attachedKeybindingDocs = new WeakMap();
-const handledShortcutEvents = new WeakSet();
-let detachedKeybindingHooksInstalled = false;
-
-export function registerKeybindings(actions) {
-  installShortcutFocusRelease();
-  const handlers = [];
-  for (const [id, name, hint, editable, restricted, onDown, onUp] of bindings(actions)) {
-    game.keybindings.register("spycraft2", id, {
-      name,
-      hint,
-      editable,
-      restricted,
-      onDown,
-      ...(onUp ? { onUp } : {})
-    });
-    handlers.push({ id, restricted, onDown });
-  }
-  registeredHandlers = handlers;
-  installChoiceControlShortcuts(handlers);
-  if (!detachedKeybindingHooksInstalled && globalThis.Hooks?.on) {
-    detachedKeybindingHooksInstalled = true;
-    globalThis.Hooks.on("renderApplicationV2", (_app, element) => {
-      if (element?.ownerDocument) attachKeybindingDocument(element.ownerDocument);
-    });
-    globalThis.Hooks.on("renderChatMessageHTML", (_msg, html) => {
-      if (html?.ownerDocument) attachKeybindingDocument(html.ownerDocument);
-    });
+    case "gcBoost":
+      return gcBoostShortcut();
+    case "openTokenHud":
+      return openControlledTokenHud();
+    default:
+      return false;
   }
 }
 
-/** Inputs Foundry leaves to typing; a checkbox, radio button, slider or select is not one of them for this system. */
-const TEXT_INPUTS = new Set(["text", "search", "number", "email", "password", "tel", "url", "date", "time"]);
-// A button inside a form counts as a form field to Foundry too, so sheet buttons (a step tile, End turn) are included.
-const choiceControl = node =>
-  node?.tagName === "SELECT" ||
-  (node?.tagName === "BUTTON" && !!node.closest?.("form")) ||
-  (node?.tagName === "INPUT" && !TEXT_INPUTS.has(String(node.type).toLowerCase()));
-
-/**
- * Install per-document click focus-release and choice-control shortcut listeners once per document,
- * releasing them automatically when a detached window closes.
- * Foundry v14's WindowManager#applyHarness already calls game.keyboard._activateListeners(document)
- * on every detached window, so this listener only handles targets Foundry's KeyboardManager#hasFocus
- * ignores (choice controls, form buttons, console search, and typing targets for mySheet) plus the
- * HUD peek exception, ensuring no handler can fire twice even when it returns false.
- */
-export function attachKeybindingDocument(doc, handlers = registeredHandlers) {
-  if (!doc?.addEventListener || attachedKeybindingDocs.has(doc)) return false;
-  const win = doc.defaultView ?? globalThis;
-  const Controller =
-    typeof win?.AbortController === "function" && win.AbortController.prototype?.abort
-      ? win.AbortController
-      : AbortController;
-  const controller = new Controller();
-  attachedKeybindingDocs.set(doc, controller);
-  const cleanup = () => {
-    controller.abort();
-    attachedKeybindingDocs.delete(doc);
-  };
-  if (doc !== globalThis.document && win?.addEventListener) {
-    win.addEventListener("pagehide", cleanup, { once: true, signal: controller.signal });
-  }
-  const schedule = win?.setTimeout?.bind(win) ?? setTimeout;
-  doc.addEventListener("click", event => schedule(() => releaseFocusAfterClick(event), 0), {
-    signal: controller.signal
-  });
-  doc.addEventListener(
-    "keydown",
-    event => {
-      if (handledShortcutEvents.has(event)) return;
-      const choice = choiceControl(event.target);
-      const hudButton = event.target?.tagName === "BUTTON" && !!event.target?.closest?.(".spycraft2");
-      const typing =
-        event.target?.tagName === "TEXTAREA" ||
-        event.target?.isContentEditable ||
-        (event.target?.tagName === "INPUT" && TEXT_INPUTS.has(String(event.target.type).toLowerCase()));
-      if (event.repeat || (!choice && !hudButton && !typing) || !(event.altKey || event.ctrlKey || event.metaKey))
-        return;
-      const held = new Set(
-        [event.altKey && "Alt", event.ctrlKey && "Control", event.shiftKey && "Shift", event.metaKey && "Meta"].filter(
-          Boolean
-        )
-      );
-      for (const { id, restricted, onDown } of handlers) {
-        // The GC Console opens with the focus in its tool search: the GC's turn keys (Alt+N, Alt+1…) work from there.
-        const consoleSearch = !!event.target?.closest?.(".sc2-tool-search") && event.altKey && !event.ctrlKey;
-        const allowPeekFromHud = hudButton && id === TACTICAL_PEEK_KEYBINDING;
-        if (!choice && !consoleSearch && !allowPeekFromHud && !(typing && id === "mySheet")) continue;
-        if (restricted && !game.user?.isGM) continue;
-        const keys = game.keybindings.get?.("spycraft2", id) ?? [];
-        const match = keys.some(
-          binding =>
-            binding.key === event.code &&
-            (binding.modifiers ?? []).length === held.size &&
-            (binding.modifiers ?? []).every(modifier => held.has(modifier))
-        );
-        if (!match) continue;
-        handledShortcutEvents.add(event);
-        if (onDown({ event }) !== false) {
-          event.preventDefault();
-          event.stopPropagation();
-        }
-        return;
-      }
-    },
-    { capture: true, signal: controller.signal }
-  );
-  return true;
-}
-
-/**
- * Foundry runs no shortcut while focus is in a form field, so a keyboard user who just ticked a box would have to
- * leave it first. The system's own modified shortcuts (Alt+C, Alt+E…) also work from a checkbox or select.
- */
-function installChoiceControlShortcuts(handlers) {
-  attachKeybindingDocument(globalThis.document, handlers);
-}
+registerKeybindingsModule({ runShortcut });

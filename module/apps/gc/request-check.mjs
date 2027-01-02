@@ -14,7 +14,7 @@ import { esc } from "../../html.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
 import { teamActors } from "./state.mjs";
 import { announce } from "../../announcements.mjs";
-import { noteAnnouncedCard, shortcutLabel } from "../keybindings.mjs";
+import { noteAnnouncedCard, shortcutLabel } from "../keybindings-core.mjs";
 import { REQUEST_WINDOW_MS, requestOf, requestTakesKey } from "./request-state.mjs";
 import { skipDialog } from "../remembered-choices.mjs";
 import { readGCAdjudicationSecret, sealGCAdjudicationSecret } from "./client-secrets.mjs";
@@ -1394,6 +1394,20 @@ function redrawSheets(request) {
   }
 }
 
+export function followCheckRequestMessage(message) {
+  const request = requestOf(message);
+  if (request) return redrawSheets(request);
+  const id = message?.flags?.spycraft2?.checkRequestId;
+  if (!id) return;
+  const card = [...(globalThis.game?.messages ?? [])].find(other => requestOf(other)?.id === id);
+  if (!card) return;
+  redrawDrawnCard(card);
+  if (requestOf(card).team)
+    for (const other of globalThis.game?.messages ?? [])
+      if (other !== message && other?.flags?.spycraft2?.checkRequestId === id) redrawDrawnCard(other);
+  redrawSheets(requestOf(card));
+}
+
 export function installCheckRequests() {
   Hooks.on("renderChatMessageHTML", renderCheckRequest);
   Hooks.on("renderChatMessageHTML", renderSupersededTeamRoll);
@@ -1407,19 +1421,6 @@ export function installCheckRequests() {
       announce(text);
     }
   });
-  const follow = message => {
-    const request = requestOf(message);
-    if (request) return redrawSheets(request);
-    const id = message?.flags?.spycraft2?.checkRequestId;
-    if (!id) return;
-    const card = [...(globalThis.game?.messages ?? [])].find(other => requestOf(other)?.id === id);
-    if (!card) return;
-    redrawDrawnCard(card);
-    if (requestOf(card).team)
-      for (const other of globalThis.game?.messages ?? [])
-        if (other !== message && other?.flags?.spycraft2?.checkRequestId === id) redrawDrawnCard(other);
-    redrawSheets(requestOf(card));
-  };
-  Hooks.on("createChatMessage", follow);
-  Hooks.on("deleteChatMessage", follow);
+  Hooks.on("createChatMessage", followCheckRequestMessage);
+  Hooks.on("deleteChatMessage", followCheckRequestMessage);
 }

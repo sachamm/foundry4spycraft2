@@ -1,3 +1,9 @@
+import {
+  registerQuickResolveSetting,
+  installCoverLabelRefresh,
+  registerDamageApplicationModule
+} from "./damage-application-init.mjs";
+export { registerQuickResolveSetting, installCoverLabelRefresh };
 import { optionsMarkup, fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { deletionEntry, replacementEntry } from "../rules/record-patch.mjs";
 import { checkCandidates } from "../rules/check-candidates.mjs";
@@ -11,11 +17,12 @@ import {
   isTargetGCHidden,
   maskTargetNameWithSlot
 } from "../rules/target-visibility.mjs";
-import { opponentsFirst } from "./target-order.mjs";
+import { TARGET_TYPES, tokenInView, canSee, singleAttackTarget, targetChoices } from "./target-choices.mjs";
+export { tokenInView, targetChoices };
 import { flankingResolutionAssessment, meleeReach } from "./map.mjs";
 import { baseReachFeet, tokenReachFeet } from "../rules/map.mjs";
 import { flankingAttackEffects } from "../rules/class-checks.mjs";
-import { actorOutOfFight, actorDamageFinished } from "../rules/condition-context.mjs";
+import { actorDamageFinished } from "../rules/condition-context.mjs";
 import { queueFlatFootedEnd, deliverFlatFootedEnd, combatTurnMark } from "./flat-footed-delivery.mjs";
 import { applyElectricalOutcome } from "./electrical-outcomes.mjs";
 /**
@@ -112,7 +119,7 @@ import { shiftCount } from "./dueling.mjs";
 import { askGC, askTimeoutSeconds, gcAvailable, markCard, registerRelay, requesterConcern } from "./gc-relay.mjs";
 import { whileAsking } from "./held-requests.mjs";
 import { heldDeadline } from "../rules/held-clock.mjs";
-import { countNoun, loc, locKey } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { announce } from "../announcements.mjs";
 import { lastRefusalMessage, refusalCount, refuse, refuseOrThrow, Refusal } from "../error-notices.mjs";
 import { COVER_GRADES, coverPlan, precisionTakedownGrade } from "../rules/cover.mjs";
@@ -164,14 +171,6 @@ import {
 } from "../documents/actor/damage-applications.mjs";
 
 const values = c => (typeof c?.values === "function" ? [...c.values()] : Array.isArray(c) ? c : []);
-const TARGET_TYPES = ["agent", "npc", "vehicle"];
-/** Whether a token of this actor is in this user's view on the current scene (not hidden, not out of sight). */
-export const tokenInView = actor => {
-  const tokens = actor?.token ? [actor.token.object ?? { document: actor.token }] : (actor?.getActiveTokens?.() ?? []);
-  return tokens.some(token => token && token.document?.hidden !== true && token.visible !== false);
-};
-const canSee = actor =>
-  actor?.isOwner === true || game.user?.isGM === true || actor?.visible === true || tokenInView(actor);
 /** Post a report. `pendingSave` makes it a card with a button that rolls the save it calls for. */
 export const postDamageReport = (
   actor,
@@ -214,70 +213,6 @@ const post = (actor, lines, options = {}) => {
     reportTemplates: reportText(lineTemplates)
   });
 };
-
-function targetedTokens(exclude) {
-  return values(game.user?.targets).filter(({ actor }) => TARGET_TYPES.includes(actor?.type) && actor.uuid !== exclude);
-}
-
-function singleAttackTarget(attacker) {
-  const tokens = targetedTokens(attacker.uuid);
-  return tokens.length === 1 ? tokens[0].actor : null;
-}
-
-/**
- * Characters and vehicles an attack or its damage can be settled against: targeted tokens first.
- * @param {object} [options]
- * @param {string} [options.exclude]   an actor uuid left out (the attacker, when resolving its own attack)
- * @param {"always"|"fallback"} [options.offScene]  "fallback" lists characters with no token on the scene only
- *                                     when nobody on the scene or in a combat can be chosen
- */
-export function targetChoices({ exclude = "", offScene = "always", include = [] } = {}) {
-  const actors = new Map();
-  const defeated = new Set(
-    [game.combat, ...values(game.combats)]
-      .filter(c => c?.started)
-      .flatMap(c => (c.turns ?? []).filter(t => t.isDefeated).map(t => t.actor?.uuid))
-  );
-  const allowed = (actor, explicit = false) =>
-    TARGET_TYPES.includes(actor?.type) &&
-    actor.uuid !== exclude &&
-    (explicit || (!actorOutOfFight(actor) && !defeated.has(actor.uuid)));
-  const targeted = targetedTokens(exclude);
-  for (const token of targeted) actors.set(token.actor.uuid, token.actor);
-  // The target an attack card already names stays choosable, seen or not: the attack was made against it.
-  for (const uuid of include.filter(Boolean)) {
-    let actor;
-    try {
-      actor = fromUuidSync(uuid);
-    } catch {
-      actor = null;
-    }
-    if (allowed(actor, true) && !actors.has(actor.uuid)) actors.set(actor.uuid, actor);
-  }
-  const add = (actor, shown = false) => {
-    if (allowed(actor) && (shown || canSee(actor)) && !actors.has(actor.uuid)) actors.set(actor.uuid, actor);
-  };
-  // The fight in view, then any other fight on the scene in view: a fight on another scene is not offered. A
-  // combatant the tracker shows is listed even out of this character's sight, as the Attack dialog lists it.
-  const sceneId = globalThis.canvas?.scene?.id ?? null;
-  for (const turn of game.combat?.turns ?? []) add(turn.actor, turn.hidden !== true);
-  for (const combat of values(game.combats))
-    if (!sceneId || !combat.scene || combat.scene.id === sceneId)
-      for (const turn of combat.turns ?? []) add(turn.actor, turn.hidden !== true);
-  // Tokens on the scene in view, then characters with no token there, which are marked as not on the scene.
-  for (const token of values(globalThis.canvas?.scene?.tokens)) add(token.actor);
-  // A sidebar actor whose unlinked token copies are already listed is the template for those copies, not another
-  // character in play, so it is not offered beside them.
-  const copied = new Set(
-    [...actors.values()].filter(actor => actor.isToken).map(actor => actor.token?.actorId ?? actor.baseActor?.id)
-  );
-  if (offScene === "always" || !actors.size)
-    for (const actor of values(game.actors)) if (!copied.has(actor.id)) add(actor);
-  return {
-    actors: opponentsFirst([...actors.values()], exclude ? globalThis.fromUuidSync?.(exclude) : null),
-    selected: targeted.length === 1 ? targeted[0].actor.uuid : ""
-  };
-}
 
 /** Derive the measured Table 5.14 sensory Defense modifier recorded on an attack check (W1.4, p.351). */
 export function sensoryDefenseFromCheck(check = {}, attacker = null, { target = null } = {}) {
@@ -2646,18 +2581,6 @@ export function standingAgainst(check, defense, attacker, uncovered = null) {
   } catch {
     return "";
   }
-}
-
-/** The GC's setting: a quick (Shift-click) NPC attack on a known target is resolved as soon as it is rolled. */
-export function registerQuickResolveSetting() {
-  game.settings.register("spycraft2", "quickNpcResolve", {
-    name: locKey`Resolve quick NPC attacks at once`,
-    hint: locKey`On: quick NPC attacks against one targeted token resolve against its Defense at once. Use a normal click to spend action dice before resolving.`,
-    scope: "client",
-    config: true,
-    type: Boolean,
-    default: true
-  });
 }
 
 /**
@@ -6321,64 +6244,6 @@ export async function reviewTargetDamageDialog(message) {
   return true;
 }
 
-/**
- * Attack cards drawn before the scene was ready could not measure the cover between the two tokens, so their Resolve
- * label left it out. Once the canvas is ready, the unresolved attack cards are drawn again with the cover counted.
- */
-export function installCoverLabelRefresh() {
-  Hooks.on("userConnected", () => {
-    for (const message of game.messages ?? [])
-      if (["queued", "failed"].includes(message.flags?.spycraft2?.coverRequest?.state)) redrawDrawnCard(message);
-  });
-  // An attack's cover review changes what its damage cards offer ("Damage the cover first", then what gets
-  // through): those cards are drawn again whenever the attack card's cover state changes.
-  Hooks.on("updateChatMessage", (message, changed) => {
-    const flags = changed?.flags?.spycraft2;
-    if (
-      !flags ||
-      ![
-        "coverInterception",
-        "coverAwaiting",
-        "-=coverAwaiting",
-        "criticalSuccess",
-        "criticalActivation",
-        "criticalShotApplied"
-      ].some(key => key in flags)
-    )
-      return;
-    for (const other of [...(game.messages ?? [])].slice(-50)) {
-      if (other.flags?.spycraft2?.sourceAttack?.uuid !== message.uuid) continue;
-      try {
-        ui.chat?.updateMessage?.(other);
-      } catch {
-        // A card that cannot be drawn again keeps its buttons until the chat is next drawn.
-      }
-    }
-  });
-  // What the cover review let through, beside the rolled total (module/rolls/damage-results.mjs).
-  Hooks.on("renderChatMessageHTML", (message, html) => renderAfterCover(message, html, coverOutcomeOf));
-  Hooks.on("canvasReady", () => {
-    for (const message of [...(game.messages ?? [])].slice(-30)) {
-      const check = message.flags?.spycraft2;
-      if (check?.checkKind !== "attack" || check.resolved || check.attackResolution) continue;
-      try {
-        ui.chat?.updateMessage?.(message);
-      } catch {
-        // A card that cannot be drawn again keeps its first label.
-      }
-    }
-  });
-}
-
-// A card drawn before the canvas was ready (a reload) read the scene without its tokens: once it is, the system's
-// cards in the log are drawn again, so their target lists and repair buttons match the map.
-globalThis.Hooks?.once?.("canvasReady", () => {
-  for (const node of globalThis.document?.querySelectorAll?.(".chat-message[data-message-id]") ?? []) {
-    const message = globalThis.game?.messages?.get?.(node.dataset.messageId);
-    if (message?.flags?.spycraft2) globalThis.ui?.chat?.updateMessage?.(message);
-  }
-});
-
 const queuedAttackRedraws = new Set();
 
 /**
@@ -6414,11 +6279,7 @@ export function redrawAttackForDamageCard(message, changed = null) {
   return true;
 }
 
-// A damage card counts against its attack card's hits and applied state: redraw only that attack card
-// whenever a damage card posts, updates (apply / Undo all / single-hit Undo), or is deleted.
-globalThis.Hooks?.on?.("createChatMessage", message => redrawAttackForDamageCard(message));
-globalThis.Hooks?.on?.("updateChatMessage", (message, changed) => redrawAttackForDamageCard(message, changed));
-globalThis.Hooks?.on?.("deleteChatMessage", message => redrawAttackForDamageCard(message));
+registerDamageApplicationModule({ renderAfterCover, coverOutcomeOf, redrawAttackForDamageCard });
 
 rollPipeline.register({
   id: "electricalOutcome",

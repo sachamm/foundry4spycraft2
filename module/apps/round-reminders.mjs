@@ -10,9 +10,8 @@ import { roundReminders, groupReminders } from "../rules/round-reminders.mjs";
 import { refuse } from "../error-notices.mjs";
 import { stratagemCountGain } from "../rules/class-combat.mjs";
 import { hazardState } from "../rules/hazards.mjs";
-import { npcIsSpecial } from "./gc/npc-play.mjs";
-import { rollDying } from "./healing.mjs";
-import { burningRound } from "./hazards.mjs";
+import { npcIsSpecial } from "../rules/gc/npc-state.mjs";
+import { loadLazyUI } from "./gc/gm-loader.mjs";
 import { fluidRoundSettled } from "./gc/combat.mjs";
 import { loc } from "../i18n.mjs";
 import { isLeadGM } from "../writers.mjs";
@@ -162,8 +161,10 @@ async function renderButton(message, html) {
       event.preventDefault();
       button.disabled = true;
       try {
-        if (reminder.kind === "dying") await rollDying(actor);
-        else if (reminder.kind === "stratagem") {
+        if (reminder.kind === "dying") {
+          const { healing } = await loadLazyUI();
+          await healing.rollDying(actor);
+        } else if (reminder.kind === "stratagem") {
           // Once per card: the Count is raised a single time each round.
           // A card left over from an earlier round or another fight no longer applies.
           const combat = game.combats?.get?.(card.combatId);
@@ -171,7 +172,10 @@ async function renderButton(message, html) {
             return refuse(loc`That Stratagem card is from an earlier round.`);
           if (doneNow()) return refuse(loc`That Stratagem was already applied this round.`);
           if (await applyStratagem(actor)) await markDone();
-        } else await burningRound(actor);
+        } else {
+          const { hazards } = await loadLazyUI();
+          await hazards.burningRound(actor);
+        }
       } finally {
         button.disabled = false;
       }

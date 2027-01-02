@@ -7,7 +7,7 @@ import { characterName } from "../rules/token-numbers.mjs";
  * die while the attack is open, and take the damage once it has been rolled. Each button opens the same step the
  * agent's sheet offers; nothing is settled here.
  */
-import { noteAnnouncedCard, noteDefenseChecked } from "./keybindings.mjs";
+import { noteAnnouncedCard, noteDefenseChecked } from "./keybindings-core.mjs";
 import { playAudioCue } from "./audio-cues.mjs";
 import { refuse, Refusal } from "../error-notices.mjs";
 import { announce } from "../announcements.mjs";

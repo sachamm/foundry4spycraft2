@@ -9,7 +9,7 @@ import { installTokenNumbers } from "./module/apps/token-labels.mjs";
 import { installTokenMovement } from "./module/apps/token-movement.mjs";
 import { nextTurnAllowed } from "./module/apps/gc/console-turn.mjs";
 import { installNpcImport } from "./module/apps/npc-import.mjs";
-import { installCheckRequests } from "./module/apps/gc/request-check.mjs";
+import { installCheckRequests } from "./module/apps/gc/request-check-init.mjs";
 import { installOpenRollCue } from "./module/sheets/rail-dice.mjs";
 import { renderOpenSheet, readyRefreshActors } from "./module/services/refresh.mjs";
 import { installUITooltipHooks } from "./module/apps/ui-tooltips.mjs";
@@ -53,9 +53,14 @@ import { installRoundStateEffects } from "./module/apps/round-state-effects.mjs"
 import { installRoundReminders } from "./module/apps/round-reminders.mjs";
 import { installInitiativeBoost } from "./module/apps/initiative-boost.mjs";
 import { installSkillActionMark } from "./module/apps/skill-action-mark.mjs";
-import { installTargetNotices } from "./module/apps/target-response.mjs";
+import { installTargetNotices } from "./module/apps/target-response-state.mjs";
 import { installAnnouncements } from "./module/announcements.mjs";
-import { renderCheckControls, primaryCardStep } from "./module/apps/chat-controls.mjs";
+import {
+  renderCheckControls,
+  primaryCardStep,
+  isChatControlsLoaded,
+  onChatControlsLoaded
+} from "./module/apps/chat-controls-lazy.mjs";
 import { GC_TABLE_CATALOG } from "./module/data/gc-table-catalog.mjs";
 import { SCHEMA_VERSION } from "./module/migrations/version.mjs";
 import { compactChatCard } from "./module/rolls/chat-compact.mjs";
@@ -108,7 +113,7 @@ import {
 import { setGMLoader, setLazyUILoader } from "./module/apps/gc/gm-loader.mjs";
 import { installGCRulingMenu } from "./module/apps/gc/card-ruling.mjs";
 import { installLateInitiative, lateCombatantClass } from "./module/apps/gc/late-initiative.mjs";
-import { registerKeybindings } from "./module/apps/keybindings.mjs";
+import { registerKeybindings } from "./module/apps/keybindings-core.mjs";
 import {
   installFluidInitiativeHooks,
   fluidCombatClass,
@@ -161,15 +166,15 @@ import { registerPossessionApprovalHooks } from "./module/apps/gear-approval.mjs
 import { installSecretBoosts } from "./module/apps/secret-boosts.mjs";
 import { installHeldRequests } from "./module/apps/held-requests.mjs";
 import { installAutoClose } from "./module/apps/auto-close.mjs";
-import { registerFastPathSetting } from "./module/apps/remembered-choices.mjs";
-import { installCoverLabelRefresh, registerQuickResolveSetting } from "./module/apps/damage-application.mjs";
+import { registerFastPathSetting } from "./module/apps/fast-path-setting.mjs";
+import { installCoverLabelRefresh, registerQuickResolveSetting } from "./module/apps/damage-application-init.mjs";
 import { installTurnCue } from "./module/apps/turn-cue.mjs";
 import { installPendingCardCue } from "./module/apps/pending-card-cue.mjs";
 import { installHotbar, rollFromMacro } from "./module/apps/hotbar.mjs";
 import { installCharacterOwnership, newAgentForPlayer } from "./module/apps/character-ownership.mjs";
 import { installTokenLinks } from "./module/apps/token-links.mjs";
 import { installConditionTimeLimit } from "./module/apps/condition-time-limit.mjs";
-import { installTokenHud } from "./module/apps/token-hud.mjs";
+import { installTokenHud } from "./module/apps/token-hud-init.mjs";
 import { installCanvasTelemetry } from "./module/apps/canvas-telemetry.mjs";
 import { SYSTEM_STATUSES, buildSystemStatusEffects } from "./module/rules/system-statuses.mjs";
 
@@ -396,7 +401,12 @@ Hooks.once("init", () => {
   installConditionTimeLimit();
   installTokenHud({ hudActionsFor, aimUnavailable });
   installTurnCue();
-  installPendingCardCue({ primaryStep: primaryCardStep });
+  installPendingCardCue({
+    primaryStep: primaryCardStep,
+    isPrimaryStepReady: isChatControlsLoaded,
+    onPrimaryStepReady: onChatControlsLoaded,
+    loadPrimaryStep: loadLazyUI
+  });
   installCoverLabelRefresh();
   // A tooltip whose control was redrawn or closed would stay on screen over other controls: it goes with it.
   for (const hook of ["closeApplicationV2", "renderApplicationV2"])
@@ -586,10 +596,9 @@ Hooks.once("init", () => {
   Hooks.once("renderSpycraftNpcSheet", warmRollTemplates);
 });
 
-// Buttons under posted checks come from roll pipeline contributors (module/apps/chat-controls.mjs).
-Hooks.on("renderChatMessageHTML", renderCheckControls);
-// Then the card is shortened: code name in the header, rule notes behind "Details" (module/rolls/chat-compact.mjs).
-Hooks.on("renderChatMessageHTML", compactChatCard);
+// Buttons under posted checks come from roll pipeline contributors (module/apps/chat-controls.mjs), followed in
+// exact order by card compaction (module/rolls/chat-compact.mjs) even when chat controls load lazily.
+Hooks.on("renderChatMessageHTML", (message, html) => renderCheckControls(message, html, compactChatCard));
 // A Possession request's card gets Approve and Decline from what is true now (module/apps/gear-approval.mjs).
 registerPossessionApprovalHooks();
 Hooks.on("renderChatMessageHTML", (message, html) => renderCheckBreakdown(message, html));

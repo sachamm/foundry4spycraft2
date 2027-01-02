@@ -14,7 +14,7 @@ import {
 } from "../rules/drained.mjs";
 import { npcDrainedBuildSignature } from "../rules/npc-drained.mjs";
 import { drainedBenefitProof, reviewedDrainedBenefits, drainedEffectFields } from "./drained-effects.mjs";
-import { rollNpcSkill } from "./gc/npc-play.mjs";
+import { loadLazyUI } from "./gc/gm-loader.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { sameValues } from "../rules/equal.mjs";
 import { formDialog } from "./dialog-kit.mjs";
@@ -295,7 +295,7 @@ export async function rollDrainedRecovery(actor, options = {}) {
     };
     const message =
       actor.type === "npc"
-        ? await rollNpcSkill(actor, null, context)
+        ? await (await loadLazyUI()).npcPlay.rollNpcSkill(actor, null, context)
         : await actor.rollSkill("resolve", "wis", context);
     const original = recoveryMessage(actor, recovery) ?? message;
     if (!original && contextCancelled) {

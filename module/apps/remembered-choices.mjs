@@ -10,7 +10,9 @@
  * Nothing here is stored on the actor: a remembered choice is a convenience for the person rolling.
  */
 import { readSetting } from "../settings.mjs";
-import { countNoun, loc, locKey } from "../i18n.mjs";
+import { registerFastPathSetting, skipDialog } from "./fast-path-setting.mjs";
+export { registerFastPathSetting, skipDialog };
+import { countNoun, loc } from "../i18n.mjs";
 import { measureAttack, mapAvailable } from "./map.mjs";
 import { tokenSeen } from "./sight.mjs";
 import { cqbRangedWeapon } from "../rules/cqb.mjs";
@@ -248,17 +250,6 @@ export function restoreChoices(key, root, { onReset = null, allowKeys = null } =
 /* -------------------------------------------- */
 
 /** Register the player's setting. Call during `init`. */
-export function registerFastPathSetting() {
-  game.settings.register("spycraft2", "skipRollDialogs", {
-    name: locKey`Roll without the dialog by default`,
-    hint: locKey`Off: a click opens the roll dialog and Shift-click rolls straight away with your last choices. On: the other way round.`,
-    scope: "client",
-    config: true,
-    type: Boolean,
-    default: false
-  });
-}
-
 /**
  * One quiet line at the foot of a roll dialog that says how to roll without it next time, in the words of the
  * player's own setting. Added once per dialog.
@@ -282,11 +273,6 @@ export function addQuickRollCue(root, { skillStandard = false } = {}) {
 }
 
 /** Whether this click should roll straight away. */
-export function skipDialog(event) {
-  const swapped = readSetting("skipRollDialogs", false) === true;
-  return (event?.shiftKey === true) !== swapped;
-}
-
 /**
  * Options for an attack rolled without its dialog: the remembered choices for this weapon, plus the targeted token
  * and what the map shows (distance, flanking, adjacency). Anything still missing is asked for by the attack itself.
