@@ -14,7 +14,23 @@ import { countNoun, loc } from "../i18n.mjs";
 import { formatRange, outcomeLabel } from "./outcome-labels.mjs";
 import { checkCandidates, errorDecisionPending, triumphAt, triumphCheck } from "./check-candidates.mjs";
 import { Refusal } from "../error-notices.mjs";
+import { getNpcPrivateRollEvidence } from "./skill-audit.mjs";
 export { checkCandidates, errorDecisionPending };
+
+function resolvePrivateNpcCaps(check) {
+  if (!check?.npcPrivateKey) return null;
+  const cached = getNpcPrivateRollEvidence(check.npcPrivateKey);
+  if (cached) return cached;
+  try {
+    const actor = check.actorUuid ? globalThis.fromUuidSync?.(check.actorUuid) : null;
+    const saved = actor?.getFlag?.("spycraft2", "npcPrivateRolls")?.[check.npcPrivateKey];
+    if (saved) return saved;
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
 export function adjudicateCheck(check, succeeded) {
   if (check.manualAdjustment && !succeeded)
     throw new Refusal(
@@ -27,14 +43,21 @@ export function adjudicateCheck(check, succeeded) {
     );
   if ((check.criticalFailure && succeeded) || (check.criticalSuccess && !succeeded))
     throw new Refusal(loc`Resolve the activated critical result before changing this outcome.`);
-  const cap = Object.hasOwn(check, "boostCap") ? check.boostCap : check.cap;
+  const priv = resolvePrivateNpcCaps(check);
+  const cap = Object.hasOwn(check, "boostCap") ? check.boostCap : (check.cap ?? priv?.cap ?? null);
+  const ceiling = check.resultCeiling ?? priv?.resultCeiling ?? null;
+  if (check.npcPrivateKey && check.capped === true && cap === null && ceiling === null) {
+    throw new Refusal(
+      loc`Private NPC cap record is unavailable; reload the NPC record before adjudicating this capped roll.`
+    );
+  }
   const result = resolveSkillResult(check.rawTotal, check.naturalDie, {
     cap,
     threat: check.threat ?? 0,
     actionDieBonus: check.boostTotal ?? 0,
     succeeded,
     triumphAt: triumphAt(check),
-    ceiling: check.resultCeiling ?? null
+    ceiling
   });
   const candidates = checkCandidates({ ...check, effectiveTotal: result.total });
   return {

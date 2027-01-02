@@ -43,6 +43,7 @@ import { ruleName } from "../../rules/rule-name.mjs";
 import { breakdownRows, expandRow, saveBreakdown } from "../../rules/bonus-breakdown.mjs";
 import { postedReceipt } from "../../services/message-lookup.mjs";
 import { useReservation } from "../../rules/use-reservations.mjs";
+import { recordNpcPrivateRollEvidence, sanitizePublicRollAudit } from "../../rules/skill-audit.mjs";
 
 export const ActorRolls = Base =>
   class ActorRolls extends Base {
@@ -98,7 +99,7 @@ export const ActorRolls = Base =>
         if (skillCapsLifted()) cap = null;
       }
       // Tense forbids taking 10 on any check, saves too (Evasion III's take 10 on Reflex saves).
-      const refusal = takeTenRefusal(checkMethod);
+      const refusal = options.overrideRuleBlocks === true ? null : takeTenRefusal(checkMethod);
       if (refusal) throw new Error(refusal);
       const triumphAt = triumphResult();
       const attributeDamage = attributeDamageEvidence(this.system, checkKind);
@@ -406,6 +407,12 @@ export const ActorRolls = Base =>
         ...(options.planModifiers?.length ? { planModifiers: options.planModifiers } : {}),
         // The labelled parts of the bonus, for the card's breakdown tooltip (module/rolls/chat-breakdown.mjs).
         ...(Array.isArray(options.breakdown) && options.breakdown.length ? { breakdown: options.breakdown } : {}),
+        ...(options.rollAudit ? { rollAudit: options.rollAudit } : {}),
+        ...(Array.isArray(options.ruleOverrides) && options.ruleOverrides.length
+          ? { ruleOverrides: options.ruleOverrides }
+          : {}),
+        ...(options.customAbility ? { customAbility: options.customAbility } : {}),
+        ...(options.skillRollReplay ? { skillRollReplay: options.skillRollReplay } : {}),
         attributeDamage,
         oldSchool,
         analysisTask: options.analysisTask
@@ -516,12 +523,55 @@ export const ActorRolls = Base =>
       };
       if (options.hideSpeakerName) check.targetNameHidden = true;
       await options.recordRolledResult?.({ check, roll, alternativeRolls });
+      // Public NPC skill cards must not serialize private NPC calculation evidence (breakdown, cap, modifiers, rollData)
+      // in public message flags; retain those figures only in GC-local memory.
+      const isPublicNpcSkill =
+        this.type === "npc" &&
+        checkKind === "skill" &&
+        !["blindroll", "gmroll", "selfroll"].includes(rollMode) &&
+        !check.drivingStance?.visibility?.blind &&
+        !(Array.isArray(check.drivingStance?.visibility?.whisper) && check.drivingStance.visibility.whisper.length);
+      let privateNpcEvidence = null;
+      let privateNpcKey = "";
+      if (isPublicNpcSkill) {
+        privateNpcKey = foundry?.utils?.randomID?.() || `${this.id || "npc"}-${Date.now()}`;
+        privateNpcEvidence = {
+          breakdown: check.breakdown ?? null,
+          cap: check.cap ?? null,
+          resultCeiling: check.resultCeiling ?? null,
+          planModifiers: check.planModifiers ?? null,
+          pipelineModifiers: check.pipelineModifiers ?? null,
+          rollData: check.rollData ?? null,
+          rollAudit: options.rollAudit ?? check.rollAudit ?? null,
+          npcSkillContext: check.npcSkillContext ?? null,
+          sensoryConditions: check.sensoryConditions ?? null
+        };
+        delete check.breakdown;
+        delete check.cap;
+        delete check.resultCeiling;
+        delete check.planModifiers;
+        delete check.pipelineModifiers;
+        if (check.npcSkillContext && typeof check.npcSkillContext === "object") {
+          const { mode, tags, restraint } = check.npcSkillContext;
+          check.npcSkillContext = {
+            ...(mode !== undefined ? { mode } : {}),
+            ...(tags !== undefined ? { tags } : {}),
+            ...(restraint !== undefined ? { restraint } : {})
+          };
+        }
+        delete check.sensoryConditions;
+        check.rollData = {};
+        check.npcPrivateKey = privateNpcKey;
+        if (check.rollAudit) check.rollAudit = sanitizePublicRollAudit(check.rollAudit, { actorType: "npc" });
+        recordNpcPrivateRollEvidence(privateNpcKey, privateNpcEvidence);
+      }
       // What the card held when posted: anything a rule writes later counts as settled from it (narration.mjs).
       check.postedKeys = postedKeys(check);
       const speaker = options.hideSpeakerName ? { alias: loc`Save` } : ChatMessage.getSpeaker({ actor: this });
       try {
+        let posted = null;
         if (check.drivingStance)
-          return await ChatMessage.create({
+          posted = await ChatMessage.create({
             speaker,
             content: String(roll.total),
             rolls: [roll, ...alternativeRolls],
@@ -530,7 +580,7 @@ export const ActorRolls = Base =>
             flavor: checkFlavor(check),
             flags: { spycraft2: check }
           });
-        if (alternativeRolls.length) {
+        else if (alternativeRolls.length) {
           const prepared = await roll.toMessage(
             {
               speaker,
@@ -539,12 +589,39 @@ export const ActorRolls = Base =>
             },
             { ...messageModeOption(rollMode), create: false }
           );
-          return await ChatMessage.create({ ...prepared, rolls: [roll, ...alternativeRolls] });
+          posted = await ChatMessage.create({ ...prepared, rolls: [roll, ...alternativeRolls] });
+        } else {
+          posted = await roll.toMessage(
+            { speaker, flavor: checkFlavor(check), flags: { spycraft2: check } },
+            messageModeOption(rollMode)
+          );
         }
-        return await roll.toMessage(
-          { speaker, flavor: checkFlavor(check), flags: { spycraft2: check } },
-          messageModeOption(rollMode)
-        );
+        if (privateNpcEvidence) {
+          if (posted?.id) recordNpcPrivateRollEvidence(posted.id, privateNpcEvidence);
+          if (privateNpcKey && typeof this.setFlag === "function") {
+            try {
+              const existing = { ...(this.getFlag?.("spycraft2", "npcPrivateRolls") ?? {}) };
+              existing[privateNpcKey] = {
+                cap: privateNpcEvidence.cap,
+                resultCeiling: privateNpcEvidence.resultCeiling,
+                rollData: privateNpcEvidence.rollData,
+                breakdown: privateNpcEvidence.breakdown,
+                planModifiers: privateNpcEvidence.planModifiers,
+                pipelineModifiers: privateNpcEvidence.pipelineModifiers,
+                npcSkillContext: privateNpcEvidence.npcSkillContext,
+                sensoryConditions: privateNpcEvidence.sensoryConditions
+              };
+              const keys = Object.keys(existing);
+              if (keys.length > 20) {
+                for (const stale of keys.slice(0, keys.length - 20)) delete existing[stale];
+              }
+              await this.setFlag("spycraft2", "npcPrivateRolls", existing);
+            } catch {
+              /* non-persisted test actor */
+            }
+          }
+        }
+        return posted;
       } catch (error) {
         const useReceipt = check.limitedUseReceipt?.id;
         if (useReceipt) {

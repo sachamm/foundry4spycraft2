@@ -18,6 +18,7 @@ import { spendProfile } from "./npc-play.mjs";
 import { gcDiceStatus } from "../../services/gc-dice.mjs";
 import { postUndo } from "../undo.mjs";
 import { resolveSkillResult } from "../../rules/checks.mjs";
+import { getNpcPrivateRollEvidence } from "../../rules/skill-audit.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
 import {
   STANDARD_CRITICAL_PRESETS,
@@ -107,8 +108,20 @@ const npcOpen = ({ check, actor, user }) =>
  * breakdown only while its content is plain, so appending a line there would hide the dice.
  */
 export async function gcBoostCard(message, actor) {
-  if (!gcBoostable(message.flags?.spycraft2, actor, message)) {
+  const initialCheck = message.flags?.spycraft2;
+  if (!gcBoostable(initialCheck, actor, message)) {
     ui.notifications.warn(loc`This card can no longer be boosted.`);
+    return null;
+  }
+  const initialPriv =
+    getNpcPrivateRollEvidence(message.id) ??
+    getNpcPrivateRollEvidence(initialCheck.npcPrivateKey) ??
+    actor?.getFlag?.("spycraft2", "npcPrivateRolls")?.[initialCheck.npcPrivateKey] ??
+    null;
+  const initialCap = initialCheck.cap ?? initialPriv?.cap ?? null;
+  const initialCeiling = initialCheck.resultCeiling ?? initialPriv?.resultCeiling ?? null;
+  if (initialCheck.npcPrivateKey && initialCheck.capped === true && initialCap === null && initialCeiling === null) {
+    ui.notifications.warn(loc`Private NPC cap record is unavailable; cannot boost this capped card safely.`);
     return null;
   }
   const { spendGCDice } = await import("./missions/gm-bootstrap.mjs");
@@ -124,13 +137,20 @@ export async function gcBoostCard(message, actor) {
       confirmed: check.successConfirmed ?? null,
       flavor: message.flavor
     },
-    boostTotal = (check.boostTotal ?? 0) + result.die.total,
+    priv =
+      getNpcPrivateRollEvidence(message.id) ??
+      getNpcPrivateRollEvidence(check.npcPrivateKey) ??
+      actor?.getFlag?.("spycraft2", "npcPrivateRolls")?.[check.npcPrivateKey] ??
+      initialPriv,
+    effectiveCap = check.cap ?? priv?.cap ?? null,
+    effectiveCeiling = check.resultCeiling ?? priv?.resultCeiling ?? null;
+  const boostTotal = (check.boostTotal ?? 0) + result.die.total,
     resolved = resolveSkillResult(check.rawTotal, check.naturalDie, {
-      cap: check.cap ?? null,
+      cap: effectiveCap,
       threat: check.threat ?? 0,
       actionDieBonus: boostTotal,
       triumphAt: triumphAt(check),
-      ceiling: check.resultCeiling ?? null
+      ceiling: effectiveCeiling
     });
   await message.update({
     "flags.spycraft2.effectiveTotal": resolved.total,

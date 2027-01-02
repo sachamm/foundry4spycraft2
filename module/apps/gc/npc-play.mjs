@@ -36,6 +36,7 @@ import { readSetting } from "../../settings.mjs";
 import { campaignRules, campaignSkillPlan } from "../../rules/campaign-rules.mjs";
 
 import { breakdownRows } from "../../rules/bonus-breakdown.mjs";
+import { buildSkillRollAudit, sanitizePublicRollAudit } from "../../rules/skill-audit.mjs";
 import { manageSceneDisposition } from "../scene-disposition.mjs";
 import { formDialog, raw, fieldsMarkup } from "../dialog-kit.mjs";
 import { gcAsk, gcOptions as options, gcSay, signed } from "./ui.mjs";
@@ -508,6 +509,26 @@ export async function rollNpcSkill(actor, input = null, context = {}) {
     recoveryPlan = context.drainedRecovery
       ? drainedNpcCheckOptions(actor.system, context.drainedRecovery, input, checkError)
       : null;
+  const npcAudit = buildSkillRollAudit({
+    source: "npc",
+    skillKey: skill.key,
+    skillName: skill.name,
+    check: namedCheck ?? {
+      id: "general",
+      name: loc`General skill check`,
+      attributes: skill.abilities ?? [ability],
+      mode: "Active",
+      improvised: true
+    },
+    plan: {
+      ability,
+      mode: input.secret ? "Secret" : (namedCheck?.mode ?? "Active"),
+      method: "roll",
+      ruleOverrides: []
+    },
+    input: { ability, modifier: situationalModifier },
+    quick: false
+  });
   return actor.rollCheck(
     recoveryPlan?.fixedDie ? `${recoveryPlan.fixedDie} + @total` : "1d20 + @total",
     { total },
@@ -527,7 +548,8 @@ export async function rollNpcSkill(actor, input = null, context = {}) {
           : "") +
         (input.secret && penaltyNote ? `<br><small>${esc(penaltyNote)}</small>` : ""),
       ability,
-      // The card shows these parts only to someone who may open the NPC (module/rolls/chat-breakdown.mjs).
+      // The card shows these parts only to someone who may open the NPC (module/rolls/chat-breakdown.mjs);
+      // rollAudit itself is wire-sanitized for open NPC cards.
       breakdown: breakdownRows(
         [
           { label: loc`Skill bonus`, value: plan.bonus, keep: true },
@@ -537,6 +559,7 @@ export async function rollNpcSkill(actor, input = null, context = {}) {
         ],
         total
       ),
+      rollAudit: input.secret ? npcAudit : sanitizePublicRollAudit(npcAudit, { actorType: "npc" }),
       cap: plan.cap,
       checkMethod: "roll",
       actionDiceAllowed: action.actionDiceAllowed,

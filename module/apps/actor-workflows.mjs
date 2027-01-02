@@ -64,6 +64,7 @@ import { eligibleSideStanceHits, makeSideStanceDamageProof } from "./side-stance
 import { stillStandingSaveContent } from "./still-standing.mjs";
 import { targetSkillContext, dispositionSkillContext } from "./target-skill-effects.mjs";
 import { maneuverFacts } from "./maneuver.mjs";
+import { tokenSeen } from "./sight.mjs";
 import { tripAttackTargetInput } from "./trip-attack.mjs";
 import { tripDefenseTargetInput } from "./trip.mjs";
 import { rollCareerVitality } from "./vitality.mjs";
@@ -130,6 +131,7 @@ registerActorWorkflows({
   surchargeFundingControl,
   targetSkillContext,
   maneuverFacts,
+  tokenSeen,
   tripAttackTargetInput,
   tripDefenseTargetInput,
   unrolledPaymentFundingControl,

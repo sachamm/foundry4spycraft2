@@ -89,6 +89,8 @@ import { closedCoursePlan } from "./closed-course.mjs";
 import { skillSynergy } from "./synergies.mjs";
 import { stackedBonuses as stacked } from "./knowledge.mjs";
 import { planTerms, planTotal } from "./roll-pipeline.mjs";
+import { ALL_ABILITIES, skillTotalForAbility } from "./skill-ability-total.mjs";
+import { variableErrorSpec } from "./skill-defaults.mjs";
 import { loc } from "../i18n.mjs";
 
 // Option families that only feed one plan helper. Each lists its keys and defaults; a default
@@ -195,6 +197,14 @@ const SYNERGY = Object.freeze({
   gcApprovedSynergy: false
 });
 const MEDICAL = Object.freeze({ combatInSight: false, complexTaskNearby: false, dramaticConflictNearby: false });
+const CUSTOM_SKILL_OPTIONS = Object.freeze({
+  gearStatuses: null,
+  overrideRuleBlocks: false,
+  abilityOverride: false,
+  customMode: "",
+  improvisedNote: "",
+  baseErrorOverride: null
+});
 
 /**
  * The card's line on the focus a check used, for a skill with focuses: the focus named, or that the check went at half
@@ -388,20 +398,39 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     ...skillOptions(input, RESTRAINT)
   });
   check = restraint.check;
+  const customOpts = skillOptions(input, CUSTOM_SKILL_OPTIONS);
+  const { gearStatuses, overrideRuleBlocks, abilityOverride, customMode, improvisedNote, baseErrorOverride } =
+    customOpts;
   const conditionSystem =
     bound === true ? { ...system, conditionContext: { ...system.conditionContext, bound: true } } : system;
+  const requestedAbility = typeof ability === "string" ? ability.toLowerCase() : "";
+  const listedAbility = check.attributes.includes(requestedAbility);
+  const allowArbitraryAbility =
+    !listedAbility &&
+    ALL_ABILITIES.includes(requestedAbility) &&
+    (abilityOverride === true || check.improvised === true);
   const originalAbility =
-    hideCircumstance.baseAbility ?? (check.attributes.includes(ability) ? ability : check.attributes[0]);
+    hideCircumstance.baseAbility ??
+    (listedAbility ? requestedAbility : allowArbitraryAbility ? requestedAbility : check.attributes[0]);
+  const customAbility =
+    !hideCircumstance.baseAbility && !check.attributes.includes(originalAbility)
+      ? { used: originalAbility, standard: [...check.attributes] }
+      : null;
   const accordingEligible = (classFeatureLevels(system)?.schemer ?? 0) >= 4;
   const substituted = !!allAccordingToPlan && accordingEligible,
     selected = substituted ? "int" : originalAbility;
   // Feat and action parts of the plan come from the rules that own them (module/rules/roll-pipeline.mjs, planTerms).
   // They see the attribute the check actually uses, after any substitution.
   const terms = planTerms("skill", { system, skillKey: key, check, method, input, ability: selected });
-  // An action's check can use an attribute the skill's own list lacks: its row is in `checkTotals` (engine, step 9).
-  const originalRow = [...skill.totals, ...(skill.checkTotals ?? [])].find(t => t.ability === originalAbility),
-    originalTotal =
-      originalRow?.normalSkillBonus ?? originalRow?.total - skillConditionCheckPenalty(system, originalAbility);
+  // Listed attributes use precomputed rows (preserving corrupt-sheet detection); off-list attributes compute via skillTotalForAbility.
+  const precomputedRow = [...skill.totals, ...(skill.checkTotals ?? [])].find(t => t.ability === originalAbility);
+  const originalRow =
+    precomputedRow ??
+    (customAbility || abilityOverride === true || check.improvised
+      ? skillTotalForAbility(system, key, originalAbility)
+      : null);
+  const originalTotal =
+    originalRow?.normalSkillBonus ?? originalRow?.total - skillConditionCheckPenalty(system, originalAbility);
   const total =
     originalTotal +
     (substituted ? (system.abilities?.int?.mod ?? 0) - (system.abilities?.[originalAbility]?.mod ?? 0) : 0);
@@ -435,6 +464,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
   const stoneCold = stoneColdSkillPlan(system, key, check);
   const skillGear = skillGearPlan(stoneCold.check, {
     gearStatus,
+    gearStatuses,
     gearItem,
     kitAtLocation,
     fromThisScene: !!gearFromThisScene,
@@ -557,12 +587,15 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     (key === "bluff" && system.coreClassIds?.includes("conArtist")) ||
     (key === "notice" && ["fieldAnalyst", "guide"].some(id => system.coreClassIds?.includes(id)));
   const attention = system.activeFeatNames?.includes("Attention to Detail");
-  const originallySecret = check.mode === "Secret" || (!!secret && check.mode.includes("Secret"));
+  const printedMode = check.mode;
+  const effectiveBaseMode =
+    customMode && ["Active", "Secret", "Passive"].includes(customMode) ? customMode : check.mode;
+  const originallySecret = effectiveBaseMode === "Secret" || (!!secret && effectiveBaseMode.includes("Secret"));
   const crossCheckAvailable =
     ambush.crossCheckGranted || check.tags.includes("Cross-Check") || (!!attention && originallySecret);
   const forceActive =
     campaignChecks.policy?.active || activeCore || hailMaryActive || (crossCheckActive && crossCheckAvailable);
-  const mode = forceActive ? "Active" : check.mode;
+  const mode = forceActive ? "Active" : effectiveBaseMode;
   const synergy = skillSynergy(
     system,
     {
@@ -613,9 +646,25 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     skill.errorFloor ?? 0,
     ...conditional.filter(row => row.kind === "errorFloor").map(row => row.value)
   );
+  const varError = !check.improvised ? variableErrorSpec(key, check.id) : null;
+  const errorPending = Boolean(varError && baseErrorOverride === "pending");
+  const numericBaseError =
+    baseErrorOverride !== null && baseErrorOverride !== undefined && baseErrorOverride !== "" && !errorPending
+      ? Math.max(0, Math.trunc(Number(baseErrorOverride)))
+      : null;
+  const baseErrorValue = Number.isFinite(numericBaseError) ? numericBaseError : check.error;
+  const baseErrorSource = errorPending
+    ? loc`Error pending`
+    : Number.isFinite(numericBaseError)
+      ? varError
+        ? loc`${varError.sourceLabel()}: ${numericBaseError}`
+        : loc`Base error set to ${numericBaseError}`
+      : varError
+        ? loc`${varError.sourceLabel()} (unresolved)`
+        : "";
   const originalError = Math.max(
     contactFeat.minimumError ?? 0,
-    check.error +
+    baseErrorValue +
       campaignErrorIncrease +
       tumblePath.errorIncrease +
       balance.errorIncrease +
@@ -684,19 +733,47 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     [230, wheel.blockedReason],
     [240, contactFeat.blockedReason]
   ]);
+  const integrityReasons = [];
+  const addIntegrity = reason => {
+    if (reason && !integrityReasons.includes(reason)) integrityReasons.push(reason);
+  };
+  if (analysisTask.blockedReason) addIntegrity(analysisTask.blockedReason);
+  for (const reason of blockedReasons) {
+    if (reason && /must review|malformed|corrupt|changed before/i.test(reason)) addIntegrity(reason);
+  }
+  if (varError && !errorPending && !Number.isFinite(numericBaseError) && overrideRuleBlocks === true) {
+    blockedReasons.push(loc`Base error range unresolved for ${check.name}.`);
+  }
+  if (/Active or Secret/i.test(check.mode ?? "") && !customMode && overrideRuleBlocks === true) {
+    blockedReasons.push(loc`Active or Secret check mode unresolved for ${check.name}.`);
+  }
   if (charmerPlan.blockedReason) blockedReasons.push(charmerPlan.blockedReason);
   if (charmer === true && hardCore === true)
     blockedReasons.push(loc`Choose one Influence timing feat and one target for this check.`);
   if (hardCorePlan.blockedReason) blockedReasons.push(hardCorePlan.blockedReason);
-  if (dartingStyleState(system).needsReview) blockedReasons.push(dartingStyleState(system).reason);
-  if (twoWeaponStyleState(system).needsReview) blockedReasons.push(twoWeaponStyleState(system).reason);
+  if (dartingStyleState(system).needsReview) {
+    const msg = dartingStyleState(system).reason;
+    blockedReasons.push(msg);
+    addIntegrity(msg);
+  }
+  if (twoWeaponStyleState(system).needsReview) {
+    const msg = twoWeaponStyleState(system).reason;
+    blockedReasons.push(msg);
+    addIntegrity(msg);
+  }
   if (weaponFocusWork.blockedReason) blockedReasons.push(weaponFocusWork.blockedReason);
   if (shakenRules(system).fixedResultsForbidden && ["take10", "take20"].includes(method))
     blockedReasons.push(loc`Shaken: taking 10 or 20 is unavailable (p.342).`);
   if (restraint.blockedReason) blockedReasons.push(restraint.blockedReason);
-  if (system.baffledApplicationReview?.needsReview)
-    blockedReasons.push(loc`The GC must review the interrupted Baffled event before skill checks.`);
-  if (gamblingReview) blockedReasons.push(gamblingReview);
+  if (system.baffledApplicationReview?.needsReview) {
+    const msg = loc`The GC must review the interrupted Baffled event before skill checks.`;
+    blockedReasons.push(msg);
+    addIntegrity(msg);
+  }
+  if (gamblingReview) {
+    blockedReasons.push(gamblingReview);
+    addIntegrity(gamblingReview);
+  }
   if (sensoryConditions.blockedReason) blockedReasons.push(sensoryConditions.blockedReason);
   if (
     (conditionSystem.conditionContext?.entangled || conditionSystem.conditionContext?.bound) &&
@@ -706,8 +783,11 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     blockedReasons.push(loc`Entangled/Bound: Jump and Tumble checks are unavailable (p.341).`);
   const sleepingCoreReview =
     system.conditionContext?.sleeping === true && key === "notice" && check.id === "awareness" && activeCore;
-  if (sleepingCoreReview)
-    blockedReasons.push(loc`Sleeping Awareness with Keen/Cultured requires the pending GC ruling on its active mode.`);
+  if (sleepingCoreReview) {
+    const msg = loc`Sleeping Awareness with Keen/Cultured requires the pending GC ruling on its active mode.`;
+    blockedReasons.push(msg);
+    addIntegrity(msg);
+  }
   if (system.conditionContext?.sleeping === true && (cunningPlan || tenSecondSolution))
     blockedReasons.push(loc`Sleeping: this option requires a deliberate action; only passive actions are available.`);
   if (restraint.state === "pinned" && cunningPlan)
@@ -736,20 +816,31 @@ export function resolveSkillCheck(system, key, check, input = {}) {
   if (medical.blockedReason) blockedReasons.push(medical.blockedReason);
   if (details.blockedReason) blockedReasons.push(details.blockedReason);
   if (skillTags.blockedReason) blockedReasons.push(skillTags.blockedReason);
-  if (skillGear.blockedReason) blockedReasons.push(skillGear.blockedReason);
+  if (skillGear.blockedReason) {
+    blockedReasons.push(skillGear.blockedReason);
+    if (skillGear.integrityReason) addIntegrity(skillGear.integrityReason);
+  }
   if (gearUse.blockedReason) blockedReasons.push(gearUse.blockedReason);
   if (localHeroOpposition.blockedReason) blockedReasons.push(localHeroOpposition.blockedReason);
   if (tracking.blockedReason) blockedReasons.push(tracking.blockedReason);
   if (
     allAccordingToPlan &&
     (!Number.isFinite(system.abilities?.int?.mod) || !Number.isFinite(system.abilities?.[originalAbility]?.mod))
-  )
-    blockedReasons.push(loc`Review the attributes before substituting Intelligence.`);
-  if (allAccordingToPlan && !accordingEligible) blockedReasons.push(loc`All According to Plan requires Schemer 4.`);
-  if (tenSecondSolution && !solutionEligible)
-    blockedReasons.push(
-      loc`10-Second Solution requires Scientist 14, a rolled Intelligence skill and confirmation it is outside Complex Tasks and Dramatic Conflicts.`
-    );
+  ) {
+    const msg = loc`Review the attributes before substituting Intelligence.`;
+    blockedReasons.push(msg);
+    addIntegrity(msg);
+  }
+  if (allAccordingToPlan && !accordingEligible) {
+    const msg = loc`All According to Plan requires Schemer 4.`;
+    blockedReasons.push(msg);
+    addIntegrity(msg);
+  }
+  if (tenSecondSolution && !solutionEligible) {
+    const msg = loc`10-Second Solution requires Scientist 14, a rolled Intelligence skill and confirmation it is outside Complex Tasks and Dramatic Conflicts.`;
+    blockedReasons.push(msg);
+    addIntegrity(msg);
+  }
   if (check.optionalRule && !optionalRules.includes(check.optionalRule))
     blockedReasons.push(loc`This optional skill use is disabled by the campaign rules.`);
   if (crossCheckActive && !crossCheckAvailable) blockedReasons.push(loc`This check does not have the Cross-Check tag.`);
@@ -760,7 +851,11 @@ export function resolveSkillCheck(system, key, check, input = {}) {
   if (synergy.reason) blockedReasons.push(synergy.reason);
   if (cap !== null && cap < 5)
     blockedReasons.push(loc`This check cannot be used while its result cap is below 5 (p.88).`);
-  if (!["roll", "take10", "take20"].includes(method)) blockedReasons.push(loc`Unknown check method.`);
+  if (!["roll", "take10", "take20"].includes(method)) {
+    const msg = loc`Unknown check method.`;
+    blockedReasons.push(msg);
+    addIntegrity(msg);
+  }
   const wellFundedBribe =
     method === "take10" &&
     key === "bureaucracy" &&
@@ -804,6 +899,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     });
   } catch (error) {
     blockedReasons.push(error.message);
+    addIntegrity(error.message);
     timing = skillTimingPlan({ method, time: listedTime, take10Base: campaign.take10Base ?? 2 });
   }
   const { timeMultiplier, minimumTimeSeconds, minimumTime } = timing;
@@ -824,6 +920,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
       error = cunning.error;
     } catch (e) {
       blockedReasons.push(e.message);
+      addIntegrity(e.message);
     }
   if (taking && actionDiceCost)
     blockedReasons.push(loc`Choose a rolled check when spending action dice for Hail Mary.`);
@@ -980,6 +1077,15 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     : null;
   // The note text is a run of segments: the check's own, and one from each registered term, in a fixed order.
   const noteSegments = terms.merge("segment", [
+    [
+      4,
+      customAbility
+        ? loc`Custom attribute: ${customAbility.used.toUpperCase()} instead of ${customAbility.standard.map(a => a.toUpperCase()).join("/")} (p.87). `
+        : check.improvised
+          ? loc`Improvised check${improvisedNote ? `: ${String(improvisedNote).trim()}` : ""} (p.87). `
+          : ""
+    ],
+    [4.5, baseErrorSource && (errorPending || Number.isFinite(numericBaseError)) ? `${baseErrorSource}. ` : ""],
     [
       5,
       campaignErrorIncrease || campaignErrorReduction
@@ -1148,6 +1254,44 @@ export function resolveSkillCheck(system, key, check, input = {}) {
         : ""
     ]
   ]);
+  const exceptionReasons = [];
+  for (const reason of blockedReasons) {
+    if (!reason) continue;
+    if (integrityReasons.includes(reason)) continue;
+    if (skillGear.integrityReason && reason === skillGear.blockedReason) continue;
+    exceptionReasons.push(reason);
+  }
+  const findings = {
+    integrity: integrityReasons.map(reason => ({ tier: "integrity", reason })),
+    discretion: [
+      ...(customAbility
+        ? [
+            {
+              tier: "discretion",
+              code: "custom-ability",
+              reason: loc`${customAbility.used.toUpperCase()} instead of ${customAbility.standard.map(a => a.toUpperCase()).join("/")}`,
+              page: 87
+            }
+          ]
+        : []),
+      ...(check.improvised
+        ? [
+            {
+              tier: "discretion",
+              code: "improvised-check",
+              reason: improvisedNote ? loc`Improvised: ${String(improvisedNote).trim()}` : loc`Improvised check`,
+              page: 87
+            }
+          ]
+        : [])
+    ],
+    exception: exceptionReasons.map(reason => ({ tier: "exception", reason }))
+  };
+  const ruleOverrides = overrideRuleBlocks === true && integrityReasons.length === 0 ? [...exceptionReasons] : [];
+  const effectiveBlockedReasons = overrideRuleBlocks === true && integrityReasons.length === 0 ? [] : blockedReasons;
+  if (ruleOverrides.length) {
+    noteSegments.push(loc` Table exception (rolled anyway): ${ruleOverrides.join(" ")}`);
+  }
   return {
     ...terms.plans,
     tumblePath: tumblePath.evidence,
@@ -1256,6 +1400,14 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     campaignSkillDCPolicy: campaignSkillDCPolicy(campaign),
     gamblingDice,
     mode,
+    printedMode,
+    improvised: Boolean(check.improvised),
+    improvisedNote: check.improvised ? String(improvisedNote ?? "").trim() : "",
+    customAbility,
+    baseErrorSource,
+    errorPending,
+    findings,
+    ruleOverrides,
     sleepingCoreReview,
     sensoryConditions,
     underwaterContext,
@@ -1298,7 +1450,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     criticalFailureCostIncrease: hasFeat("Practice Makes Perfect") ? 1 : 0,
     crossCheck: !!attention,
     actionDiceAllowed: !taking && !mode.includes("Passive"),
-    blockedReason: blockedReasons.join(" "),
+    blockedReason: effectiveBlockedReasons.join(" "),
     cunningPlan: cunning,
     attributeSubstitution: substituted ? { source: "All According to Plan", originalAbility, ability: "int" } : null,
     ability: selected,
@@ -1321,9 +1473,9 @@ export function resolveSkillCheck(system, key, check, input = {}) {
             conditionalThreat - ambush.threatIncrease - terms.sum("threatIncrease") - disposition.threatIncrease
           )
         : 0,
-    error: taking ? 0 : error,
+    error: taking || errorPending ? 0 : error,
     cap: method === "take20" && attention ? null : cap,
-    blocked: blockedReasons.length > 0,
+    blocked: effectiveBlockedReasons.length > 0,
     rollMode:
       mode.includes("Passive") || mode === "Secret" || (!forceActive && secret) || terms.sum("blind") > 0
         ? "blindroll"

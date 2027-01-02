@@ -82,6 +82,7 @@ import { betterLuckSettlement, betterLuckNote } from "../../rules/better-luck.mj
 import { actionDieBoostPlan, actionDieBoostResult, generousBoostPlan } from "../../rules/action-dice.mjs";
 import { declaredDCOutcome } from "../../rules/gc/declared-skill-dc.mjs";
 import { npcDefenseRerollProof } from "../../rules/gc/post-hit-defense.mjs";
+import { getNpcPrivateRollEvidence } from "../../rules/skill-audit.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
 import { hiddenMissBoostReason, hiddenMissSettled } from "../../rules/damage-application.mjs";
 import { damageBoostEligibility } from "../../rules/damage-types.mjs";
@@ -2058,6 +2059,15 @@ export const ActorOutcomes = Base =>
           validateAttributeDamageProof(this.system, check.attributeDamage ?? null, { checkKind: check.checkKind });
           if (!rerollEligibility(spec, check, input))
             throw new Refusal(loc`This ability cannot reroll the selected check in its current state.`);
+          const privateNpc = check.npcPrivateKey
+            ? (getNpcPrivateRollEvidence(message.id) ??
+              getNpcPrivateRollEvidence(check.npcPrivateKey) ??
+              this.getFlag?.("spycraft2", "npcPrivateRolls")?.[check.npcPrivateKey] ??
+              null)
+            : null;
+          if (check.npcPrivateKey && (!privateNpc?.rollData || !Object.keys(privateNpc.rollData).length)) {
+            throw new Refusal(loc`Private NPC roll inputs are unavailable; cannot reroll this check safely.`);
+          }
           const {
               epoch: sourceEpoch,
               used: reservedUsed,
@@ -2094,35 +2104,48 @@ export const ActorOutcomes = Base =>
             globalThis.foundry?.utils?.randomID?.() ??
             "reroll-" + (this._rerollReceiptSequence = (this._rerollReceiptSequence ?? 0) + 1);
           let replacement;
+          const rerollData = privateNpc?.rollData ?? check.rollData;
+          const rerollOptions = {
+            ...check,
+            ...(privateNpc
+              ? {
+                  cap: privateNpc.cap ?? check.cap ?? null,
+                  resultCeiling: privateNpc.resultCeiling ?? check.resultCeiling ?? null,
+                  ...(privateNpc.breakdown ? { breakdown: privateNpc.breakdown } : {}),
+                  ...(privateNpc.planModifiers ? { planModifiers: privateNpc.planModifiers } : {}),
+                  ...(privateNpc.pipelineModifiers ? { pipelineModifiers: privateNpc.pipelineModifiers } : {}),
+                  ...(privateNpc.npcSkillContext ? { npcSkillContext: privateNpc.npcSkillContext } : {}),
+                  ...(privateNpc.sensoryConditions ? { sensoryConditions: privateNpc.sensoryConditions } : {})
+                }
+              : {}),
+            ...(check.gcPostHitDefense || check.npcDefenseReroll
+              ? { npcDefenseReroll: npcDefenseRerollProof(check, message.uuid) }
+              : {}),
+            rerollSource,
+            validateRerollContext,
+            preRollFunding: null,
+            rerollFunding: this.preRollPaymentReceipt(payment),
+            rerollReceiptId,
+            rerollOf: message.uuid ?? message.id,
+            shakenContext: check.shakenContext ?? null,
+            flavor: loc`${check.baseFlavor ?? loc`Check`} — ${spec.name} reroll`,
+            requiredBonusPoolId: pending?.id ?? null,
+            oneInAMillion: false,
+            millionCommitted: false,
+            tenSecondSolution: false,
+            solutionCommitted: false,
+            // A replacement keeps All or Nothing: its ranges are already in the check's threat and error.
+            allOrNothingCommitted: check.allOrNothing === true,
+            allOrNothingRangesApplied: check.allOrNothing === true,
+            blackCatApplied: !!check.blackCat,
+            noForcedReroll: false,
+            forcedThreat: false,
+            cannotError: check.manualAdjustment ? (check.cannotErrorBeforeManual ?? false) : check.cannotError,
+            threat: check.oneInAMillion || check.tenSecondSolution ? check.normalThreat : check.threat,
+            rerollResources: resources
+          };
           try {
-            replacement = await this.rollCheck(check.formula, check.rollData, {
-              ...check,
-              ...(check.gcPostHitDefense || check.npcDefenseReroll
-                ? { npcDefenseReroll: npcDefenseRerollProof(check, message.uuid) }
-                : {}),
-              rerollSource,
-              validateRerollContext,
-              preRollFunding: null,
-              rerollFunding: this.preRollPaymentReceipt(payment),
-              rerollReceiptId,
-              rerollOf: message.uuid ?? message.id,
-              shakenContext: check.shakenContext ?? null,
-              flavor: loc`${check.baseFlavor ?? loc`Check`} — ${spec.name} reroll`,
-              requiredBonusPoolId: pending?.id ?? null,
-              oneInAMillion: false,
-              millionCommitted: false,
-              tenSecondSolution: false,
-              solutionCommitted: false,
-              // A replacement keeps All or Nothing: its ranges are already in the check's threat and error.
-              allOrNothingCommitted: check.allOrNothing === true,
-              allOrNothingRangesApplied: check.allOrNothing === true,
-              blackCatApplied: !!check.blackCat,
-              noForcedReroll: false,
-              forcedThreat: false,
-              cannotError: check.manualAdjustment ? (check.cannotErrorBeforeManual ?? false) : check.cannotError,
-              threat: check.oneInAMillion || check.tenSecondSolution ? check.normalThreat : check.threat,
-              rerollResources: resources
-            });
+            replacement = await this.rollCheck(check.formula, rerollData, rerollOptions);
           } catch (error) {
             replacement = [...(game.messages ?? [])].find(
               m =>

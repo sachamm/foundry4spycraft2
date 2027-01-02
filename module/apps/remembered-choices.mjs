@@ -263,14 +263,18 @@ export function registerFastPathSetting() {
  * One quiet line at the foot of a roll dialog that says how to roll without it next time, in the words of the
  * player's own setting. Added once per dialog.
  */
-export function addQuickRollCue(root) {
+export function addQuickRollCue(root, { skillStandard = false } = {}) {
   const form = root?.querySelector?.("form") ?? root,
     holder = form?.querySelector?.(".spycraft2-roll-options");
   if (!holder || holder.querySelector(".sc2-quick-cue")) return null;
   const cue = document.createElement("p");
   cue.className = "hint sc2-quick-cue";
-  cue.textContent =
-    readSetting("skipRollDialogs", false) === true
+  const swapped = readSetting("skipRollDialogs", false) === true;
+  cue.textContent = skillStandard
+    ? swapped
+      ? loc`Click rolls with the options this dialog starts with; Shift-click opened this dialog.`
+      : loc`To skip this dialog, Shift-click the check. It rolls with the options this dialog starts with.`
+    : swapped
       ? loc`A click rolls with your last choices; Shift-click opened this dialog.`
       : loc`Shift-click rolls with your last choices and skips this dialog.`;
   holder.append(cue);

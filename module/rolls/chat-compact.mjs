@@ -8,7 +8,7 @@ import { loc } from "../i18n.mjs";
 import { resolutionGuide } from "./resolution-text.mjs";
 import { spendProfile } from "../rules/gc/npc-state.mjs";
 import { resultHiddenFrom } from "./card-visibility.mjs";
-import { visibleModifierPills } from "./chat-breakdown.mjs";
+import { visibleModifierPills, mayExplain } from "./chat-breakdown.mjs";
 import { isHiddenCombatant } from "../rules/target-visibility.mjs";
 
 const CHECK_KINDS = new Set(["attack", "skill", "ability", "save", "knowledge", "damage"]);
@@ -389,6 +389,79 @@ export function compactChatCard(message, html) {
       if (buttons.length >= 4) row.classList.add("sc2-spend-close-tight");
     }
   }
+  // Uncollapsed rule-exception callout (never hidden inside Details; always word + icon, never color alone).
+  const overrides = check.rollAudit?.ruleOverrides?.length
+    ? check.rollAudit.ruleOverrides
+    : Array.isArray(check.ruleOverrides) && check.ruleOverrides.length
+      ? check.ruleOverrides.map(label => ({ label: String(label) }))
+      : [];
+  if (!secret && overrides.length && !content.querySelector(".sc2-override-note")) {
+    const callout = doc.createElement("div");
+    callout.className = "spycraft2 sc2-override-note";
+    callout.setAttribute("role", "note");
+    const icon = doc.createElement("i");
+    icon.className = "fa-solid fa-triangle-exclamation";
+    icon.setAttribute("aria-hidden", "true");
+    const label = doc.createElement("strong");
+    label.textContent = loc`Rolled with table exception: `;
+    const text = doc.createTextNode(overrides.map(item => item.label || String(item)).join(" "));
+    callout.append(icon, doc.createTextNode(" "), label, text);
+    const leadingEl = content.querySelector(".sc2-leading-controls");
+    if (leadingEl) leadingEl.before(callout);
+    else content.append(callout);
+  }
+  // Compact audit provenance pills for skill rolls (custom attribute, improvised, half ranks, quick roll).
+  const audit = check.rollAudit;
+  if (!secret && audit && !content.querySelector(".sc2-audit-strip")) {
+    const auditChips = [];
+    for (const d of audit.discretions ?? []) {
+      if (d?.label) auditChips.push({ text: d.label, warn: d.code === "custom-ability" });
+    }
+    if (audit.missingFocus && mayExplain(message, check, globalThis.game?.user)) {
+      auditChips.push({ text: loc`Half ranks — no focus`, warn: true });
+    }
+    if (audit.errorPending) {
+      auditChips.push({ text: loc`Error pending`, warn: true });
+    }
+    if (audit.quick && mayExplain(message, check, globalThis.game?.user)) {
+      const quickNote = audit.quickAssumptions?.length
+        ? loc`Quick: ${audit.quickAssumptions.join(", ")}`
+        : loc`Quick roll · standard options`;
+      auditChips.push({ text: quickNote, warn: false });
+    }
+    if (auditChips.length) {
+      const strip = doc.createElement("div");
+      strip.className = "spycraft2 sc2-audit-strip";
+      strip.setAttribute("role", "list");
+      strip.setAttribute("aria-label", loc`Check summary`);
+      for (const item of auditChips) {
+        const chip = doc.createElement("span");
+        chip.className = `sc2-modifier-pill${item.warn ? " sc2-audit-warn" : ""}`;
+        chip.setAttribute("role", "listitem");
+        chip.textContent = item.text;
+        strip.append(chip);
+      }
+      const guideBox = content.querySelector(".sc2-result-guide");
+      const modStrip = content.querySelector(".sc2-modifier-strip");
+      if (modStrip) modStrip.after(strip);
+      else if (guideBox) guideBox.after(strip);
+      else content.prepend(strip);
+    }
+    if (mayExplain(message, check, globalThis.game?.user)) {
+      const lines = [];
+      if (audit.quickAssumptions?.length) lines.push(loc`Defaults used: ${audit.quickAssumptions.join("; ")}.`);
+      if (audit.gear?.length) {
+        lines.push(loc`Gear: ${audit.gear.map(g => `${g.requirement} (${g.itemName || g.status})`).join(", ")}.`);
+      }
+      if (audit.baseErrorSource) lines.push(loc`Base error: ${audit.baseErrorSource}.`);
+      if (lines.length) {
+        const p = doc.createElement("p");
+        p.className = "sc2-audit-log";
+        p.textContent = lines.join(" ");
+        body.append(p);
+      }
+    }
+  }
   const flavor = html.querySelector(".message-header .flavor-text");
   const notes = flavor ? takeFlavorNotes(flavor, body) : 0;
   // Render W1.4 modifiers[] as one 1-row capped strip of 13px provenance pills (+ "+N more" expanding Details),
@@ -529,6 +602,6 @@ export function compactChatCard(message, html) {
   const kind = ["attack", "damage"].includes(check.checkKind) ? check.checkKind : "check";
   guide.append(...guideLines(kind, doc));
   details.append(guide);
-  if (!notes && !hasFullModifiers && !secondaryResolveDialog) body.remove();
+  if (!notes && !hasFullModifiers && !secondaryResolveDialog && !body.children.length) body.remove();
   content.append(details);
 }

@@ -27,6 +27,7 @@ import {
   HELPER_SYNERGY_LIMIT
 } from "../../rules/cooperative.mjs";
 import { resolveSkillCheck } from "../../rules/skills.mjs";
+import { skillTotalForAbility } from "../../rules/skill-defaults.mjs";
 import { resolveSkillResult } from "../../rules/checks.mjs";
 
 export const CHECK_PRESETS = Object.freeze(["party", "selected", "targeted", "individual"]);
@@ -582,6 +583,9 @@ function resolveGCRequestedBonus(actor, request) {
     try {
       const planned = resolveSkillCheck(actor.system, request.skill, checkDef, {
         secret: true,
+        ...(request.mode === "passive" ? { customMode: "Passive" } : {}),
+        ...(request.mode === "secret" ? { customMode: "Secret" } : {}),
+        ...(request.ability ? { ability: request.ability } : {}),
         ...(request.focus ? { focus: request.focus } : {})
       });
       if (planned?.blocked) {
@@ -589,20 +593,26 @@ function resolveGCRequestedBonus(actor, request) {
       }
       if (planned?.refusal) return { refusal: planned.refusal };
       if (planned && Number.isFinite(planned.total)) {
-        const synergy = Number(planned.synergy) || 0;
         return {
-          bonus: request.mode === "passive" ? planned.total - synergy : planned.total,
-          synergy,
+          bonus: planned.total,
+          synergy: Number(planned.synergyBonus ?? planned.synergy) || 0,
           cap: Number.isFinite(planned.cap) ? planned.cap : null,
           threat: planned.threat ?? 20,
           error: planned.error ?? 1
         };
       }
     } catch {
-      // Fall through to direct skillTotals lookup for lightweight test actors lacking full ability blocks.
+      // Fall through to direct skillTotalForAbility lookup for lightweight test actors lacking full ability blocks.
     }
-    const checkAbility = checkDef.attributes?.[0];
-    const abilityTotal = checkAbility ? Number(skillData.byAbility?.[checkAbility]) : NaN;
+    const checkAbility = request.ability || checkDef.attributes?.[0];
+    const computedTotal = checkAbility
+      ? Number(skillTotalForAbility(actor.system, request.skill, checkAbility)?.total)
+      : NaN;
+    const abilityTotal = Number.isFinite(computedTotal)
+      ? computedTotal
+      : checkAbility
+        ? Number(skillData.byAbility?.[checkAbility])
+        : NaN;
     if (Number.isFinite(abilityTotal)) {
       return {
         bonus: abilityTotal,
@@ -1123,13 +1133,21 @@ export async function answerCheckRequest(message, actor, event = null) {
   }
   const options = {
     ...(skipDialog(event) ? { quick: true } : {}),
-    ...(request.checkId ? { initialCheck: request.checkId } : {}),
+    ...(request.checkId
+      ? {
+          check: skipDialog(event) ? request.checkId : undefined,
+          initialCheck: request.checkId,
+          requestedCheck: request.checkId,
+          source: "request"
+        }
+      : {}),
+    ...(request.ability ? { requestedAbility: request.ability } : {}),
     ...(request.focus ? { focus: request.focus } : {}),
     ...(request.id ? { checkRequestId: request.id, checkRequestRefusal: refusal } : {})
   };
   answering.set(key, options.quick ? "" : rollDialogKey("skill", actor, request.skill, options));
   try {
-    return await actor.rollSkill(request.skill, null, options);
+    return await actor.rollSkill(request.skill, request.ability || null, options);
   } finally {
     answering.delete(key);
   }
