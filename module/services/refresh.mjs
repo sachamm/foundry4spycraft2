@@ -38,6 +38,7 @@ export function readyRefreshActors({ actors = [], combats = [], worldActors = []
     if (sys.bonusActionDice && Object.keys(sys.bonusActionDice).length) return true;
     return Boolean(
       sys.defenseBoost?.combatId ||
+      sys.undermined?.combatId ||
       sys.combatStance?.combatId ||
       sys.intenseStance?.combatId ||
       sys.fightDefensively?.combatId ||

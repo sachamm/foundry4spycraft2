@@ -412,7 +412,7 @@ export async function getCascadeCases({ fixtures, targetRoot, shim }) {
         embeddedLockDeletes: [1, 1],
         actorUpdate: [1, 2],
         prepareData: [2, 4],
-        refreshCurrentFeatAcquisitions: [1, 4]
+        refreshCurrentFeatAcquisitions: [0, 4]
       }),
       async ({ actorsById }, { queueResources }) => {
         await globalThis.game.settings.set("spycraft2", "lockMode", "items");

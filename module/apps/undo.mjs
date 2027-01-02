@@ -1230,7 +1230,8 @@ async function undoRecord(message, record, { asked = null } = {}) {
   // A placing that Faced its NPC in a story scene (GC Console plan 4.3): that state goes first, while the row is there.
   // Only within the run of the mission that placed: a copy or a later run keeps the same scene ids and keys.
   if (record.storyFaced && game.user.isGM) {
-    const { fightHandoff } = await import("./gc/missions/plans/fight-handoff.mjs");
+    const { loadGM } = await import("./gc/gm-loader.mjs");
+    const { fightHandoff } = await loadGM();
     const { missionEpoch } = await import("./gc/state.mjs");
     const samePeriod = record.storyFaced.period === undefined || record.storyFaced.period === missionEpoch();
     await Promise.resolve(samePeriod ? fightHandoff.unface?.(record.storyFaced) : null).catch(error =>
@@ -1241,10 +1242,10 @@ async function undoRecord(message, record, { asked = null } = {}) {
   // Only within the run of the mission that promoted: a later run keeps its own row as it is.
   if (record.antagonist?.id && game.user.isGM) {
     const { getMission, missionEpoch } = await import("./gc/state.mjs");
-    const { todayWriteAsync: todayWrite } = await import("./gc/gm-loader.mjs");
+    const { loadGM, todayWriteAsync: todayWrite } = await import("./gc/gm-loader.mjs");
     const { id, entry: was, period, sceneId, play } = record.antagonist,
       mine = entry => entry.id === id;
-    const { fightHandoff } = await import("./gc/missions/plans/fight-handoff.mjs");
+    const { fightHandoff } = await loadGM();
     // Placed in a story scene that was taken back and played again since: that play keeps its row.
     const now = play !== undefined && fightHandoff.play ? fightHandoff.play(sceneId) : play;
     const replayed = now !== play;

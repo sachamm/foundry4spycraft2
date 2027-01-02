@@ -47,6 +47,7 @@
  */
 import { refuseOrThrow } from "../../../../error-notices.mjs";
 import { loc } from "../../../../i18n.mjs";
+import { ensureTemplates } from "../../../../templates/registry.mjs";
 
 export const VALUE_BUTTON_TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/value-button.hbs";
 
@@ -58,7 +59,11 @@ export function loadValueButtonPartial() {
   const load = globalThis.foundry?.applications?.handlebars?.loadTemplates;
   if (typeof load !== "function") return Promise.resolve();
   return (partial ??= Promise.resolve()
-    .then(() => load([VALUE_BUTTON_TEMPLATE]))
+    .then(() => ensureTemplates([VALUE_BUTTON_TEMPLATE]))
+    .then(() => {
+      if (globalThis.Handlebars?.partials?.[VALUE_BUTTON_TEMPLATE]) return;
+      return load([VALUE_BUTTON_TEMPLATE]);
+    })
     .catch(error => {
       partial = null;
       throw error;

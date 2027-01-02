@@ -12,7 +12,7 @@ import { registerRelay } from "../../../../gc-relay.mjs";
 import { loadGM } from "../../../gm-loader.mjs";
 import { missionRecordOf } from "../../access.mjs";
 import { missionState } from "../../record.mjs";
-import { rewardKey, settlementPeriod } from "../../plans/settle.mjs";
+import { rewardKey, settlementPeriod } from "../../plans/settlement-key.mjs";
 import { reportKey } from "../../plans/pending-reports.mjs";
 import {
   closeSettlePrompt,

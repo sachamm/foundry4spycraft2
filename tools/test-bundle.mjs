@@ -79,6 +79,11 @@ test("the release bundle is minified, code-split cleanly, and starts up as the m
     const fromBundleRelay = probeEntry(outfile, "gm-relay");
     assert.equal(fromBundleRelay.feintRelayError, "The Feint checks are no longer there.");
     assert.ok(jsFiles.length <= 12, `expected compact chunk graph, got ${jsFiles.length} JS files`);
+    for (const group of ["tpl-agent", "tpl-ui", "tpl-tabs", "tpl-gc"]) {
+      const tplChunk = chunkFiles.find(file => basename(file.path).startsWith(`${group}-`));
+      assert.ok(tplChunk, `expected virtual precompiled template chunk for ${group}`);
+      assert.match(tplChunk.text, /systems\/spycraft2\/templates\//, `expected precompiled template paths in ${group}`);
+    }
 
     const css = await bundleCss({ write: false });
     assert.ok(css.code.length > 10_000, "expected bundled CSS output");

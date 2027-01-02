@@ -37,7 +37,8 @@ import { createOnce, migrationClaim } from "./exclusive.mjs";
  */
 
 /** The data schema version this build of the system writes. */
-export const SCHEMA_VERSION = 11;
+import { SCHEMA_VERSION } from "./version.mjs";
+export { SCHEMA_VERSION };
 
 /** The schema version each published release wrote (see above). */
 export const RELEASE_SCHEMAS = Object.freeze({

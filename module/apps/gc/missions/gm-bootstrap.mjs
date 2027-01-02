@@ -27,7 +27,14 @@ import { runConsoleTool } from "../console-actions.mjs";
 import { openGCConsole, registerGCConsoleTab } from "../console.mjs";
 import * as gcTables from "../tables.mjs";
 import * as gcMission from "../mission.mjs";
-import { startConflictDialog, advanceConflict, manageConflict, answerCrashQuery } from "../conflicts.mjs";
+import {
+  startConflictDialog,
+  advanceConflict,
+  manageConflict,
+  answerCrashQuery,
+  reaskStrategy,
+  lateStrategy
+} from "../conflicts.mjs";
 import { spendGCDice, setDramaticScene, doubleOpponentInitiative, dramaticOpponent } from "../spend.mjs";
 import { runWorldMigrations } from "../../../migrations/index.mjs";
 import { migrateMissions } from "./migrate-world.mjs";
@@ -35,6 +42,7 @@ import { setupSampleScenes } from "../../../sample-scenes.mjs";
 import { setupActorFolders } from "../../../actor-folders.mjs";
 import { setupGCTables } from "../../../gc-table-setup.mjs";
 import { setupSoundtrack } from "../../../soundtrack.mjs";
+import { installFire, onCommittedMove, queueFireMove, renderFire } from "../../suppressive-fire.mjs";
 
 let initialized = false;
 const completedSteps = new Set();
@@ -77,6 +85,8 @@ export {
   advanceConflict,
   manageConflict,
   answerCrashQuery,
+  reaskStrategy,
+  lateStrategy,
   spendGCDice,
   setDramaticScene,
   doubleOpponentInitiative,
@@ -89,5 +99,9 @@ export {
   setupSoundtrack,
   todayWrite,
   fightHandoff,
-  settleFromCard
+  settleFromCard,
+  installFire,
+  onCommittedMove,
+  queueFireMove,
+  renderFire
 };

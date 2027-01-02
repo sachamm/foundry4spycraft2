@@ -20,7 +20,7 @@
  * Only a GC writes the map (`guardProtectedFlagsUpdate`, exceptions.mjs).
  */
 import { missionState } from "../record.mjs";
-import { settledUnder, settlementPeriod } from "./settle.mjs";
+import { settledUnder, settlementPeriod } from "./settlement-key.mjs";
 
 /** How long a request reads as "waiting for the GC" before the control offers itself again. */
 export const REQUEST_TTL_MS = 10 * 60 * 1000;

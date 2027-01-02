@@ -238,7 +238,10 @@ export class NpcData extends BaseActorData {
   prepareDerivedData() {
     if (this.parent?.flags?.spycraft2?.drained) this.drainedBenefitPolicy = this.parent.flags.spycraft2.drained;
     else delete this.drainedBenefitPolicy;
-    this.npcProfile = structuredClone(ownedNpcProfile(this.parent) ?? this.npcProfile);
+    const ownedProfile = ownedNpcProfile(this.parent);
+    if (ownedProfile) this.npcProfile = structuredClone(ownedProfile);
+    else if (this.parent?.flags?.spycraft2?.drained?.levels && this.npcProfile)
+      this.npcProfile = structuredClone(this.npcProfile);
     delete this.drainedState;
     delete this.npcDrainedItemIds;
     const policy = characterCampaignPolicy(
@@ -903,12 +906,14 @@ export class AgentData extends foundry.abstract.TypeDataModel {
           activeFeatNames: [...(lieutenantOwner.system?.activeFeatNames ?? [])]
         }
       : null;
-    // Death Ride: whether this character is driving a vehicle or riding a mount (its recorded driver).
+    // Death Ride: only scan world vehicles when this character actually holds the Death Ride feat.
     let operatingVehicle = false;
-    for (const a of globalThis.game?.actors ?? []) {
-      if (a.type === "vehicle" && a.system?.driver === actorUuid) {
-        operatingVehicle = true;
-        break;
+    if (items.some(i => i.type === "feat" && ruleName(i) === "Death Ride")) {
+      for (const a of globalThis.game?.actors ?? []) {
+        if (a.type === "vehicle" && a.system?.driver === actorUuid) {
+          operatingVehicle = true;
+          break;
+        }
       }
     }
     this.operatingVehicle = operatingVehicle;
@@ -928,14 +933,17 @@ export class AgentData extends foundry.abstract.TypeDataModel {
     this.directedBenefits = this.parent?.flags?.spycraft2?.directedBenefits ?? {};
     this.conditionContext = actorConditionContext(this.parent);
     this.bonusPoolChecks = {};
-    for (const pool of Object.values(this.bonusActionDice ?? {})) {
+    const bonusPools = Object.values(this.bonusActionDice ?? {});
+    for (const pool of bonusPools) {
       if (!pool?.messageUuid) continue;
       const m = globalThis.game?.messages?.get?.(String(pool.messageUuid).split(".").at(-1));
       if (m) this.bonusPoolChecks[pool.messageUuid] = { uuid: m.uuid, flags: { spycraft2: m.flags?.spycraft2 } };
     }
-    this.bonusPoolCombats = Object.fromEntries(
-      [...(globalThis.game?.combats ?? [])].map(c => [c.id, { id: c.id, started: c.started, round: c.round }])
-    );
+    this.bonusPoolCombats = bonusPools.length
+      ? Object.fromEntries(
+          [...(globalThis.game?.combats ?? [])].map(c => [c.id, { id: c.id, started: c.started, round: c.round }])
+        )
+      : {};
     this.mentalLeapCombats = {};
     for (const record of this.mentalLeaps ?? []) {
       if (!record.combatId || this.mentalLeapCombats[record.combatId]) continue;
@@ -958,6 +966,30 @@ export class AgentData extends foundry.abstract.TypeDataModel {
         const actor = globalThis.game?.actors?.get?.(id);
         return { id, name: actor?.name ?? "Missing teammate", level: pointmanLevel(actor) };
       });
+    // Track whether this pre-ready preparation actually had a cross-document dependency whose derived numbers
+    // could change once `game.combats` and other world actors finish initializing.
+    const hasDeathRide = items.some(i => i.type === "feat" && ruleName(i) === "Death Ride");
+    this._sc2NeedsReadyRefresh = Boolean(
+      !globalThis.game?.ready &&
+      (this.defenseBoost?.combatId ||
+        this.undermined?.combatId ||
+        this.combatStance ||
+        this.dartingStyle ||
+        this.twoWeaponStyle ||
+        this.duelingBasics ||
+        this.intenseStance ||
+        this.fightDefensively ||
+        this.totalDefense ||
+        this.superiorCover ||
+        this.combatExpertise ||
+        this.fortunesOfWarBoost ||
+        this.noFearBoost ||
+        this.companionOf?.ownerUuid ||
+        hasDeathRide ||
+        bonusPools.length > 0 ||
+        (this.mentalLeaps?.length ?? 0) > 0 ||
+        (this.fortuneTeammateIds?.length ?? 0) > 0)
+    );
     const campaign = currentCampaignRules();
     computeAgent(this, items, CONFIG.SPYCRAFT, {
       campaignEffects: campaign.effects,

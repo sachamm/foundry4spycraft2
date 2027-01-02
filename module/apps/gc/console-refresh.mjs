@@ -8,7 +8,15 @@ export function renderGCConsole() {
     popout = primary?.popout ?? null,
     saved = globalThis.game?.spycraft2?.gc?.console ?? null;
   // `AbstractSidebarTab#render` already redraws `this.popout` when rendered, so avoid redrawing it twice.
-  if (primary?.rendered) primary.render(false);
-  else if (popout?.rendered) popout.render(false);
-  if (saved && saved !== primary && saved !== popout && saved.rendered !== false) saved.render?.(false);
+  if (primary?.rendered) {
+    if (primary.active !== false) primary.render(false);
+    else {
+      primary._sc2Stale = true;
+      if (popout?.rendered) popout.render(false);
+    }
+  } else if (popout?.rendered) popout.render(false);
+  if (saved && saved !== primary && saved !== popout && saved.rendered !== false) {
+    if (saved.active !== false || saved.isPopout) saved.render?.(false);
+    else saved._sc2Stale = true;
+  }
 }

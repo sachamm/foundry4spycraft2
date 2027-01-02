@@ -39,7 +39,9 @@ import { shellContext } from "./context.mjs";
 import { roveTabStops, wireConsoleKeys } from "./keys.mjs";
 import { NO_REDRAW, consoleAction, consoleFact, consolePanels, consoleView, ensureConsoleLoaded } from "./registry.mjs";
 import { SHELL_VIEWS, findMatches, findResults, findStatus, missionFindEntries, viewTitles } from "./shell-view.mjs";
-import { loadValueButtonPartial } from "./value-button.mjs";
+import { loadValueButtonPartial, VALUE_BUTTON_TEMPLATE } from "./value-button.mjs";
+import { ensureTemplates } from "../../../../templates/registry.mjs";
+import { fastUpdatePosition } from "../../../window-position.mjs";
 import { openRowMenu } from "./campaign/row-menu.mjs";
 import { flushWrites } from "./writes.mjs";
 
@@ -317,12 +319,38 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     return super._canRender(options);
   }
 
+  _updatePosition(position) {
+    if (!this.isPopout) return super._updatePosition(position);
+    return fastUpdatePosition(this, position, pos => super._updatePosition(pos), { minWidth: 360, minHeight: 320 });
+  }
+
+  async render(options, _options) {
+    const opts = typeof options === "boolean" ? { force: options } : (options ?? {});
+    // Avoid rendering an inactive sidebar tab on startup or background document updates; catch up when activated.
+    if (!this.isPopout && !this.active && !opts.forceRenderHidden && globalThis.ui?.sidebar?.tabGroups?.primary) {
+      this._sc2Stale = true;
+      if (this.popout?.rendered) await this.popout.render(options, _options);
+      return this;
+    }
+    this._sc2Stale = false;
+    return super.render(options, _options);
+  }
+
+  _onActivate() {
+    super._onActivate?.();
+    if (this._sc2Stale || !this.rendered) {
+      this._sc2Stale = false;
+      this.render({ force: true });
+    }
+  }
+
   /** One registered block (a view or a panel) as HTML; a block that fails says so instead of taking the console down. */
   async #draw(definition, shell) {
     try {
       const data = (await definition.prepare(shell)) ?? {};
       // The shared figure-by-hand partial (plan v18 19.1) is there for every view's template. A failed load stops
       // only a view that uses it (its template then fails here); every other view draws, and the next draw retries.
+      await ensureTemplates([definition.template, VALUE_BUTTON_TEMPLATE]);
       await loadValueButtonPartial().catch(error => console.warn("spycraft2 | value button partial", error));
       return { html: await renderTemplate(definition.template, { ...data, shell }), data, ok: true };
     } catch (error) {
@@ -460,7 +488,8 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
   }
 
   /** What had the keyboard is kept across a redraw. */
-  _preRender(context, options) {
+  async _preRender(context, options) {
+    await ensureTemplates([TEMPLATE, VALUE_BUTTON_TEMPLATE]);
     const root = this.element,
       active = root?.ownerDocument?.activeElement,
       kept = root?.contains?.(active) ? active : null,

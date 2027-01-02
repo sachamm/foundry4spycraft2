@@ -872,31 +872,33 @@ export const ActorRolls = Base =>
 
     /** Attack bonus for a weapon, including proficiency and forte. */
     sensoryContext(options = {}) {
+      const combatCtx = this.mentalLeapCombatContext();
+      const statuses = this.statuses;
       return {
         ...options,
-        spearChargeCombat: this.mentalLeapCombatContext(),
-        stalkingCombat: this.mentalLeapCombatContext(),
-        cheapShotCombat: this.mentalLeapCombatContext(),
-        feintCombat: this.mentalLeapCombatContext(),
-        tripAttackCombat: this.mentalLeapCombatContext(),
-        tripDefenseCombat: this.mentalLeapCombatContext(),
-        conveyanceBullRushCombat: this.mentalLeapCombatContext(),
-        bullRushAttackCombat: this.mentalLeapCombatContext(),
-        threatenCombat: this.mentalLeapCombatContext(),
-        tauntCombat: this.mentalLeapCombatContext(),
-        diversionCombat: this.mentalLeapCombatContext(),
+        spearChargeCombat: combatCtx,
+        stalkingCombat: combatCtx,
+        cheapShotCombat: combatCtx,
+        feintCombat: combatCtx,
+        tripAttackCombat: combatCtx,
+        tripDefenseCombat: combatCtx,
+        conveyanceBullRushCombat: combatCtx,
+        bullRushAttackCombat: combatCtx,
+        threatenCombat: combatCtx,
+        tauntCombat: combatCtx,
+        diversionCombat: combatCtx,
         taskWorldTime: game.time?.worldTime ?? null,
-        maneuverCombat: this.mentalLeapCombatContext(),
+        maneuverCombat: combatCtx,
         inCombat: options.inCombat === true || !!this.participatingCombat,
-        bound: options.override_bound === "off" ? false : options.bound === true || !!this.statuses?.has("bound"),
+        bound: options.override_bound === "off" ? false : options.bound === true || !!statuses?.has("bound"),
         blinded:
           options.override_blinded === "off"
             ? false
-            : !!options.blinded || !!this.statuses?.has("blind") || !!this.statuses?.has("blinded"),
+            : !!options.blinded || !!statuses?.has("blind") || !!statuses?.has("blinded"),
         deafened:
           options.override_deafened === "off"
             ? false
-            : !!options.deafened || !!this.statuses?.has("deaf") || !!this.statuses?.has("deafened")
+            : !!options.deafened || !!statuses?.has("deaf") || !!statuses?.has("deafened")
       };
     }
 
@@ -904,7 +906,8 @@ export const ActorRolls = Base =>
       const ammunition = item.system.loadedAmmoId ? this.items?.get?.(item.system.loadedAmmoId) : null;
       return {
         ...this.sensoryContext(options),
-        whirlingFlankingProof: actorWorkflow("whirlingAttackProof", this, options),
+        whirlingFlankingProof:
+          options.targetFlanked === true ? actorWorkflow("whirlingAttackProof", this, options) : null,
         ...(options.meleeTrick === "fend" ? { fendTiming: fendTiming(this) } : {}),
         // Taunt: a bonus this character won against the attack's target is found from the posted attacks.
         ...(this.system.tauntBonuses?.length
