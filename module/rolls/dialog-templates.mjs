@@ -8,6 +8,7 @@
  */
 
 import { loc } from "../i18n.mjs";
+import { ensureTemplates } from "../templates/registry.mjs";
 
 /** Each templated roll dialog and its file. */
 export const ROLL_DIALOG_TEMPLATES = Object.freeze({
@@ -35,6 +36,7 @@ function loadTemplatePath(path) {
   const getTemplate = globalThis.foundry?.applications?.handlebars?.getTemplate;
   if (typeof getTemplate !== "function") return Promise.resolve(null);
   const task = Promise.resolve()
+    .then(() => ensureTemplates([path]))
     .then(() => getTemplate(path))
     .then(template => {
       if (typeof template !== "function") throw new TypeError(loc`Could not load the ${path} roll dialog template.`);

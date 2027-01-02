@@ -511,9 +511,15 @@ export function renderFire(card, html) {
         await undo(card);
     });
 }
+let fireHooksInstalled = false;
+export function queueFireMove(token, movement) {
+  return serial(() => onCommittedMove(token, movement)).catch(e => refuse(e.message));
+}
 export function installFire() {
+  if (fireHooksInstalled) return;
+  fireHooksInstalled = true;
   const run = work => serial(work).catch(e => refuse(e.message));
-  Hooks.on("moveToken", (token, movement) => run(() => onCommittedMove(token, movement)));
+  Hooks.on("moveToken", (token, movement) => queueFireMove(token, movement));
   for (const hook of [
     "updateCombat",
     "deleteCombat",

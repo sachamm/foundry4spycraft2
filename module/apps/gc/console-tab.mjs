@@ -7,15 +7,24 @@ import { loc } from "../../i18n.mjs";
 
 const { AbstractSidebarTab } = foundry.applications.sidebar;
 
-/** Redraw the GC Console sidebar, popout, or standalone console instance when rendered. */
+/** Redraw the GC Console sidebar, popout, or standalone console instance when rendered and visible. */
 export function renderGCConsole() {
   const primary = globalThis.ui?.gc ?? null,
     popout = primary?.popout ?? null,
     saved = globalThis.game?.spycraft2?.gc?.console ?? null;
   // `AbstractSidebarTab#render` already redraws `this.popout` when rendered, so avoid redrawing it twice.
-  if (primary?.rendered) primary.render(false);
-  else if (popout?.rendered) popout.render(false);
-  if (saved && saved !== primary && saved !== popout && saved.rendered !== false) saved.render?.(false);
+  // Skip rendering a hidden sidebar tab; mark it stale so activating the tab renders the fresh state immediately.
+  if (primary?.rendered) {
+    if (primary.active !== false) primary.render(false);
+    else {
+      primary._sc2Stale = true;
+      if (popout?.rendered) popout.render(false);
+    }
+  } else if (popout?.rendered) popout.render(false);
+  if (saved && saved !== primary && saved !== popout && saved.rendered !== false) {
+    if (saved.active !== false || saved.isPopout) saved.render?.(false);
+    else saved._sc2Stale = true;
+  }
 }
 
 /** Register the sidebar tab and a lazy GC Console shell in `init`. */
@@ -51,8 +60,20 @@ export function registerLazyGCConsoleTab(loadGM) {
     }
     async render(options, _options) {
       if (!globalThis.game?.user?.isGM) return this;
+      // Keep world startup free of GC Console templates & context work while another sidebar tab (e.g. Chat) is active.
+      if (!this.active && !this.isPopout && !options?.forceUpgrade) {
+        this._sc2Stale = true;
+        return super.render(options, _options);
+      }
       const real = await upgrade();
       return real.render(options, _options);
+    }
+    _onActivate() {
+      super._onActivate?.();
+      if (!globalThis.game?.user?.isGM) return;
+      upgrade()
+        .then(real => real.render({ force: true }))
+        .catch(error => console.error("Field Agent's Handbook | GC Console failed to open", error));
     }
     async renderPopout() {
       if (!globalThis.game?.user?.isGM) return null;

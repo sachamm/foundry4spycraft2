@@ -21,7 +21,7 @@ import { loc } from "../../../i18n.mjs";
 import { esc } from "../../../html.mjs";
 import { Refusal } from "../../../error-notices.mjs";
 import { replacementEntry } from "../../../rules/record-patch.mjs";
-import { worldMigrating } from "../../../migrations/index.mjs";
+import { worldMigrating } from "../../../migrations/state.mjs";
 import {
   checkedMissionRecord,
   completeMissionRecord,
@@ -313,9 +313,13 @@ export function registerMissionOps() {
   CONFIG.queries[OP_QUERY] = (request, context) => engine.handleQuery(request, context);
   CONFIG.queries[OP_RESULT_QUERY] = (request, context) => engine.handleResult(request, context);
   const quietly = promise => Promise.resolve(promise).catch(error => notify("error", { error }));
-  Hooks.once("spycraft2.ready", () => {
+  if (globalThis.game?.spycraft2ReadyFired) {
     quietly(engine.reconcileMissions());
-  });
+  } else {
+    Hooks.once("spycraft2.ready", () => {
+      quietly(engine.reconcileMissions());
+    });
+  }
   // Only a GC coming or going can change the lead; a player's reload must not run a repair (and its notices) again.
   Hooks.on("userConnected", user => {
     quietly(engine.usersChanged({ gc: user?.isGM === true }));

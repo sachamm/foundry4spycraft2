@@ -56,6 +56,8 @@ import { installSkillActionMark } from "./module/apps/skill-action-mark.mjs";
 import { installTargetNotices } from "./module/apps/target-response.mjs";
 import { installAnnouncements } from "./module/announcements.mjs";
 import { renderCheckControls, primaryCardStep } from "./module/apps/chat-controls.mjs";
+import { GC_TABLE_CATALOG } from "./module/data/gc-table-catalog.mjs";
+import { SCHEMA_VERSION } from "./module/migrations/version.mjs";
 import { compactChatCard } from "./module/rolls/chat-compact.mjs";
 import { renderCheckBreakdown } from "./module/rolls/chat-breakdown.mjs";
 import {
@@ -67,6 +69,7 @@ import {
 import { registerStrategyQuery } from "./module/apps/conflict-choice.mjs";
 import {
   clearOwnLeftLocks,
+  isResourceLock,
   nativeResourceLocks,
   periodResourceActors,
   registerLockRecovery
@@ -629,22 +632,94 @@ Hooks.once("ready", async () => {
     combats: game.combats ?? [],
     worldActors: game.actors ?? []
   })) {
-    actor.reset();
-    renderOpenSheet(actor);
+    if (!actor.participatingCombat && actor.system?._sc2NeedsReadyRefresh === false) {
+      actor.system.currentCombatId = null;
+      const combat = game.combat;
+      actor.system.combatContext = combat ? { id: combat.id, round: combat.round, started: combat.started } : null;
+      renderOpenSheet(actor);
+    } else {
+      actor.reset();
+      renderOpenSheet(actor);
+    }
   }
   // A conflict's hidden Strategies are read from the GC who keeps them, and taken out of the shared record of a world
   // saved before they were kept apart.
   if (game.user?.isGM) syncConflictSecrets().catch(() => null);
 });
+// Check cheaply whether this world still needs blocking migrations or first-load setups before `spycraft2.ready`.
+function gmMigrationsPending() {
+  const read = key => {
+    try {
+      return game.settings?.get?.("spycraft2", key);
+    } catch {
+      return undefined;
+    }
+  };
+  if (read("schemaVersion") !== SCHEMA_VERSION) return true;
+  if (read("missionsMigration") !== "done") return true;
+  if (read("sampleSceneSetup")?.status !== "done") return true;
+  if (read("actorFolderSetup") !== true) return true;
+  if (read("sampleActorSetup")?.status !== "done") return true;
+  if (read("soundtrackSetup") !== true) return true;
+  const tables = read("gcTableSetup")?.installed;
+  const installedTables = new Set(Array.isArray(tables) ? tables : []);
+  if (GC_TABLE_CATALOG.some(entry => !installedTables.has(entry.key))) return true;
+  const worldStorage = game.settings?.storage?.get?.("world");
+  if (typeof worldStorage?.getSetting === "function" && !worldStorage.getSetting("spycraft2.ownerApprovals"))
+    return true;
+  const opJournal = read("operationJournal");
+  if (opJournal && typeof opJournal === "object" && opJournal.entries && Object.keys(opJournal.entries).length > 0)
+    return true;
+  return false;
+}
+
+// Check whether an active or pending mission record needs background crash-repair / journal reconciliation.
+function gmMissionReconcilePending() {
+  try {
+    const mission = game.settings?.get?.("spycraft2", "mission");
+    return Boolean(
+      mission?.active || mission?.pending || (mission?.missionId && !game.journal?.get?.(mission.missionId))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function hasActiveSuppressiveFire() {
+  for (const message of game.messages ?? []) {
+    const f = message?.flags?.spycraft2?.suppression;
+    if (f && !f.ended && !f.undone) return true;
+  }
+  const hasOrphanEffect = actor => {
+    for (const effect of actor?.effects ?? []) {
+      if (effect?.flags?.spycraft2?.suppressionSource || effect?.flags?.spycraft2?.coverFire) return true;
+    }
+    return false;
+  };
+  for (const actor of game.actors ?? []) {
+    if (hasOrphanEffect(actor)) return true;
+  }
+  for (const scene of game.scenes ?? []) {
+    for (const region of scene?.regions ?? []) {
+      const f = region?.flags?.spycraft2?.suppression;
+      if (f && !f.ended && !f.undone) return true;
+    }
+    for (const token of scene?.tokens ?? []) {
+      if (!token?.actorLink && hasOrphanEffect(token?.actor)) return true;
+    }
+  }
+  return false;
+}
+
 // One ordered start-up on the lead GC's client: bring stored world data up to this build's schema version
 // (module/migrations/index.mjs) first, then add the sample scenes, folders, tables and soundtrack, so nothing is
 // imported into data that is still being migrated. "spycraft2.ready" then tells the reconcilers to catch up.
 Hooks.once("ready", async () => {
   let gm = null;
-  if (game.user?.isGM) {
+  const needsMigrations = game.user?.isGM && gmMigrationsPending();
+  if (needsMigrations) {
     try {
       gm = await loadGMReady();
-      (await import("./module/apps/suppressive-fire.mjs")).installFire();
     } catch (error) {
       console.error(loc`Field Agent's Handbook | GC Console modules failed to load`, error);
       ui.notifications?.error(
@@ -691,7 +766,74 @@ Hooks.once("ready", async () => {
       })
     );
   }
+  game.spycraft2ReadyFired = true;
   Hooks.callAll("spycraft2.ready");
+  // Non-blocking background GC tasks (suppressive-fire watchers and crash-repair reconciliation) run after the
+  // initial world load settles so clients can interact with sheets and the map immediately.
+  if (game.user?.isGM) {
+    let fireReady = false;
+    let firePromise = null;
+    const pendingFireRenders = [];
+    const pendingFireMoves = [];
+    const activateFire = () => {
+      if (fireReady) return Promise.resolve();
+      if (!firePromise) {
+        firePromise = loadGMReady()
+          .then(mod => {
+            fireReady = true;
+            // Enqueue any moves captured before `installFire()` into the shared serial queue first so FIFO order
+            // is preserved ahead of recovery and live `moveToken` hooks.
+            for (const [token, movement] of pendingFireMoves.splice(0)) {
+              mod.queueFireMove?.(token, movement);
+            }
+            mod.installFire();
+            for (const [card, html] of pendingFireRenders.splice(0)) {
+              if (html?.isConnected !== false) mod.renderFire?.(card, html);
+            }
+            return mod;
+          })
+          .catch(error => {
+            firePromise = null;
+            pendingFireRenders.length = 0;
+            pendingFireMoves.length = 0;
+            console.warn("Field Agent's Handbook | Suppressive Fire startup failed", error);
+          });
+      }
+      return firePromise;
+    };
+    const needFire = hasActiveSuppressiveFire();
+    // Lightweight zero-cost watchers install `installFire()` the instant any new suppression zone or card is created,
+    // queuing any card renders or token moves that arrive while `gm-bootstrap` finishes loading (or during the
+    // background deferral window when a zone is already active) so no event is dropped.
+    const isSuppressionDoc = doc => Boolean(doc?.flags?.spycraft2?.suppression);
+    for (const hook of ["createRegion", "updateRegion", "createChatMessage"]) {
+      Hooks.on(hook, doc => {
+        if (!fireReady && isSuppressionDoc(doc)) activateFire();
+      });
+    }
+    Hooks.on("renderChatMessageHTML", (card, html) => {
+      if (!fireReady && isSuppressionDoc(card)) {
+        pendingFireRenders.push([card, html]);
+        activateFire();
+      }
+    });
+    Hooks.on("moveToken", (token, movement) => {
+      if (!fireReady && (firePromise || needFire)) {
+        pendingFireMoves.push([token, movement]);
+        activateFire();
+      }
+    });
+    const needReconcile = !gm && gmMissionReconcilePending();
+    if (needFire || needReconcile) {
+      const runBackground = () => {
+        if (needFire) activateFire();
+        else loadGMReady().catch(error => console.warn("Field Agent's Handbook | Background GC startup failed", error));
+      };
+      if (typeof globalThis.requestIdleCallback === "function")
+        setTimeout(() => globalThis.requestIdleCallback(runBackground, { timeout: 3000 }), 2500);
+      else setTimeout(runBackground, 2500);
+    }
+  }
 });
 Hooks.on("updateWorldTime", () => refreshCombatActorData());
 Hooks.on("updateCombat", (combat, changed) => {
@@ -752,8 +894,9 @@ Hooks.on("updateActor", (actor, changed, options) => {
 Hooks.on("deleteActor", refreshFortuneRecipients);
 for (const event of ["createItem", "updateItem", "deleteItem"])
   Hooks.on(event, (item, ...rest) => {
-    // A migration writes many items at once and changes no class levels a teammate reads.
-    if (rest.some(arg => arg?.spycraft2Migration)) return;
+    // A migration writes many items at once and changes no class levels a teammate reads; a resource lock item is
+    // transient transaction bookkeeping and never changes feat eligibility or class levels.
+    if (isResourceLock(item) || rest.some(arg => arg?.spycraft2Migration)) return;
     if (item.parent?.documentName === "Actor" && primaryWriterFor(item.parent)?.id === game.user?.id)
       item.parent
         .refreshCurrentFeatAcquisitions?.()

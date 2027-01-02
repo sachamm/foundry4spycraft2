@@ -60,6 +60,7 @@ import {
 } from "./play-view.mjs";
 import { sceneHandoff } from "./play-view.mjs";
 import { openAllAtStake, openNextStoryScene, quickNextStoryScene } from "./dialogs.mjs";
+import { ensureTemplates } from "../../../../../templates/registry.mjs";
 
 const TEMPLATES = "systems/spycraft2/templates/apps/gc/missions/play";
 const COMBAT_TEMPLATE = "systems/spycraft2/templates/apps/gc-console-combat.hbs";
@@ -67,19 +68,20 @@ const renderTemplate = (path, data) =>
   (foundry.applications.handlebars?.renderTemplate ?? globalThis.renderTemplate)(path, data);
 let playTemplatesPromise = null;
 function loadPlayTemplates() {
+  const paths = [
+    `${TEMPLATES}/play.hbs`,
+    `${TEMPLATES}/stake-rows.hbs`,
+    `${TEMPLATES}/fight.hbs`,
+    COMBAT_TEMPLATE,
+    `${TEMPLATES}/next-story-scene.hbs`,
+    `${TEMPLATES}/all-at-stake.hbs`
+  ];
   const load = globalThis.foundry?.applications?.handlebars?.loadTemplates ?? globalThis.loadTemplates;
-  if (typeof load !== "function") return Promise.resolve();
   return (playTemplatesPromise ??= Promise.resolve()
-    .then(() =>
-      load([
-        `${TEMPLATES}/play.hbs`,
-        `${TEMPLATES}/stake-rows.hbs`,
-        `${TEMPLATES}/fight.hbs`,
-        COMBAT_TEMPLATE,
-        `${TEMPLATES}/next-story-scene.hbs`,
-        `${TEMPLATES}/all-at-stake.hbs`
-      ])
-    )
+    .then(async () => {
+      await ensureTemplates(paths);
+      if (typeof load === "function") await load(paths);
+    })
     .catch(error => {
       playTemplatesPromise = null;
       throw error;
@@ -959,7 +961,4 @@ export function registerPlayView() {
   Hooks.on("updateToken", (token, changes) => {
     if ("hidden" in (changes ?? {}) || "actorId" in (changes ?? {})) mapChanged();
   });
-  loadPlayTemplates().catch(error =>
-    console.warn("Field Agent's Handbook | Play view templates failed to preload", error)
-  );
 }

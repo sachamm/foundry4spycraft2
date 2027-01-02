@@ -13,11 +13,12 @@ import { build, transform } from "esbuild";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildPrecompiledTemplates } from "./build-templates.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** Intentional code-splitting boundaries kept as real dynamic `import()` chunks. */
-const LAZY_CHUNK_RE = /(?:gm-bootstrap|lazy-ui)\.mjs$/;
+const LAZY_CHUNK_RE = /(?:gm-bootstrap|lazy-ui|tpl-agent|tpl-ui|tpl-tabs|tpl-gc)\.mjs$/;
 
 /**
  * Convert cycle-breaking dynamic `import("./...")` calls that are NOT intentional lazy chunk boundaries into static
@@ -52,6 +53,27 @@ const inlineNonLazyDynamicImports = {
 };
 
 /**
+ * Replace the 2-line dev-mode stubs `module/templates/tpl-*.mjs` with build-time precompiled Handlebars specs
+ * directly in memory so precompiled template code ships in `dist/chunks/` without committing generated JS to Git.
+ */
+function makePrecompiledTemplatesPlugin() {
+  let outputsPromise = null;
+  return {
+    name: "virtual-precompiled-templates",
+    setup(b) {
+      b.onLoad({ filter: /module[\\/]templates[\\/]tpl-(agent|ui|tabs|gc)\.mjs$/ }, async args => {
+        const match = args.path.match(/tpl-(agent|ui|tabs|gc)\.mjs$/);
+        if (!match) return null;
+        outputsPromise ??= Promise.resolve().then(() => buildPrecompiledTemplates({ write: false }).outputs);
+        const outputs = await outputsPromise;
+        const contents = outputs[`module/templates/tpl-${match[1]}.mjs`];
+        return contents ? { contents, loader: "js" } : null;
+      });
+    }
+  };
+}
+
+/**
  * Bundle the entry module into minified ESM with code-splitting for intentional lazy chunks.
  * With `write: false` the files are returned in memory (used by the tests).
  */
@@ -80,7 +102,7 @@ export function bundle({
     entryNames: "[name]",
     chunkNames: "chunks/[name]-[hash]",
     outExtension: { ".js": ".mjs" },
-    plugins: [inlineNonLazyDynamicImports],
+    plugins: [makePrecompiledTemplatesPlugin(), inlineNonLazyDynamicImports],
     write,
     logLevel: "silent"
   });

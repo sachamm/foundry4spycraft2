@@ -4,6 +4,7 @@
  */
 import { loc } from "../i18n.mjs";
 import { askGC, registerRelay } from "./gc-relay.mjs";
+import { loadGM } from "./gc/gm-loader.mjs";
 import { publicConflicts } from "./gc/state.mjs";
 import { ownSubmittedStrategy, setLateStrategySender, strategyPromptOpen } from "./conflict-choice.mjs";
 
@@ -82,13 +83,13 @@ export const requestStrategyPrompt = (id, side = "") => askGC("conflictStrategy"
 
 // The GC's side loads with the GC's tools; a player's client only needs to know the request exists.
 registerRelay("conflictStrategy", {
-  run: (data, user) => import("./gc/conflicts.mjs").then(module => module.reaskStrategy(data, user))
+  run: (data, user) => loadGM().then(module => module.reaskStrategy(data, user))
 });
 
 // A Strategy chosen after the GC who asked stopped waiting: the GC who leads now locks it in, with no question put
 // to them (the same checks as a choice made in time).
 registerRelay("conflictStrategyChoice", {
-  run: (data, user) => import("./gc/conflicts.mjs").then(module => module.lateStrategy(data, user))
+  run: (data, user) => loadGM().then(module => module.lateStrategy(data, user))
 });
 setLateStrategySender(choice => askGC("conflictStrategyChoice", choice));
 

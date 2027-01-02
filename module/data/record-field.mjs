@@ -37,8 +37,9 @@ function recordFieldClass() {
     /** @override */
     _validateType(value, options) {
       const result = super._validateType(value, options);
+      if (value === null || value === undefined || !globalThis.CONFIG?.debug?.spycraft2Records) return result;
       const problems = reportRecord(this.recordName, this.shape, value);
-      if (problems.length && globalThis.CONFIG?.debug?.spycraft2Records) {
+      if (problems.length) {
         throw new Error(
           loc`record "${this.recordName}" does not fit its shape: ${problems[0].path || "value"} ${problems[0].problem}`
         );

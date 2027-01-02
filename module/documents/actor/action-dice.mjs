@@ -1270,11 +1270,11 @@ export const ActorActionDice = Base =>
       }
       // Undo takes the XP and this mission's reward record back off, so a wrong settlement can be settled again.
       return undoHook.run([this], loc`Mission XP settled: ${characterName(this)}`, () =>
-        this.#settleMissionXP(input, settlementContext, expectedContext, period, resettle)
+        this._settleMissionXP(input, settlementContext, expectedContext, period, resettle)
       );
     }
 
-    #settleMissionXP(input, settlementContext, expectedContext, period, resettle = null) {
+    _settleMissionXP(input, settlementContext, expectedContext, period, resettle = null) {
       return queueResources([this], async () => {
         if (!game.user?.isGM) throw new Refusal(loc`Only the GC can settle mission XP.`);
         if (this.flags?.spycraft2?.missionXPReview?.needsReview)
