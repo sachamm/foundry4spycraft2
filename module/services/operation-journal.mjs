@@ -28,6 +28,7 @@ import { gcDiceController } from "./gc-dice.mjs";
 import { primaryWriterFor } from "../writers.mjs";
 import { Refusal } from "../error-notices.mjs";
 import { loc } from "../i18n.mjs";
+import { ensureOperationJournalSetting } from "./operation-journal-init.mjs";
 import { damageApplicationKey } from "../rules/attack-damage-hits.mjs";
 
 export const OPERATION_JOURNAL_SETTING = "operationJournal";
@@ -546,18 +547,7 @@ function coordinatorFor(store) {
 
 /** Lazily register the world-scoped setting if Foundry settings are ready and it is not yet registered. */
 function ensureSettingRegistered(world) {
-  if (!world?.settings?.register) return;
-  if (world.settings.settings?.has?.(`spycraft2.${OPERATION_JOURNAL_SETTING}`)) return;
-  try {
-    world.settings.register("spycraft2", OPERATION_JOURNAL_SETTING, {
-      scope: "world",
-      config: false,
-      type: Object,
-      default: { version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} }
-    });
-  } catch {
-    /* ignore if already registered or headless */
-  }
+  ensureOperationJournalSetting(world);
 }
 
 function mergeAndValidateWrite(current, next, touched = null) {
@@ -2487,40 +2477,44 @@ export async function migrateOperationJournal(world = globalThis.game) {
   return pending;
 }
 
+/** Validated lead-GC write query handler, invoked by `registerOperationJournal` and `operation-journal-init.mjs`. */
+export async function handleOperationJournalWriteQuery(payload, { user } = {}, world = globalThis.game) {
+  const w = world ?? globalThis.game;
+  if (!user?.isGM || user.active === false) {
+    throw new Refusal(loc`Only an active GC can relay journal writes.`);
+  }
+  if (!isLeadGC(w)) {
+    throw new Refusal(loc`Only the lead GC can commit this operation.`);
+  }
+  const store = w === globalThis.game ? getOperationJournal()._store : createWorldJournalStore(w);
+  const coord = coordinatorFor(store);
+  const run = async () => {
+    try {
+      const written = await store.write(payload?.next, { touched: payload?.touched ?? null });
+      return { ok: true, data: written };
+    } catch (error) {
+      if (error instanceof JournalConflictError) {
+        return {
+          ok: false,
+          conflict: true,
+          operationId: error.operationId,
+          entry: error.entry ? sanitizeSharedEntry(error.entry) : null
+        };
+      }
+      throw error;
+    }
+  };
+  const guarded = () => (typeof store.withLock === "function" ? store.withLock(run) : run());
+  const pending = coord.tail.catch(() => {}).then(guarded);
+  coord.tail = pending.catch(() => {});
+  return pending;
+}
+
 /** Register the world-scoped Operation Journal setting and validated lead-GC write query during `init`. */
 export function registerOperationJournal(world = globalThis.game, config = globalThis.CONFIG) {
   ensureSettingRegistered(world);
   if (config?.queries) {
-    config.queries[OPERATION_JOURNAL_WRITE_QUERY] = async (payload, { user } = {}) => {
-      const w = world ?? globalThis.game;
-      if (!user?.isGM || user.active === false) {
-        throw new Refusal(loc`Only an active GC can relay journal writes.`);
-      }
-      if (!isLeadGC(w)) {
-        throw new Refusal(loc`Only the lead GC can commit this operation.`);
-      }
-      const store = w === globalThis.game ? getOperationJournal()._store : createWorldJournalStore(w);
-      const coord = coordinatorFor(store);
-      const run = async () => {
-        try {
-          const written = await store.write(payload?.next, { touched: payload?.touched ?? null });
-          return { ok: true, data: written };
-        } catch (error) {
-          if (error instanceof JournalConflictError) {
-            return {
-              ok: false,
-              conflict: true,
-              operationId: error.operationId,
-              entry: error.entry ? sanitizeSharedEntry(error.entry) : null
-            };
-          }
-          throw error;
-        }
-      };
-      const guarded = () => (typeof store.withLock === "function" ? store.withLock(run) : run());
-      const pending = coord.tail.catch(() => {}).then(guarded);
-      coord.tail = pending.catch(() => {});
-      return pending;
-    };
+    config.queries[OPERATION_JOURNAL_WRITE_QUERY] = (payload, context = {}) =>
+      handleOperationJournalWriteQuery(payload, context, world);
   }
 }

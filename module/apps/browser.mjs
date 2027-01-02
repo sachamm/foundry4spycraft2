@@ -18,8 +18,28 @@ import { classRole } from "../rules/class-roles.mjs";
 import { weaponRanges } from "../rules/weapon-ranges.mjs";
 import { formatRange } from "../rules/outcome-labels.mjs";
 import { armorSlot } from "../rules/gear.mjs";
+import { ensureTemplates } from "../templates/registry.mjs";
+import { fastUpdatePosition } from "./window-position.mjs";
+import {
+  BROWSER_EQUIP_ON_ADD_SETTING,
+  getGlobalIndexGeneration,
+  invalidateBrowserIndexCache,
+  onBrowserCacheInvalidated,
+  packIdOf,
+  packRevisions,
+  registerBrowserIndexHooks,
+  registerBrowserSettings
+} from "./browser-init.mjs";
+export {
+  BROWSER_EQUIP_ON_ADD_SETTING,
+  invalidateBrowserIndexCache,
+  registerBrowserIndexHooks,
+  registerBrowserSettings
+};
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
+
+const COLLATOR = new Intl.Collator(undefined, { sensitivity: "variant" });
 
 /** Compendium packs searched for each item type; gear is spread over several. */
 const PACKS = {
@@ -46,7 +66,6 @@ const FIELDS = {
     "system.kitNonPortable",
     "system.weight",
     "system.caliber",
-    "system.description",
     "system.gearCategory",
     "system.powerRating",
     "system.streetValue",
@@ -69,22 +88,14 @@ const FIELDS = {
     "system.year",
     "system.restricted"
   ],
-  class: [
-    "system.identifier",
-    "system.expert",
-    "system.requirements",
-    "system.vitalityDie",
-    "system.skillPoints",
-    "system.description"
-  ],
-  origin: ["system.originType", "system.description"],
+  class: ["system.identifier", "system.expert", "system.requirements", "system.vitalityDie", "system.skillPoints"],
+  origin: ["system.originType"],
   feat: [
     "system.tree",
     "system.prerequisites",
     "system.prerequisitesNotChecked",
     "system.repeatable",
-    "system.maxSelections",
-    "system.description"
+    "system.maxSelections"
   ],
   weapon: [
     "system.proficiency",
@@ -105,6 +116,12 @@ const FIELDS = {
     "system.year"
   ]
 };
+const SEARCH_FIELDS = Object.fromEntries(
+  Object.entries(FIELDS).map(([type, list]) => [
+    type,
+    ["gear", "feat", "class", "origin"].includes(type) ? Object.freeze([...list, "system.description"]) : list
+  ])
+);
 
 /** Item types filtered by the game clock's year, Caliber and (where the tables mark it) restriction. */
 const DATED = new Set(["gear", "weapon", "armor", "vehicle"]);
@@ -116,23 +133,8 @@ const UNIQUE = new Set(["origin"]);
 /** Item types that support being equipped or readied when added from the browser. */
 const EQUIPPABLE = new Set(["weapon", "armor"]);
 
-/** Client setting remembering the browser's "Equip / Ready on add" toggle. */
-export const BROWSER_EQUIP_ON_ADD_SETTING = "browserEquipOnAdd";
-let fallbackEquipOnAdd = false;
-
-/** Register the browser's client-scoped preferences. */
-export function registerBrowserSettings() {
-  if (typeof globalThis.game?.settings?.register !== "function") return false;
-  globalThis.game.settings.register("spycraft2", BROWSER_EQUIP_ON_ADD_SETTING, {
-    scope: "client",
-    config: false,
-    type: Boolean,
-    default: false
-  });
-  return true;
-}
-
 /** Read the client-remembered "Equip / Ready on add" preference. */
+let fallbackEquipOnAdd = false;
 export function readEquipOnAdd() {
   try {
     const settings = globalThis.game?.settings;
@@ -238,13 +240,18 @@ export async function equipAddedItem(actor, item) {
  * Hook-driven invalidation guarantees stale rows are never served after a pack or its documents change.
  */
 const packIndexCache = new WeakMap();
-const packRevisions = new Map();
-const registeredHooks = new WeakSet();
-let globalIndexGeneration = 0;
+const sharedSummaries = new Map();
 
-function packIdOf(pack) {
-  return typeof pack === "string" ? pack : (pack?.collection ?? pack?.metadata?.id ?? "");
-}
+onBrowserCacheInvalidated(() => {
+  // Open browsers also hold plain-text description summaries; clear them so edited descriptions refresh.
+  sharedSummaries.clear();
+  for (const app of foundry.applications?.instances?.values?.() ?? []) {
+    if (app instanceof SpycraftBrowser) {
+      app.summaries?.clear?.();
+      app._docCache?.clear?.();
+    }
+  }
+});
 
 function packRevision(pack) {
   const id = packIdOf(pack);
@@ -252,7 +259,7 @@ function packRevision(pack) {
   const nativeRev = pack?.revision ?? pack?._revision ?? pack?.metadata?.revision ?? "";
   const idx = pack?.index ?? null;
   const idxSize = idx ? (idx.size ?? idx.length ?? -1) : -1;
-  return { gen: globalIndexGeneration, hookRev, nativeRev, idx, idxSize };
+  return { gen: getGlobalIndexGeneration(), hookRev, nativeRev, idx, idxSize };
 }
 
 function sameRevision(a, b) {
@@ -265,34 +272,22 @@ function sameRevision(a, b) {
   );
 }
 
-/** Invalidate cached compendium index entries for one pack ID, or for all packs when omitted. */
-export function invalidateBrowserIndexCache(packId = null) {
-  if (packId) {
-    packRevisions.set(packId, (packRevisions.get(packId) ?? 0) + 1);
-  } else {
-    globalIndexGeneration += 1;
-    packRevisions.clear();
-  }
-  // Open browsers also hold plain-text description summaries; clear them so edited descriptions refresh.
-  for (const app of foundry.applications?.instances?.values?.() ?? []) {
-    if (app instanceof SpycraftBrowser) app.summaries?.clear?.();
-  }
-}
+/** Ordered `[packId, fields]` tuples warmed lazily during post-load idle slices. */
+export const BROWSER_PREWARM_STEPS = [
+  ...PACKS.gear.map(packId => [packId, FIELDS.gear]),
+  [PACKS.feat, FIELDS.feat],
+  [PACKS.weapon, FIELDS.weapon],
+  [PACKS.armor, FIELDS.armor],
+  [PACKS.vehicle, FIELDS.vehicle],
+  [PACKS.origin, FIELDS.origin],
+  [PACKS.class, FIELDS.class]
+];
 
-/** Register Foundry hooks that invalidate cached pack indexes whenever a pack or its documents change. */
-export function registerBrowserIndexHooks() {
-  const hooks = globalThis.Hooks;
-  if (!hooks || typeof hooks.on !== "function" || registeredHooks.has(hooks)) return false;
-  registeredHooks.add(hooks);
-  const onPack = pack => invalidateBrowserIndexCache(packIdOf(pack) || null);
-  const onPackDoc = (doc, ...rest) => {
-    const opts = rest.find(arg => arg && typeof arg === "object" && "pack" in arg);
-    const id = doc?.pack ?? opts?.pack ?? "";
-    if (id) invalidateBrowserIndexCache(id);
-  };
-  for (const hook of ["updateCompendium", "deleteCompendium", "createCompendium"]) hooks.on(hook, onPack);
-  for (const hook of ["createItem", "updateItem", "deleteItem"]) hooks.on(hook, onPackDoc);
-  return true;
+/** Warm one compendium pack's cached metadata index if the pack exists in this world. */
+export async function prewarmBrowserPack(packId, fields) {
+  const pack = globalThis.game?.packs?.get?.(packId);
+  if (!pack) return [];
+  return getCachedPackIndex(pack, fields);
 }
 
 /** Read a pack's index for `fields`, reusing cached entries while the pack revision is unchanged. */
@@ -356,16 +351,32 @@ function focusEntry(root, uuid) {
 
 let browserParser = null;
 const VEHICLE_CLASS_BY_CODE = new Map((VEHICLE_RULES?.classes ?? []).map(c => [c.code, c]));
+const PLAIN_ENTITIES = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+  ndash: "–",
+  mdash: "—",
+  times: "×"
+};
 
-/** Plain text of a stored HTML description (parsed inertly, nothing is loaded or run). */
+/** Plain text of a stored HTML description without allocating DOMParser documents for hundreds of rows. */
 function plainText(html) {
   if (!html) return "";
   const raw = String(html);
-  // Separate block elements so adjacent paragraphs do not run together.
   const spaced = raw.replace(/<\/(p|div|li|h[1-6])>|<br\s*\/?>/gi, "$& ");
-  if (!spaced.includes("&") && !spaced.includes("<")) return spaced.replace(/\s+/g, " ").trim();
-  browserParser ??= new DOMParser();
-  return browserParser.parseFromString(spaced, "text/html").body.textContent.replace(/\s+/g, " ").trim();
+  const stripped = spaced.includes("<") ? spaced.replace(/<[^>]*>/g, "") : spaced;
+  const decoded = stripped.includes("&")
+    ? stripped.replace(/&(#x?[0-9a-f]+|\w+);/gi, (whole, code) => {
+        if (code[0] !== "#") return PLAIN_ENTITIES[code.toLowerCase()] ?? whole;
+        const point = code[1].toLowerCase() === "x" ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
+        return Number.isInteger(point) && point >= 0 && point <= 0x10ffff ? String.fromCodePoint(point) : whole;
+      })
+    : stripped;
+  return decoded.replace(/\s+/g, " ").trim();
 }
 
 /** A preview already has a named header; retain the mechanics after a repeated introductory title. */
@@ -498,6 +509,68 @@ export function gearCaliberLimit(system) {
   return Math.max(0, limit, ...possessions) || null;
 }
 
+function formatBrowserRowExtra(itemType, name, s, cfg, dated) {
+  let extra = "";
+  switch (itemType) {
+    case "class":
+      extra = [classRole(name), loc`Vitality d${s.vitalityDie} · ${s.skillPoints} skill points`]
+        .filter(Boolean)
+        .join(" · ");
+      break;
+    case "weapon":
+      extra = [
+        loc`Caliber ${cfg.calibers[s.caliber]}`,
+        loc`damage ${s.damage}`,
+        ...(ranges => [
+          loc`threat ${formatRange("threat", ranges.threat)}`,
+          loc`error ${formatRange("error", ranges.error)}`
+        ])(weaponRanges(s)),
+        Number(s.range) > 0 ? loc`range ${s.range} ft.` : ""
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      break;
+    case "gear":
+      if (s.common === true) {
+        extra = loc`Common Item`;
+      } else if (s.kitGrade) {
+        extra = `Grade ${s.kitGrade} · Caliber ${cfg.calibers[s.caliber]} · ${s.kitSize} · ${s.kitNonPortable ? "Non-portable" : s.weight + " lbs."}`;
+      } else {
+        extra = [
+          s.standingOnly
+            ? `Reputation/Net Worth${s.standingCost ? ` ${s.standingCost}` : ""}`
+            : s.caliber
+              ? `Caliber ${cfg.calibers[s.caliber]}`
+              : "",
+          s.powerRating ? `PR ${s.powerRating}` : "",
+          s.streetValue
+        ]
+          .filter(Boolean)
+          .join(" · ");
+      }
+      break;
+    case "vehicle":
+      extra = [
+        s.standingOnly
+          ? `Reputation/Net Worth${s.standingCost ? ` ${s.standingCost}` : ""}`
+          : `Caliber ${cfg.calibers[s.caliber]}`,
+        s.sizeLabel,
+        s.occupancy ? `Occ ${s.occupancy}` : "",
+        s.accelerationTurning ? `A/T ${s.accelerationTurning}` : "",
+        s.mph ? `${s.mph} MPH` : "",
+        s.defenseSave ? `D/S ${s.defenseSave}` : ""
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      break;
+    case "armor":
+      extra = `DR ${s.damageReduction}/${s.damageReductionSubdual} · Def ${s.defensePenalty} · ACP ${s.armorCheck}`;
+      break;
+  }
+  if (dated && s.year) extra = extra ? loc`${extra} · from ${s.year}` : loc`From ${s.year}`;
+  return extra;
+}
+
 export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
   constructor({ actor, itemType = "feat", originType = null, featTree = "", acquisitionSource = "", ...options } = {}) {
     const peer = [...(foundry.applications?.instances?.values?.() ?? [])]
@@ -577,6 +650,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       return await super.render(...args);
     } catch (error) {
       this._stopOpeningInput();
+      this._pendingPreviewHydrate = null;
       this._openingInput = null;
       throw error;
     }
@@ -602,6 +676,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
 
   _onClose(options) {
     this._stopOpeningInput();
+    this._pendingPreviewHydrate = null;
     this._openingInput = null;
     this._sc2ListObserver?.disconnect();
     this._sc2ListObserver = null;
@@ -702,6 +777,23 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     preview: { template: "systems/spycraft2/templates/apps/browser-preview.hbs" }
   };
 
+  static INITIAL_ROW_BATCH = 30;
+  static APPEND_ROW_BATCH = 50;
+
+  _updatePosition(position) {
+    return fastUpdatePosition(this, position, pos => super._updatePosition(pos), { minWidth: 480, minHeight: 360 });
+  }
+
+  async _preRender(context, options) {
+    const needed = [];
+    for (const partId of options.parts ?? Object.keys(SpycraftBrowser.PARTS)) {
+      const tpl = SpycraftBrowser.PARTS[partId]?.template;
+      if (tpl) needed.push(tpl);
+    }
+    await ensureTemplates(needed);
+    await super._preRender(context, options);
+  }
+
   /** Redraw the list and the preview only. */
   renderResults() {
     return this.render({ parts: ["results", "preview"] });
@@ -745,7 +837,11 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       .flat()
       .map(id => game.packs.get(id))
       .filter(Boolean);
-    const index = (await Promise.all(packs.map(pack => getCachedPackIndex(pack, FIELDS[this.itemType])))).flatMap(
+    const search = this.filters.search.toLowerCase();
+    // Avoid transferring hundreds of KB of HTML descriptions over Socket.IO on initial open when not searching;
+    // `getCachedPackIndex` keys separately by sorted field list, and `SEARCH_FIELDS` provides a stable field array.
+    const indexFields = search ? SEARCH_FIELDS[this.itemType] : FIELDS[this.itemType];
+    const index = (await Promise.all(packs.map(pack => getCachedPackIndex(pack, indexFields)))).flatMap(
       entries => entries
     );
     const cfg = CONFIG.SPYCRAFT;
@@ -756,7 +852,6 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         .filter(i => i.type === this.itemType)
         .flatMap(i => [ruleName(i).toLowerCase(), i.name.toLowerCase()]) ?? []
     );
-    const search = this.filters.search.toLowerCase();
     const dated = DATED.has(this.itemType),
       year = dated ? campaignYear() : null,
       effects = campaignRules(),
@@ -783,12 +878,34 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     // Weapons also split each proficiency into the book's subcategories (assault rifle, holdout pistol and so on).
     const weaponGroups = new Map();
     const rows = [];
+    const evalPrereq =
+      this.actor && (this.itemType === "feat" || this.itemType === "class" || this.filters.acquisitionSource)
+        ? typeof this.actor.preparePrerequisiteEvaluator === "function"
+          ? this.actor.preparePrerequisiteEvaluator({
+              classEntry: this.itemType === "class",
+              acquisitionSource: this.filters.acquisitionSource
+            })
+          : (req, opts) =>
+              this.actor.checkPrerequisites(req, {
+                classEntry: this.itemType === "class",
+                acquisitionSource: this.filters.acquisitionSource,
+                ...opts
+              })
+        : null;
+    const ownedHint = game.i18n.localize("SPYCRAFT.Browser.OwnedHint");
+    const commonLabel = this.itemType === "gear" ? loc`Common Items` : "";
+    const kitGroupLabel = this.itemType === "gear" ? loc`Kits` : "";
+    const upgradeGroupLabel = this.itemType === "gear" ? loc`Vehicle upgrades` : "";
+    const otherGearLabel = this.itemType === "gear" ? loc`Other gear` : "";
+    const expertLabel = this.itemType === "class" ? game.i18n.localize("SPYCRAFT.Class.Expert") : "";
+    const baseLabel = this.itemType === "class" ? game.i18n.localize("SPYCRAFT.Class.Base") : "";
+    const kitLabels = new Map();
+    const armorCaliberLabels = new Map();
     for (const e of index) {
       const s = e.system ?? {};
       let group = "",
         groupLabel = "",
         req = null,
-        extra = "",
         // Rows sort by this, then name: a weapon's proficiency and then its subcategory in the book's order.
         sortGroup = "",
         sortRank = 0,
@@ -801,12 +918,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
           break;
         case "class":
           group = s.expert ? "expert" : "base";
-          groupLabel = game.i18n.localize(s.expert ? "SPYCRAFT.Class.Expert" : "SPYCRAFT.Class.Base");
+          groupLabel = s.expert ? expertLabel : baseLabel;
           req = s.requirements;
-          // A base class leads with what it does at the table, before its numbers.
-          extra = [classRole(e.name), loc`Vitality d${s.vitalityDie} · ${s.skillPoints} skill points`]
-            .filter(Boolean)
-            .join(" · ");
           break;
         case "origin":
           group = s.originType;
@@ -822,70 +935,39 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
           if (!weaponGroups.has(kind.proficiency))
             weaponGroups.set(kind.proficiency, { label: kind.proficiencyLabel, kinds: new Map() });
           if (kind.category) weaponGroups.get(kind.proficiency).kinds.set(group, kind);
-          // Each figure is named, so a new player can read the line without the rulebook's column heads; the
-          // ranges read as they do on the Play tab (style guide 4.4).
-          extra = [
-            loc`Caliber ${cfg.calibers[s.caliber]}`,
-            loc`damage ${s.damage}`,
-            ...(ranges => [
-              loc`threat ${formatRange("threat", ranges.threat)}`,
-              loc`error ${formatRange("error", ranges.error)}`
-            ])(weaponRanges(s)),
-            Number(s.range) > 0 ? loc`range ${s.range} ft.` : ""
-          ]
-            .filter(Boolean)
-            .join(" · ");
           break;
         }
         case "gear":
           if (s.common === true) {
             group = "common";
-            groupLabel = loc`Common Items`;
-            extra = loc`Common Item`;
+            groupLabel = commonLabel;
           } else if (s.kitGrade) {
             group = `kit:${s.kitType}`;
-            groups.kit = loc`Kits`;
-            groupLabel = loc`Kit — ${s.kitType}`;
-            extra = `Grade ${s.kitGrade} · Caliber ${cfg.calibers[s.caliber]} · ${s.kitSize} · ${s.kitNonPortable ? "Non-portable" : s.weight + " lbs."}`;
+            groups.kit = kitGroupLabel;
+            groupLabel = kitLabels.get(s.kitType);
+            if (!groupLabel) {
+              groupLabel = loc`Kit — ${s.kitType}`;
+              kitLabels.set(s.kitType, groupLabel);
+            }
           } else {
             const upgrade = /^Table 4\.2[89]$/.test(s.sourceTable ?? "");
             group = upgrade ? "vehicleUpgrade" : s.gearCategory || "other";
-            groupLabel = upgrade ? loc`Vehicle upgrades` : (cfg.gearPicks[s.gearCategory] ?? loc`Other gear`);
-            extra = [
-              s.standingOnly
-                ? `Reputation/Net Worth${s.standingCost ? ` ${s.standingCost}` : ""}`
-                : s.caliber
-                  ? `Caliber ${cfg.calibers[s.caliber]}`
-                  : "",
-              s.powerRating ? `PR ${s.powerRating}` : "",
-              s.streetValue
-            ]
-              .filter(Boolean)
-              .join(" · ");
+            groupLabel = upgrade ? upgradeGroupLabel : (cfg.gearPicks[s.gearCategory] ?? otherGearLabel);
           }
           break;
         case "vehicle": {
           const cls = VEHICLE_CLASS_BY_CODE.get(s.vehicleClass);
           group = s.vehicleClass;
           groupLabel = cls?.label ?? s.vehicleClass;
-          extra = [
-            s.standingOnly
-              ? `Reputation/Net Worth${s.standingCost ? ` ${s.standingCost}` : ""}`
-              : `Caliber ${cfg.calibers[s.caliber]}`,
-            s.sizeLabel,
-            s.occupancy ? `Occ ${s.occupancy}` : "",
-            s.accelerationTurning ? `A/T ${s.accelerationTurning}` : "",
-            s.mph ? `${s.mph} MPH` : "",
-            s.defenseSave ? `D/S ${s.defenseSave}` : ""
-          ]
-            .filter(Boolean)
-            .join(" · ");
           break;
         }
         case "armor":
           group = String(s.caliber);
-          groupLabel = loc`Caliber ${cfg.calibers[s.caliber]}`;
-          extra = `DR ${s.damageReduction}/${s.damageReductionSubdual} · Def ${s.defensePenalty} · ACP ${s.armorCheck}`;
+          groupLabel = armorCaliberLabels.get(group);
+          if (!groupLabel) {
+            groupLabel = loc`Caliber ${cfg.calibers[s.caliber]}`;
+            armorCaliberLabels.set(group, groupLabel);
+          }
           break;
       }
       groups[group] = groupLabel;
@@ -907,26 +989,30 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       const future = dated && !availableIn(s.year, year) && !(era.gadget && era.available);
       if (future) later += 1;
       if (future && !this.filters.showFuture) continue;
-      if (dated && s.year) extra = extra ? loc`${extra} · from ${s.year}` : loc`From ${s.year}`;
-      const gadget = era.gadget && era.available ? loc`Gadget, Caliber ${cfg.calibers[era.caliber]}` : "";
-      let summary = this.summaries.get(e.uuid);
-      if (summary === undefined) this.summaries.set(e.uuid, (summary = plainText(s.description)));
-      if (
-        search &&
-        !matchesSearch(
-          search,
-          [e.name, summary, groupLabel, searchGroup, extra],
-          this.itemType === "weapon" ? weaponKind(s) : null
+      let extra = null;
+      let summary = "";
+      if (search) {
+        extra = formatBrowserRowExtra(this.itemType, e.name, s, cfg, dated);
+        summary = this.summaries.get(e.uuid) ?? sharedSummaries.get(e.uuid);
+        if (summary === undefined) {
+          summary = plainText(s.description);
+          if (typeof s.description === "string") {
+            sharedSummaries.set(e.uuid, summary);
+            this.summaries.set(e.uuid, summary);
+          }
+        }
+        if (
+          !matchesSearch(
+            search,
+            [e.name, summary, groupLabel, searchGroup, extra],
+            this.itemType === "weapon" ? weaponKind(s) : null
+          )
         )
-      )
-        continue;
+          continue;
+      }
       const check =
-        this.actor && (req || this.itemType === "feat" || this.filters.acquisitionSource)
-          ? this.actor.checkPrerequisites(req, {
-              classEntry: this.itemType === "class",
-              acquisitionSource: this.filters.acquisitionSource,
-              featTree: s.tree
-            })
+        evalPrereq && (req || this.itemType === "feat" || this.filters.acquisitionSource)
+          ? evalPrereq(req, { featTree: s.tree })
           : { ok: true, unmet: [] };
       const slotReason =
         this.itemType === "feat" ? featSlotReason(this.actor, s.tree, this.filters.acquisitionSource) : "";
@@ -940,11 +1026,16 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       }
       const nameLower = e.name.toLowerCase();
       const isOwned = owned.has(nameLower);
+      const gadget = era.gadget && era.available ? loc`Gadget, Caliber ${cfg.calibers[era.caliber]}` : "";
       rows.push({
         uuid: e.uuid,
         id: e._id,
         name: e.name,
         _nameLower: nameLower,
+        _img: e.img ?? null,
+        _rawDescription: typeof s.description === "string" ? s.description : null,
+        _req: req ?? null,
+        _sys: s,
         groupLabel,
         sortGroup: sortGroup || groupLabel,
         sortRank,
@@ -952,7 +1043,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         summary,
         owned: isOwned,
         locked: !!slotReason || ((UNIQUE.has(this.itemType) || (this.itemType === "feat" && !s.repeatable)) && isOwned),
-        lockedReason: slotReason || game.i18n.localize("SPYCRAFT.Browser.OwnedHint"),
+        lockedReason: slotReason || ownedHint,
         // What pressing Add does to something already owned: a class gains a level, anything else is added again.
         ...(isOwned
           ? {
@@ -971,7 +1062,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
             : "",
         qualified: check.ok,
         unmet: check.unmet.join("; "),
-        prereq: req ? describe(req) : "",
+        prereq: "",
         notChecked: s.prerequisitesNotChecked,
         future,
         gadget
@@ -984,15 +1075,26 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       (a, b) =>
         (this.itemType === "class" && !term ? Number(b.owned) - Number(a.owned) : 0) ||
         named(a) - named(b) ||
-        a.sortGroup.localeCompare(b.sortGroup) ||
+        (a.sortGroup === b.sortGroup ? 0 : COLLATOR.compare(a.sortGroup, b.sortGroup)) ||
         a.sortRank - b.sortRank ||
-        a.name.localeCompare(b.name)
+        COLLATOR.compare(a.name, b.name)
     );
+    const totalRowCount = rows.length;
+    const selectedIndex = this.selected ? rows.findIndex(row => row.uuid === this.selected) : -1;
+    const initialCount = Math.max(SpycraftBrowser.INITIAL_ROW_BATCH, selectedIndex >= 0 ? selectedIndex + 10 : 0);
+    const visibleRows = rows.length > initialCount ? rows.slice(0, initialCount) : rows;
+    for (const row of visibleRows) {
+      if (row.extra === null) row.extra = formatBrowserRowExtra(this.itemType, row.name, row._sys, cfg, dated);
+      if (row._req && !row.prereq) row.prereq = describe(row._req);
+    }
+    this._allRows = rows;
+    this._renderedRowCount = visibleRows.length;
     const context = {
-      preview: await this._preparePreview(rows),
+      preview: await this._preparePreview(rows, { deferFetch: options?.isFirstRender === true }),
       acquisitionSources,
       showAcquisitionSources: this.itemType === "feat" && freeSources.length > 0,
-      rows,
+      rows: visibleRows,
+      totalRowCount,
       emptyReason: hiddenUnqualified
         ? hiddenUnqualified === 1
           ? loc`1 matching entry is hidden by Qualified only. Turn it off to see its unmet requirements or unavailable feat pick.`
@@ -1021,17 +1123,171 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     return context;
   }
 
-  async _preparePreview(rows) {
-    const chosen = rows.find(row => row.uuid === this.selected) ?? rows[0] ?? null;
+  async _preparePreview(rows, { deferFetch = false } = {}) {
+    const sourceRows = this._allRows ?? rows;
+    const chosen = sourceRows.find(row => row.uuid === this.selected) ?? sourceRows[0] ?? null;
     this.selected = chosen?.uuid ?? null;
-    for (const row of rows) row.selected = row === chosen;
+    for (const row of sourceRows) row.selected = row === chosen;
     if (!chosen) return null;
+    if (chosen.extra === null)
+      chosen.extra = formatBrowserRowExtra(
+        this.itemType,
+        chosen.name,
+        chosen._sys,
+        CONFIG.SPYCRAFT,
+        DATED.has(this.itemType)
+      );
+    if (chosen._req && !chosen.prereq) chosen.prereq = describe(chosen._req);
+    // Avoid a Socket.IO `fromUuid` round-trip only when the pack index already supplied plain context-independent
+    // HTML (no secret sections, `@` links, `[[` inline rolls, or `&` enrichers), while still routing through
+    // `enrich()` for Foundry's HTML sanitization.
+    const docContextRe = /\bsecret\b|<section\b|@|\[\[|&[A-Za-z]+\[/i;
+    if (typeof chosen._rawDescription === "string" && !docContextRe.test(chosen._rawDescription)) {
+      const body = descriptionBody(chosen._rawDescription, chosen.name);
+      if (!docContextRe.test(body)) {
+        return { ...chosen, img: chosen._img, description: await enrich(body, null) };
+      }
+    }
+    this._docCache ??= new Map();
+    const cached = this._docCache.get(chosen.uuid);
+    if (cached !== undefined) {
+      return {
+        ...chosen,
+        img: cached?.img ?? chosen._img,
+        description: await enrich(descriptionBody(cached?.system?.description, cached?.name), cached)
+      };
+    }
+    // On initial browser open, render the list and preview header immediately instead of blocking first paint
+    // on an extra sequential `fromUuid` RPC; hydrate the rich description right after paint.
+    if (deferFetch) {
+      this._pendingPreviewHydrate = chosen.uuid;
+      return {
+        ...chosen,
+        img: chosen._img,
+        description: ""
+      };
+    }
     const doc = await fromUuid(chosen.uuid);
+    if (doc) this._docCache.set(chosen.uuid, doc);
     return {
       ...chosen,
-      img: doc?.img,
+      img: doc?.img ?? chosen._img,
       description: await enrich(descriptionBody(doc?.system?.description, doc?.name), doc)
     };
+  }
+
+  async _hydratePendingPreview(uuid) {
+    if (!uuid || !this.rendered || this.selected !== uuid) return;
+    this._docCache ??= new Map();
+    let doc = this._docCache.get(uuid);
+    if (doc === undefined) {
+      doc = await fromUuid(uuid);
+      if (doc) this._docCache.set(uuid, doc);
+    }
+    if (!this.rendered || this.selected !== uuid || !doc) return;
+    const html = await enrich(descriptionBody(doc.system?.description, doc.name), doc);
+    if (!this.rendered || this.selected !== uuid) return;
+    const preview = this.element?.querySelector?.(`.browser-preview[data-uuid="${CSS.escape(uuid)}"]`);
+    const body = preview?.querySelector?.(".preview-text");
+    if (body) {
+      browserParser ??= new DOMParser();
+      const parsed = browserParser.parseFromString(String(html ?? ""), "text/html").body;
+      body.replaceChildren(...parsed.childNodes);
+    }
+    if (this._resultsContext?.preview?.uuid === uuid) this._resultsContext.preview.description = html;
+  }
+
+  /** Append the next batch of deferred result rows into `.browser-list` as the user scrolls or arrows down. */
+  _appendMoreRows(count = SpycraftBrowser.APPEND_ROW_BATCH) {
+    const all = this._allRows;
+    const start = this._renderedRowCount ?? 0;
+    if (!all || start >= all.length) return 0;
+    const list = this.element?.querySelector?.(".browser-list");
+    if (!list) return 0;
+    const end = Math.min(all.length, start + count);
+    const doc = list.ownerDocument ?? document;
+    const frag = doc.createDocumentFragment();
+    const notQual = game.i18n.localize("SPYCRAFT.Browser.NotQualified");
+    const ownedTag = game.i18n.localize("SPYCRAFT.Browser.OwnedTag");
+    const notYet = game.i18n.localize("SPYCRAFT.Browser.NotYet");
+    const calLabel = game.i18n.localize("SPYCRAFT.Template.ActorAgentGear.Caliber");
+    const gadgetHint = game.i18n.localize("SPYCRAFT.Browser.GadgetHint");
+    const notChecked = game.i18n.localize("SPYCRAFT.Feat.NotChecked");
+    const cfg = CONFIG.SPYCRAFT;
+    const dated = DATED.has(this.itemType);
+    const makeTag = (cls, text, tooltip = "") => {
+      const span = doc.createElement("span");
+      span.className = cls;
+      span.textContent = text;
+      if (tooltip) span.dataset.tooltip = tooltip;
+      return span;
+    };
+    for (let i = start; i < end; i++) {
+      const r = all[i];
+      if (r.extra === null) r.extra = formatBrowserRowExtra(this.itemType, r.name, r._sys, cfg, dated);
+      if (r._req && !r.prereq) r.prereq = describe(r._req);
+      const li = doc.createElement("li");
+      li.dataset.uuid = r.uuid;
+      li.draggable = true;
+      li.className =
+        `${r.qualified ? "" : "unqualified"} ${r.owned ? "owned" : ""} ${r.selected ? "selected" : ""} ${r.future ? "future" : ""}`.trim();
+      const rowMain = doc.createElement("div");
+      rowMain.className = "row-main";
+      const selectBtn = doc.createElement("button");
+      selectBtn.type = "button";
+      selectBtn.dataset.action = "select";
+      selectBtn.className = "name sc2-action sc2-text-action";
+      selectBtn.dataset.sc2Display = "text";
+      selectBtn.setAttribute("aria-label", r.name);
+      selectBtn.setAttribute("aria-current", r.selected ? "true" : "false");
+      const strong = doc.createElement("strong");
+      strong.textContent = r.name;
+      const muted = doc.createElement("span");
+      muted.className = "muted";
+      muted.textContent = `${r.groupLabel}${r.extra ? ` · ${r.extra}` : ""}`;
+      selectBtn.append(strong, muted);
+      rowMain.append(selectBtn);
+      if (!r.qualified) rowMain.append(makeTag("tag unqualified-tag", notQual));
+      if (r.owned && this.actor) rowMain.append(makeTag("tag owned-tag", ownedTag));
+      if (r.future) rowMain.append(makeTag("tag future-tag", notYet));
+      if (r.caliberWarning) rowMain.append(makeTag("sc2-stamp", `${calLabel} !`, r.caliberWarning));
+      if (r.gadget) rowMain.append(makeTag("tag gadget-tag", r.gadget, gadgetHint));
+      if (r.prereq) {
+        const prereqEl = doc.createElement("div");
+        prereqEl.className = `prereq ${r.qualified ? "" : "bad"}`.trim();
+        if (r.unmet) prereqEl.dataset.tooltip = r.unmet;
+        prereqEl.append(doc.createTextNode(r.prereq));
+        if (r.notChecked) {
+          prereqEl.append(doc.createTextNode(" "), makeTag("tag", notChecked));
+        }
+        rowMain.append(prereqEl);
+      }
+      li.append(rowMain);
+      if (this.actor) {
+        const addLabel = r.addLabel || game.i18n.format("SPYCRAFT.Browser.AddEntry", { name: r.name });
+        const addBtn = doc.createElement("button");
+        addBtn.type = "button";
+        addBtn.dataset.sc2Display = "icon";
+        addBtn.dataset.action = "add";
+        addBtn.setAttribute("aria-label", addLabel);
+        if (r.owned) addBtn.className = "owned";
+        if (r.locked) {
+          addBtn.disabled = true;
+          if (r.lockedReason) addBtn.dataset.tooltip = r.lockedReason;
+        } else if (r.addLabel) {
+          addBtn.dataset.tooltip = r.addLabel;
+        }
+        const icon = doc.createElement("i");
+        icon.className = `fa-solid ${r.locked ? "fa-check" : "fa-plus"}`;
+        icon.setAttribute("aria-hidden", "true");
+        addBtn.append(icon);
+        li.append(addBtn);
+      }
+      frag.append(li);
+    }
+    list.append(frag);
+    this._renderedRowCount = end;
+    return end - start;
   }
 
   /**
@@ -1086,13 +1342,21 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       const rows = [...this.element.querySelectorAll(".browser-list [data-uuid]")];
       // The first arrow from Search enters the list; an automatic preview is not a prior keyboard move.
       const current = ev.target === search ? -1 : rows.findIndex(row => row.dataset.uuid === this.selected);
+      if (
+        ev.key === "ArrowDown" &&
+        current >= rows.length - 5 &&
+        (this._renderedRowCount ?? 0) < (this._allRows?.length ?? 0)
+      ) {
+        this._appendMoreRows();
+      }
+      const nextRows = [...this.element.querySelectorAll(".browser-list [data-uuid]")];
       const index =
         current < 0
           ? ev.key === "ArrowDown"
             ? 0
-            : rows.length - 1
-          : Math.max(0, Math.min(rows.length - 1, current + (ev.key === "ArrowDown" ? 1 : -1)));
-      const row = rows[index];
+            : nextRows.length - 1
+          : Math.max(0, Math.min(nextRows.length - 1, current + (ev.key === "ArrowDown" ? 1 : -1)));
+      const row = nextRows[index];
       if (row) {
         this.selected = row.dataset.uuid;
         this.typedSinceSelect = false;
@@ -1152,11 +1416,37 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         if (this.rendered && !(lastPress > openedAt)) this.bringToFront?.();
       }, 120);
     }
+    const totalCount = context.totalRowCount ?? context.rows?.length ?? 0;
     if (context.rows)
-      announce(context.rows.length === 1 ? loc`1 result.` : loc`${context.rows.length} results.`, {
-        key: `browser:${this.id}:${JSON.stringify(this.filters)}:${context.rows.length}`
+      announce(totalCount === 1 ? loc`1 result.` : loc`${totalCount} results.`, {
+        key: `browser:${this.id}:${JSON.stringify(this.filters)}:${totalCount}`
       });
     this._stopOpeningInput();
+    if (this._pendingPreviewHydrate) {
+      const uuid = this._pendingPreviewHydrate;
+      this._pendingPreviewHydrate = null;
+      const schedule =
+        typeof globalThis.requestAnimationFrame === "function"
+          ? fn => globalThis.requestAnimationFrame(() => setTimeout(fn, 0))
+          : fn => setTimeout(fn, 0);
+      schedule(() => this._hydratePendingPreview(uuid).catch(() => null));
+    }
+    // Wire progressive row loading when scrolling near the end of `.browser-list-scroll`.
+    // Use `ev.currentTarget` (never capture `scrollBox` in `_onRender`'s closure scope) so replacing the
+    // `results` part does not retain the previous detached list subtree via `search` input closures.
+    const scrollBox = this.element?.querySelector?.(".browser-list-scroll");
+    if (scrollBox && !scrollBox.dataset.sc2ScrollLoad) {
+      scrollBox.dataset.sc2ScrollLoad = "true";
+      scrollBox.addEventListener(
+        "scroll",
+        ev => {
+          if ((this._renderedRowCount ?? 0) >= (this._allRows?.length ?? 0)) return;
+          const box = ev.currentTarget;
+          if (box.scrollTop + box.clientHeight >= box.scrollHeight - 250) this._appendMoreRows();
+        },
+        { passive: true }
+      );
+    }
     // A results-only redraw gets the same button treatment as a full one, scoped to the replaced parts only.
     if (options?.parts && !options.parts.includes("filters")) {
       for (const partName of options.parts) {

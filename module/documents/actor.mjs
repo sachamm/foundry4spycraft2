@@ -1,17 +1,12 @@
 import { encodeRollBalance } from "../rules/roll-ledger.mjs";
 /**
- * The Actor document. Its behaviour is split by workflow into module/documents/actor/*.mjs; each file adds its
- * methods through a mixin, so everything is still called as actor.method().
+ * The Actor document. Synchronous data-prep and sheet helpers stay eager via `ActorSyncCore` and `ActorProgression`;
+ * heavy async roll/action/combat mixins load on first invocation via `runtime-loader.mjs` / `runtime-mixins.mjs`.
  */
 import { standingBurnedAfter } from "../rules/standing.mjs";
 import { isResourceLock } from "../services/transactions.mjs";
-import { ActorRolls } from "./actor/rolls.mjs";
-import { ActorSkillRolls } from "./actor/skill-rolls.mjs";
-import { ActorAttackRolls } from "./actor/attack-rolls.mjs";
-import { ActorOutcomes } from "./actor/outcomes.mjs";
-import { ActorConditions } from "./actor/conditions.mjs";
-import { ActorActionDice } from "./actor/action-dice.mjs";
-import { ActorAbilities } from "./actor/abilities.mjs";
+import { ActorSyncCore } from "./actor/sync-core.mjs";
+import { installActorRuntimeProxies } from "./actor/runtime-loader.mjs";
 import {
   agentTokenDefaults,
   npcTokenDefaults,
@@ -21,7 +16,6 @@ import {
 } from "../rules/creation-defaults.mjs";
 import { primaryWriterFor } from "../writers.mjs";
 import { newAgentPoolMax, poolRules, POOL_MAX_FLAG } from "../rules/pool-max.mjs";
-import { ActorGear } from "./actor/gear.mjs";
 import { ActorProgression } from "./actor/progression.mjs";
 import { creationPolicyRecord, creationRole } from "../rules/creation-policy.mjs";
 import { currentCampaignRules } from "../rules/gc/campaign.mjs";
@@ -38,13 +32,7 @@ import { guardCounterConfiguration } from "../rules/manual-uses.mjs";
 /** The names each NPC had before its latest renames, newest first, kept on this client only. */
 const recentNames = new Map();
 
-export class SpycraftActor extends ActorRolls(
-  ActorSkillRolls(
-    ActorAttackRolls(
-      ActorOutcomes(ActorConditions(ActorActionDice(ActorAbilities(ActorGear(ActorProgression(Actor))))))
-    )
-  )
-) {
+export class SpycraftActor extends ActorSyncCore(ActorProgression(Actor)) {
   /** @override */
   prepareData() {
     this._npcHealthEffects = { vitality: 0, wounds: 0 };
@@ -79,6 +67,7 @@ export class SpycraftActor extends ActorRolls(
         }
       }
     }
+    this._sc2DerivedRev = (this._sc2DerivedRev ?? 0) + 1;
     // Current vitality, wounds and action dice follow their maximums, and any preparation can move one (an item, an
     // effect, a combat round, a teammate). module/apps/pool-max.mjs listens, checks after this preparation and
     // writes only on a change.
@@ -296,3 +285,5 @@ export class SpycraftActor extends ActorRolls(
     return [...(globalThis.game?.combats ?? [])].find(participates) ?? null;
   }
 }
+
+installActorRuntimeProxies(SpycraftActor);

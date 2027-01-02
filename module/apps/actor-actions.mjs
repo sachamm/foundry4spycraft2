@@ -3,7 +3,7 @@
  * here, not in the document mixins, so the documents layer does not import apps. The system entry point imports this
  * module, which adds the methods to SpycraftActor once; sheets and macros call them on the actor as before.
  */
-import { SpycraftActor } from "../documents/actor.mjs";
+import { getRegisteredActorClass } from "../documents/actor/runtime-loader.mjs";
 import {
   prepareAnalysisTaskPressure,
   applyAnalysisTaskPressureStress,
@@ -177,4 +177,5 @@ export function installActorActions(ActorClass) {
       Object.defineProperty(ActorClass.prototype, name, { value: method, writable: true, configurable: true });
 }
 
-installActorActions(SpycraftActor);
+const ActorClass = getRegisteredActorClass();
+if (ActorClass) installActorActions(ActorClass);

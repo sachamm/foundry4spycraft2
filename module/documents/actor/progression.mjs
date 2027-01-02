@@ -961,19 +961,16 @@ export const ActorProgression = Base =>
       if (toCreate.length) await this.createEmbeddedDocuments("Item", toCreate);
     }
 
-    /** Prerequisite check for an arbitrary feat/class document against this actor. */
-    checkPrerequisites(
-      tree,
-      {
-        classEntry = false,
-        temporary = false,
-        acquisitionSource = "",
-        featTree = "",
-        manualConfirmed = false,
-        excludeFeatId = null
-      } = {}
-    ) {
-      // Temporary feats only qualify temporary feats; virtual feats cannot qualify classes.
+    /**
+     * Build a reusable prerequisite evaluator for batch checks (e.g. Compendium Browser over hundreds of feats/classes)
+     * so `computeAgent` and prerequisite context construction run once instead of per catalog entry.
+     */
+    preparePrerequisiteEvaluator({
+      classEntry = false,
+      temporary = false,
+      acquisitionSource = "",
+      excludeFeatId = null
+    } = {}) {
       const feats = this.items.filter(
         i =>
           i.type === "feat" &&
@@ -990,9 +987,6 @@ export const ActorProgression = Base =>
       const featTrees = {};
       for (const f of feats) featTrees[f.system.tree] = (featTrees[f.system.tree] ?? 0) + 1;
       for (const f of virtual) featTrees[f.tree] = (featTrees[f.tree] ?? 0) + 1;
-      const skillRanks = Object.fromEntries(
-        Object.entries(this.system.skillTotals ?? {}).map(([k, v]) => [k, v.ranks])
-      );
       let contextSystem = this.system;
       const rebuild =
         classEntry ||
@@ -1036,47 +1030,76 @@ export const ActorProgression = Base =>
           featTrees[feat.tree] = (featTrees[feat.tree] ?? 0) + 1;
         }
       }
-      // A broken skill history only matters to prerequisites that read skill ranks.
-      if (contextSystem.skillPurchaseIssues?.length && prerequisitesUseSkills(tree))
-        return {
-          ok: false,
-          unmet: contextSystem.skillPurchaseIssues.map(issue => `Repair skill history: ${issue.message}`)
-        };
-      const ctx = prerequisiteContext(
-        contextSystem,
-        featNames,
-        featTrees,
-        rebuild
-          ? Object.fromEntries(
-              Object.entries(contextSystem.skillTotals ?? {}).map(([key, skill]) => [key, skill.ranks])
-            )
-          : skillRanks,
-        {
-          featTree: classEntry ? "" : featTree,
-          featChoices: feats.filter(
-            f =>
-              !rebuild ||
-              (f.system.granted && f.system.featKind !== "temporary") ||
-              contextSystem.featStatus?.[f.id]?.ok
-          )
-        }
+      const skillRanks = Object.fromEntries(
+        Object.entries(contextSystem.skillTotals ?? {}).map(([key, skill]) => [key, skill.ranks])
       );
-      if (acquisitionSource && !classEntry) {
-        const acquisition = featAcquisition(
-          {
-            id: excludeFeatId ?? "__preview__",
-            type: "feat",
-            system: { acquisitionSource, tree: featTree, acquiredAtLevel: this.system.level }
-          },
-          this.system.featAcquisitionSources ?? [],
-          this.items.filter(() => true),
-          { preview: true, campaignEffects: campaignCharacterEffects(this.system, currentCampaignRules().effects) }
-        );
-        if (!acquisition.ok) return { ok: false, unmet: [acquisition.reason] };
-        ctx.prerequisiteLevel = acquisition.effectiveLevel;
-        ctx.acquisitionLevel = this.system.level;
-      }
-      ctx.manualConfirmed = manualConfirmed;
-      return checkPrerequisites(tree, ctx);
+      const featChoices = feats.filter(
+        f => !rebuild || (f.system.granted && f.system.featKind !== "temporary") || contextSystem.featStatus?.[f.id]?.ok
+      );
+      const hasSkillIssues = !!contextSystem.skillPurchaseIssues?.length;
+      const skillIssueUnmet = hasSkillIssues
+        ? contextSystem.skillPurchaseIssues.map(issue => `Repair skill history: ${issue.message}`)
+        : null;
+      const allItems = acquisitionSource && !classEntry ? this.items.filter(() => true) : null;
+      const campEffects =
+        acquisitionSource && !classEntry ? campaignCharacterEffects(this.system, currentCampaignRules().effects) : null;
+      const ctxByTree = new Map();
+      const baseCtxFor = treeKey => {
+        const key = classEntry ? "" : (treeKey ?? "");
+        let ctx = ctxByTree.get(key);
+        if (!ctx) {
+          ctx = prerequisiteContext(contextSystem, featNames, featTrees, skillRanks, {
+            featTree: key,
+            featChoices
+          });
+          ctxByTree.set(key, ctx);
+        }
+        return ctx;
+      };
+      return (tree, { featTree = "", manualConfirmed = false } = {}) => {
+        if (hasSkillIssues && prerequisitesUseSkills(tree)) return { ok: false, unmet: skillIssueUnmet };
+        const base = baseCtxFor(featTree);
+        let ctx = base;
+        if (acquisitionSource && !classEntry) {
+          const acquisition = featAcquisition(
+            {
+              id: excludeFeatId ?? "__preview__",
+              type: "feat",
+              system: { acquisitionSource, tree: featTree, acquiredAtLevel: this.system.level }
+            },
+            this.system.featAcquisitionSources ?? [],
+            allItems,
+            { preview: true, campaignEffects: campEffects }
+          );
+          if (!acquisition.ok) return { ok: false, unmet: [acquisition.reason] };
+          ctx = {
+            ...base,
+            prerequisiteLevel: acquisition.effectiveLevel,
+            acquisitionLevel: this.system.level,
+            manualConfirmed
+          };
+        } else if (manualConfirmed) {
+          ctx = { ...base, manualConfirmed: true };
+        }
+        return checkPrerequisites(tree, ctx);
+      };
+    }
+
+    /** Prerequisite check for an arbitrary feat/class document against this actor. */
+    checkPrerequisites(
+      tree,
+      {
+        classEntry = false,
+        temporary = false,
+        acquisitionSource = "",
+        featTree = "",
+        manualConfirmed = false,
+        excludeFeatId = null
+      } = {}
+    ) {
+      return this.preparePrerequisiteEvaluator({ classEntry, temporary, acquisitionSource, excludeFeatId })(tree, {
+        featTree,
+        manualConfirmed
+      });
     }
   };

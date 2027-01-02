@@ -151,7 +151,7 @@ function textWithoutControls(element) {
   return clean(out);
 }
 
-function labelFor(control) {
+function labelFor(control, tableHeaders = null) {
   const explicit = control.getAttribute("aria-label");
   if (explicit) return clean(explicit);
   const labels = Array.from(control.labels ?? [])
@@ -163,17 +163,37 @@ function labelFor(control) {
   const group = control.closest(".form-group, .form-field, .field");
   const groupLabel = textWithoutControls(group?.querySelector("label"));
   if (groupLabel) return groupLabel;
-  if (control.matches("button, a, summary, [role=button], [role=tab]") && clean(control.textContent))
+  const tag = control.tagName;
+  if (
+    (tag === "BUTTON" ||
+      tag === "A" ||
+      tag === "SUMMARY" ||
+      control.getAttribute("role") === "button" ||
+      control.getAttribute("role") === "tab") &&
+    clean(control.textContent)
+  )
     return clean(control.textContent);
   const cell = control.closest("td");
   if (cell) {
-    const heading = cell.closest("table")?.querySelector("thead tr")?.children[cell.cellIndex];
-    const column = textWithoutControls(heading);
+    const table = cell.closest("table");
+    let cols = table && tableHeaders ? tableHeaders.get(table) : null;
+    if (table && !cols) {
+      const cells = table.querySelector("thead tr")?.children;
+      cols = cells ? Array.from(cells, textWithoutControls) : [];
+      tableHeaders?.set(table, cols);
+    }
+    const column = cols
+      ? (cols[cell.cellIndex] ?? "")
+      : textWithoutControls(table?.querySelector("thead tr")?.children[cell.cellIndex]);
     // Row headings often contain a roll button; its text still identifies the field's skill or ability.
     const row = clean(cell.parentElement?.querySelector("th, td:first-child")?.textContent);
     if (column) return row ? `${row}: ${column}` : column;
   }
-  if (control.matches('input[type="button"], input[type="submit"], input[type="reset"]') && clean(control.value))
+  if (
+    tag === "INPUT" &&
+    (control.type === "button" || control.type === "submit" || control.type === "reset") &&
+    clean(control.value)
+  )
     return clean(control.value);
   const placeholder = clean(control.getAttribute("placeholder"));
   if (placeholder) return placeholder;
@@ -289,11 +309,21 @@ export function buttonDisplay(control) {
 }
 
 function enhanceButtonIcon(control, label) {
+  if (!label) return;
+  const tag = control.tagName;
+  const role = control.getAttribute("role");
+  const actionAttr = control.dataset?.action;
   if (
-    !label ||
-    !control.matches('button, a[data-action], a[data-roll-control], [role="button"]') ||
+    !(
+      tag === "BUTTON" ||
+      (tag === "A" && (actionAttr !== undefined || control.hasAttribute("data-roll-control"))) ||
+      role === "button"
+    ) ||
     // Stat blocks and tab navigation carry information beyond their action name.
-    control.matches('.stat, [role="tab"], [data-action="tab"], .header-control')
+    control.classList?.contains("stat") ||
+    control.classList?.contains("header-control") ||
+    role === "tab" ||
+    actionAttr === "tab"
   )
     return;
   // Names and numbers are data; only action words are replaced or joined by a pictogram.
@@ -479,7 +509,10 @@ export function enhanceTooltips(root) {
   const controls = isSingleControl
     ? [root]
     : [...(root.matches?.(CONTROL) ? [root] : []), ...root.querySelectorAll(CONTROL)];
+  const tableHeaders = controls.length > 4 ? new WeakMap() : null;
   for (const control of controls) {
+    const sig = `${control.getAttribute("name") ?? ""}\0${control.dataset?.action ?? ""}\0${control.dataset?.rollControl ?? ""}\0${control.getAttribute("title") ?? ""}\0${control.getAttribute("data-tooltip") ?? ""}\0${control.getAttribute("data-tooltip-html") ?? ""}`;
+    if (control.dataset?.sc2TipDone === "1" && control._sc2TipSig === sig) continue;
     const tag = control.tagName;
     const isInput = tag === "INPUT";
     const inputType = isInput ? control.type : "";
@@ -493,7 +526,7 @@ export function enhanceTooltips(root) {
       isActionButton || (isInput && (inputType === "button" || inputType === "submit" || inputType === "reset"));
     // Capture the action name while text is still present, before replacing it with an icon.
     // Name controls even when they already have authored tooltips.
-    const label = labelFor(control);
+    const label = labelFor(control, tableHeaders);
     // Tooltips do not name form controls. Preserve real labels; supply a name only where one is missing.
     if (
       isFormField &&
@@ -535,12 +568,16 @@ export function enhanceTooltips(root) {
       control.removeAttribute("title");
     }
     // Preserve authored help and calculated rule breakdowns.
+    const stampDone = () => {
+      if (control.dataset) control.dataset.sc2TipDone = "1";
+      control._sc2TipSig = `${control.getAttribute("name") ?? ""}\0${control.dataset?.action ?? ""}\0${control.dataset?.rollControl ?? ""}\0${control.getAttribute("title") ?? ""}\0${control.getAttribute("data-tooltip") ?? ""}\0${control.getAttribute("data-tooltip-html") ?? ""}`;
+    };
     if (
       control.hasAttribute("title") ||
       control.hasAttribute("data-tooltip") ||
       control.hasAttribute("data-tooltip-html")
     ) {
-      if (control.dataset) control.dataset.sc2TipDone = "1";
+      stampDone();
       continue;
     }
     const group = control.closest(".form-group, .form-field, .field");
@@ -566,13 +603,13 @@ export function enhanceTooltips(root) {
       step: control.getAttribute("step")
     });
     if (!text) {
-      if (control.dataset) control.dataset.sc2TipDone = "1";
+      stampDone();
       continue;
     }
     // A section's heading is its own name: a tooltip or description made from its words (title and note run
     // together) says nothing new.
     if (tag === "SUMMARY") {
-      if (control.dataset) control.dataset.sc2TipDone = "1";
+      stampDone();
       continue;
     }
     // Nor does help that only repeats the words a button or tab already shows.
@@ -581,7 +618,7 @@ export function enhanceTooltips(root) {
         ? bare(text) === bare(label)
         : repeatsVisibleLabel(control, text)
     ) {
-      if (control.dataset) control.dataset.sc2TipDone = "1";
+      stampDone();
       continue;
     }
     control.setAttribute("data-tooltip", text);
@@ -589,7 +626,7 @@ export function enhanceTooltips(root) {
     referenceTooltip(control);
     // Field guidance remains available to assistive technology without a native hover popup.
     if (!control.hasAttribute("aria-description")) control.setAttribute("aria-description", text);
-    if (control.dataset) control.dataset.sc2TipDone = "1";
+    stampDone();
   }
 }
 
@@ -711,6 +748,17 @@ export function suppressedAfterPress(anchor) {
  * Hover help never outlives its control: it goes when the pointer or the focus leaves the control, and when the
  * control is redrawn or deleted from under it.
  */
+const tooltipWatchers = new Map();
+let tooltipManagerWrapped = false;
+
+function syncTooltipWatchers(activeAnchor) {
+  for (const watcher of tooltipWatchers.values()) {
+    const activeHere =
+      !!activeAnchor && (!watcher.doc || !activeAnchor.ownerDocument || activeAnchor.ownerDocument === watcher.doc);
+    watcher.setActive(activeHere);
+  }
+}
+
 export function dismissStaleTooltips(doc = globalThis.document, { signal } = {}) {
   const tooltip = () => globalThis.game?.tooltip;
   const win = doc?.defaultView ?? globalThis.window;
@@ -791,18 +839,16 @@ export function dismissStaleTooltips(doc = globalThis.document, { signal } = {})
       ? win.MutationObserver
       : globalThis.MutationObserver;
   let observer = null;
+  let observing = false;
   if (Observer && doc?.body) {
     const candidate = new Observer(() => {
       if (tooltip()?.element?.isConnected === false) tooltip().deactivate?.();
     });
-    if (typeof candidate?.observe === "function") {
-      observer = candidate;
-      observer.observe(doc.body, { childList: true, subtree: true });
-    }
+    if (typeof candidate?.observe === "function") observer = candidate;
   }
   const setInt = win?.setInterval?.bind(win) ?? setInterval;
   const clearInt = win?.clearInterval?.bind(win) ?? clearInterval;
-  const intervalId = setInt(() => {
+  const checkStale = () => {
     const anchor = tooltip()?.element;
     if (!anchor) return;
     if (doc && anchor.ownerDocument && anchor.ownerDocument !== doc) return;
@@ -815,12 +861,36 @@ export function dismissStaleTooltips(doc = globalThis.document, { signal } = {})
       (typeof shown === "string" && text !== undefined && shown !== text)
     )
       tooltip().deactivate?.();
-  }, 400);
+  };
+  let intervalId = null;
+  const setActive = active => {
+    if (active) {
+      if (observer && !observing && doc?.body) {
+        observer.observe(doc.body, { childList: true, subtree: true });
+        observing = true;
+      }
+      if (intervalId === null) intervalId = setInt(checkStale, 400);
+    } else {
+      if (observer && observing) {
+        observer.disconnect();
+        observing = false;
+      }
+      if (intervalId !== null) {
+        clearInt(intervalId);
+        intervalId = null;
+      }
+    }
+  };
+  const watcher = { doc, setActive };
+  const watcherKey = doc ?? Symbol("doc");
+  tooltipWatchers.set(watcherKey, watcher);
+  // Start active if tooltip manager is not wrapped (standalone tests) or if a tooltip is currently shown.
+  if (!tooltipManagerWrapped || tooltip()?.element) setActive(true);
   signal?.addEventListener?.(
     "abort",
     () => {
-      observer?.disconnect?.();
-      clearInt(intervalId);
+      setActive(false);
+      tooltipWatchers.delete(watcherKey);
       clearKeyboardFns.delete(clearKeyboard);
       if (doc) heldByDoc.delete(doc);
     },
@@ -836,6 +906,8 @@ export function dismissStaleTooltips(doc = globalThis.document, { signal } = {})
 export function hideDismissedTooltips(manager = globalThis.game?.tooltip) {
   if (!manager || manager._sc2Hiding) return false;
   manager._sc2Hiding = true;
+  tooltipManagerWrapped = true;
+  syncTooltipWatchers(manager.element ?? null);
   const panel = anchor =>
     manager.tooltip ??
     anchor?.ownerDocument?.getElementById?.("tooltip") ??
@@ -852,6 +924,7 @@ export function hideDismissedTooltips(manager = globalThis.game?.tooltip) {
     // The help as it was raised: a control whose help text changes under it (a fixed warning) drops the old one.
     const anchor = args[0];
     manager._sc2Shown = anchor?.dataset ? (anchor.dataset.tooltip ?? anchor.dataset.tooltipHtml ?? null) : null;
+    syncTooltipWatchers(manager.element ?? anchor);
     // Lifted after Foundry's own work, which may dismiss the last help first.
     const element = panel(anchor);
     if (element?.style) element.style.visibility = "";
@@ -860,6 +933,7 @@ export function hideDismissedTooltips(manager = globalThis.game?.tooltip) {
   manager.deactivate = function (...args) {
     const anchor = manager.element;
     const result = deactivate.apply(this, args);
+    syncTooltipWatchers(null);
     const element = panel(anchor);
     if (element?.style) element.style.visibility = "hidden";
     return result;

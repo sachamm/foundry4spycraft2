@@ -5,6 +5,8 @@ export function keepOnScreen(form) {
   if (!app?.getBoundingClientRect || !view) return;
   const notices = form.ownerDocument.querySelectorAll("#notifications .notification");
   const hadPrevious = Object.hasOwn(app.dataset, "sc2PreviousMaxHeight");
+  // Fast path: when no notifications are present and we never capped maxHeight, check only viewport overflow
+  // using a single layout read batch before any style writes.
   const box = app.getBoundingClientRect();
   let bottom = view.innerHeight - 8;
   for (const notice of notices) {
@@ -25,35 +27,20 @@ export function keepOnScreen(form) {
   const prevMax = app.style.maxHeight;
   let nextMaxStyle = prevMax;
   let clearPrev = false;
-  let grew = false;
   if (bottom < view.innerHeight - 8) {
-    if (!hadPrevious) app.dataset.sc2PreviousMaxHeight = prevMax;
     const nextMax = Math.max(80, bottom - 8);
     nextMaxStyle = `${nextMax}px`;
-    const prevPx = parseFloat(prevMax);
-    if (Number.isFinite(prevPx) && nextMax > prevPx) grew = true;
   } else if (hadPrevious) {
     nextMaxStyle = app.dataset.sc2PreviousMaxHeight;
     clearPrev = true;
-    grew = true;
   }
-  const maxChanged = app.style.maxHeight !== nextMaxStyle;
+  const maxChanged = prevMax !== nextMaxStyle;
+  // All DOM writes happen together AFTER reads; only re-measure when maxHeight actually changed (notices moved/cleared).
+  if (bottom < view.innerHeight - 8 && !hadPrevious) app.dataset.sc2PreviousMaxHeight = prevMax;
   if (maxChanged) app.style.maxHeight = nextMaxStyle;
   if (clearPrev) delete app.dataset.sc2PreviousMaxHeight;
-  let estHeight = box.height;
-  let estBottom = box.bottom;
-  if (grew && maxChanged) {
-    const resized = app.getBoundingClientRect();
-    estHeight = resized.height;
-    estBottom = resized.bottom;
-  } else if (maxChanged) {
-    const nextPx = parseFloat(nextMaxStyle);
-    if (Number.isFinite(nextPx) && estHeight > nextPx) {
-      estHeight = nextPx;
-      estBottom = box.top + estHeight;
-    }
-  }
-  const nextTop = estBottom > bottom ? `${Math.max(8, bottom - estHeight)}px` : null;
+  const finalBox = maxChanged ? app.getBoundingClientRect() : box;
+  const nextTop = finalBox.bottom > bottom ? `${Math.max(8, bottom - finalBox.height)}px` : null;
   if (nextTop !== null && app.style.top !== nextTop) app.style.top = nextTop;
 }
 

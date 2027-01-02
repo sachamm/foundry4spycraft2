@@ -124,10 +124,10 @@ test("the app-layer contributor list keeps the rolls layer's registration order"
     .filter(path => !path.startsWith("./"));
   assert.deepEqual(apps, rolls, "List the module in both files, in the same place.");
   assert.ok(
-    readFileSync(new URL("../spycraft2.mjs", import.meta.url), "utf8").startsWith(
-      'import "./module/apps/roll-contributors.mjs";'
-    ),
-    "The entry point imports the contributor list first, so its order is the registration order."
+    readFileSync(new URL("../module/sheets/lazy-ui.mjs", import.meta.url), "utf8")
+      .split("\n")
+      .find(line => line.startsWith("import ")) === 'import "../apps/roll-contributors.mjs";',
+    "The lazy runtime chunk imports the contributor list first, so its order is the registration order."
   );
 });
 
