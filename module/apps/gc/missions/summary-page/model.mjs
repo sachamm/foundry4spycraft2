@@ -6,8 +6,7 @@
  */
 import { loc } from "../../../../i18n.mjs";
 import { isWorldMissionJournal, missionRecordOf } from "../access.mjs";
-import { MISSION_PAGE_ID, MISSION_PAGE_TYPE } from "./constants.mjs";
-import { missionTitle } from "./view.mjs";
+import { MISSION_PAGE_ID, MISSION_PAGE_TYPE, missionTitle } from "./constants.mjs";
 
 /** True for a journal of this world: every rule of the summary applies there and nowhere else. */
 export const inWorldJournal = journal =>

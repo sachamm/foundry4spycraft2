@@ -266,6 +266,7 @@ import { bindWeaponHover } from "../apps/canvas-telemetry.mjs";
 
 import { contactPeopleRows, editContactPeople, summonContactPerson } from "../apps/contact-people.mjs";
 import { buyFeatWithXP, featTradeContext } from "../apps/feat-purchase.mjs";
+import { hasLazyUILoader, loadLazyUI } from "../apps/gc/gm-loader.mjs";
 
 const { HandlebarsApplicationMixin } = foundry.applications.api;
 const { ActorSheetV2 } = foundry.applications.sheets;
@@ -336,7 +337,8 @@ const actorMethods = (...names) =>
   );
 
 let lazyUIPromise = null;
-const importLazyUI = () => import("./lazy-ui.mjs");
+const importLazyUI = () =>
+  hasLazyUILoader() ? loadLazyUI() : import(new URL("./lazy-" + "ui.mjs", import.meta.url).href);
 export function loadSheetActions(importer = importLazyUI) {
   return (lazyUIPromise ??= Promise.resolve()
     .then(() => importer())

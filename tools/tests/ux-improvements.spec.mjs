@@ -43,6 +43,12 @@ const browserSource = data(
       'import { weaponKind } from "../rules/item-order.mjs";',
       'const weaponKind = system => ({ proficiency: system?.proficiency ?? "", proficiencyLabel: "", category: "", label: "", rank: 0 });'
     )
+    .replace('import { ensureTemplates } from "../templates/registry.mjs";', "const ensureTemplates = async () => {};")
+    .replace(
+      'import { fastUpdatePosition } from "./window-position.mjs";',
+      "const fastUpdatePosition = (_app, pos, fb) => fb(pos);"
+    )
+    .replace('"./browser-init.mjs"', JSON.stringify(uiModuleUrl("module/apps/browser-init.mjs")))
     .replace('"../i18n.mjs"', JSON.stringify(i18n))
 );
 const tooltips = uiModuleUrl("module/apps/ui-tooltips.mjs");

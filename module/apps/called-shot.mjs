@@ -417,8 +417,9 @@ export function handleTokenMoveStances(token, changed, options = {}) {
   }
 }
 globalThis.Hooks?.on?.("updateToken", handleTokenMoveStances);
-// Revalidate persisted Aim/Brace on load after a client reload (world actors and unlinked token actors).
-globalThis.Hooks?.once?.("ready", () => {
+// Revalidate persisted Aim/Brace on load after a client reload (world actors and unlinked token actors),
+// running immediately when this module loads lazily after Foundry's `ready` hook has already fired.
+const runAimBraceReloadCheck = () => {
   const tokens = [...(globalThis.canvas?.tokens?.placeables ?? [])];
   const sceneActors = [...(globalThis.game?.scenes ?? [])].flatMap(s =>
     [...(s?.tokens ?? [])].map(t => t?.actor).filter(Boolean)
@@ -433,7 +434,9 @@ globalThis.Hooks?.once?.("ready", () => {
       }
     }
   }
-});
+};
+if (globalThis.game?.ready) runAimBraceReloadCheck();
+else globalThis.Hooks?.once?.("ready", runAimBraceReloadCheck);
 // The aimer moving does not end Aim (p.354): only the target moving more than 5 ft. does.
 
 // Card buttons that wait on a GC (a player's Count change) say so while none is connected: a GC joining or leaving

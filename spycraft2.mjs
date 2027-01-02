@@ -1,13 +1,11 @@
-import "./module/apps/roll-contributors.mjs";
 import "./module/apps/actor-actions-lazy.mjs";
-import "./module/apps/actor-workflows.mjs";
+import "./module/apps/actor-workflows-core.mjs";
 import { setActorPromptLoader } from "./module/documents/actor/prompts.mjs";
+import { setActorRuntimeHook } from "./module/documents/actor/runtime-loader.mjs";
 import { installUndo } from "./module/apps/undo.mjs";
-import "./module/apps/directed-checks.mjs";
 import { installIdentitySpeaker } from "./module/apps/flawless-identity.mjs";
 import { installTokenNumbers } from "./module/apps/token-labels.mjs";
 import { installTokenMovement } from "./module/apps/token-movement.mjs";
-import { nextTurnAllowed } from "./module/apps/gc/console-turn.mjs";
 import { installNpcImport } from "./module/apps/npc-import.mjs";
 import { installCheckRequests } from "./module/apps/gc/request-check-init.mjs";
 import { installOpenRollCue } from "./module/sheets/rail-dice.mjs";
@@ -28,7 +26,7 @@ import { installFuriousStanceHooks } from "./module/apps/furious-stance.mjs";
 import { installCombatStanceHooks } from "./module/apps/combat-stance.mjs";
 import { installFallingTimeHooks } from "./module/apps/falling-time.mjs";
 import { installShakenInitiativeHooks, shakenCombatantClass } from "./module/apps/shaken-initiative.mjs";
-import { rollPipeline } from "./module/rolls/index.mjs";
+import { rollPipeline } from "./module/rules/roll-pipeline.mjs";
 import { registerMissionChoices } from "./module/apps/gc/missions/choices.mjs";
 import { setConsoleLoader } from "./module/apps/gc/missions/console/registry.mjs";
 import { registerConsoleKeybindings } from "./module/apps/gc/missions/console/console-keys.mjs";
@@ -101,7 +99,7 @@ import {
   syncConflictSecrets
 } from "./module/apps/gc/state.mjs";
 import { registerGCClientSecrets } from "./module/apps/gc/client-secrets.mjs";
-import { registerOperationJournal, migrateOperationJournal } from "./module/services/operation-journal.mjs";
+import { registerOperationJournal } from "./module/services/operation-journal-init.mjs";
 import { registerLazyGCConsoleTab, renderGCConsole } from "./module/apps/gc/console-tab.mjs";
 import {
   placedName,
@@ -123,30 +121,30 @@ import {
   rollGroupInitiative,
   surpriseRoundDialog
 } from "./module/apps/gc/combat.mjs";
-import { rollNpcSkill, npcDamageSave, resetDamageTrack, manageDisposition } from "./module/apps/gc/npc-play.mjs";
-import { registerMissionSummaryPage } from "./module/apps/gc/missions/summary-page/index.mjs";
+import { registerMissionSummaryPage } from "./module/apps/gc/missions/summary-page/register-lazy.mjs";
 import "./module/apps/gc/missions/console/wrapup/report-card-hooks.mjs";
 import * as dataModels from "./module/data/_module.mjs";
 import { SpycraftActor } from "./module/documents/actor.mjs";
 import { SpycraftItem } from "./module/documents/item.mjs";
 import { drainedActiveEffectClass } from "./module/rules/drained-effects.mjs";
-import { SpycraftAgentSheet, SpycraftNpcSheet, hudActionsFor, aimUnavailable } from "./module/sheets/actor-sheet.mjs";
-import { SpycraftItemSheet } from "./module/sheets/item-sheet.mjs";
-import { SpycraftVehicleSheet } from "./module/sheets/vehicle-sheet.mjs";
-import * as vehiclePlay from "./module/apps/vehicle-play.mjs";
-import { SpycraftBrowser, registerBrowserIndexHooks, registerBrowserSettings } from "./module/apps/browser.mjs";
+import { createLazySheets } from "./module/sheets/lazy-sheets.mjs";
+import { registerBrowserIndexHooks, registerBrowserSettings } from "./module/apps/browser-init.mjs";
 let lazyUIPromise = null;
 const loadLazyUI = () =>
-  (lazyUIPromise ??= import("./module/sheets/lazy-ui.mjs").catch(error => {
-    lazyUIPromise = null;
-    throw error;
-  }));
+  (lazyUIPromise ??= Promise.resolve()
+    .then(() => import("./module/sheets/lazy-ui.mjs"))
+    .catch(error => {
+      lazyUIPromise = null;
+      throw error;
+    }));
 let gmBootstrapPromise = null;
 const loadGM = () =>
-  (gmBootstrapPromise ??= import("./module/apps/gc/missions/gm-bootstrap.mjs").catch(error => {
-    gmBootstrapPromise = null;
-    throw error;
-  }));
+  (gmBootstrapPromise ??= Promise.resolve()
+    .then(() => import("./module/apps/gc/missions/gm-bootstrap.mjs"))
+    .catch(error => {
+      gmBootstrapPromise = null;
+      throw error;
+    }));
 const loadGMReady = async () => {
   const mod = await loadGM();
   await game.spycraft2ReadyUpgradeGC?.();
@@ -157,7 +155,6 @@ import { evaluate, renderTemplate } from "./module/rules/formula.mjs";
 import { checkPrerequisites, describe } from "./module/rules/prerequisites.mjs";
 import { loc, locKey } from "./module/i18n.mjs";
 import { registerSystemHelpers } from "./module/handlebars-helpers.mjs";
-import { loadRollDialogTemplates } from "./module/rolls/dialog-templates.mjs";
 import { localizeConfig } from "./module/i18n-data.mjs";
 import { registerErrorNotices } from "./module/error-notices.mjs";
 import * as gameClock from "./module/apps/game-clock.mjs";
@@ -175,6 +172,7 @@ import { installCharacterOwnership, newAgentForPlayer } from "./module/apps/char
 import { installTokenLinks } from "./module/apps/token-links.mjs";
 import { installConditionTimeLimit } from "./module/apps/condition-time-limit.mjs";
 import { installTokenHud } from "./module/apps/token-hud-init.mjs";
+import { installIdlePrewarm } from "./module/apps/idle-prewarm.mjs";
 import { installCanvasTelemetry } from "./module/apps/canvas-telemetry.mjs";
 import { SYSTEM_STATUSES, buildSystemStatusEffects } from "./module/rules/system-statuses.mjs";
 
@@ -225,6 +223,7 @@ Hooks.once("init", () => {
   Hooks.on("canvasReady", () => redrawFor());
   CONFIG.SPYCRAFT = SPYCRAFT;
   setActorPromptLoader(loadLazyUI);
+  setActorRuntimeHook(loadLazyUI);
   setRelayLoader(async () => {
     await loadLazyUI();
     if (game.user?.isGM) await loadGM();
@@ -378,7 +377,7 @@ Hooks.once("init", () => {
   // One GC reads the Strategies another keeps hidden in their browser: sent to that GC's client alone.
   CONFIG.queries[SECRETS_QUERY] = answerSecretsQuery;
   registerGCClientSecrets();
-  registerOperationJournal();
+  registerOperationJournal(globalThis.game, globalThis.CONFIG, { loadLazyUI });
   registerMapSettings();
   registerBrowserSettings();
   registerBrowserIndexHooks();
@@ -399,7 +398,8 @@ Hooks.once("init", () => {
   installCharacterOwnership();
   installTokenLinks();
   installConditionTimeLimit();
-  installTokenHud({ hudActionsFor, aimUnavailable });
+  installTokenHud();
+  installIdlePrewarm();
   installTurnCue();
   installPendingCardCue({
     primaryStep: primaryCardStep,
@@ -414,10 +414,12 @@ Hooks.once("init", () => {
       if (app?.element?.classList?.contains?.("spycraft2") || hook === "closeApplicationV2")
         globalThis.game?.tooltip?.deactivate?.();
     });
-  installHotbar({ hudActionsFor });
+  installHotbar();
   registerAutomaticFluidSetting();
   installRoundStateEffects();
-  CONFIG.Combat.documentClass = fluidCombatClass(CONFIG.Combat.documentClass, { canAdvance: nextTurnAllowed });
+  CONFIG.Combat.documentClass = fluidCombatClass(CONFIG.Combat.documentClass, {
+    canAdvance: (combat, opts) => loadLazyUI().then(mod => mod.consoleTurn.nextTurnAllowed(combat, opts))
+  });
   installFluidInitiativeHooks();
   installGCRulingMenu();
   installLateInitiative();
@@ -492,6 +494,17 @@ Hooks.once("init", () => {
     applySessionDiceAdjustments: (...args) => loadGM().then(mod => mod.gcMission.applySessionDiceAdjustments(...args)),
     awardStanding: (...args) => loadGM().then(mod => mod.gcMission.awardStanding(...args))
   };
+  const { SpycraftAgentSheet, SpycraftNpcSheet, SpycraftVehicleSheet, SpycraftItemSheet, SpycraftBrowser } =
+    createLazySheets(loadLazyUI);
+  const lazyVehicles = new Proxy(
+    {},
+    {
+      get(_target, prop) {
+        if (typeof prop !== "string" || prop === "then") return undefined;
+        return (...args) => loadLazyUI().then(mod => mod.vehiclePlay[prop](...args));
+      }
+    }
+  );
   game.spycraft2 = {
     gc: {
       open: openGCConsole,
@@ -513,10 +526,10 @@ Hooks.once("init", () => {
         manage: (...args) => loadGM().then(mod => mod.manageConflict(...args))
       },
       npc: {
-        rollSkill: rollNpcSkill,
-        damageSave: npcDamageSave,
-        resetDamage: resetDamageTrack,
-        disposition: manageDisposition
+        rollSkill: (...args) => loadLazyUI().then(mod => mod.npcPlay.rollNpcSkill(...args)),
+        damageSave: (...args) => loadLazyUI().then(mod => mod.npcPlay.npcDamageSave(...args)),
+        resetDamage: (...args) => loadLazyUI().then(mod => mod.npcPlay.resetDamageTrack(...args)),
+        disposition: (...args) => loadLazyUI().then(mod => mod.npcPlay.manageDisposition(...args))
       },
       campaign: { qualities: qualitiesInForce, effects: currentCampaignEffects },
       tables: lazyGcTables,
@@ -538,7 +551,7 @@ Hooks.once("init", () => {
     rules: { evaluate, renderTemplate, checkPrerequisites, describe },
     rollPipeline,
     rollFromMacro,
-    vehicles: vehiclePlay,
+    vehicles: lazyVehicles,
     askGC,
     clock: {
       open: gameClock.openGameClock,
@@ -551,15 +564,10 @@ Hooks.once("init", () => {
     }
   };
 
-  // Preserve Foundry sheet/application/document constructor names under release minification so Foundry v14's
-  // sheet registration IDs and `render<ClassName>` lifecycle hooks keep stable identities without global keepNames bloat.
+  // Preserve Foundry document & browser constructor names under release minification (lazy sheet classes are named on creation).
   for (const [cls, name] of [
     [SpycraftActor, "SpycraftActor"],
     [SpycraftItem, "SpycraftItem"],
-    [SpycraftAgentSheet, "SpycraftAgentSheet"],
-    [SpycraftNpcSheet, "SpycraftNpcSheet"],
-    [SpycraftVehicleSheet, "SpycraftVehicleSheet"],
-    [SpycraftItemSheet, "SpycraftItemSheet"],
     [SpycraftBrowser, "SpycraftBrowser"]
   ]) {
     if (cls.name !== name) Object.defineProperty(cls, "name", { value: name, configurable: true });
@@ -583,17 +591,8 @@ Hooks.once("init", () => {
   });
   Items.registerSheet("spycraft2", SpycraftItemSheet, { makeDefault: true, label: "SPYCRAFT.Sheet.Item" });
 
-  // Partials are loaded by the sheet part that uses them (PARTS.x.templates), when that sheet first renders.
+  // Partials are precompiled and registered lazily by each sheet's _preRender before Handlebars runs.
   registerSystemHelpers(Handlebars);
-  // Roll dialog templates compile lazily on first sheet render or before the first roll dialog opens, avoiding
-  // eager WebSocket template fetches during world startup.
-  const warmRollTemplates = () => {
-    loadRollDialogTemplates().catch(error =>
-      console.error(loc`Field Agent's Handbook | Roll dialog templates failed to load`, error)
-    );
-  };
-  Hooks.once("renderSpycraftAgentSheet", warmRollTemplates);
-  Hooks.once("renderSpycraftNpcSheet", warmRollTemplates);
 });
 
 // Buttons under posted checks come from roll pipeline contributors (module/apps/chat-controls.mjs), followed in
@@ -761,7 +760,8 @@ Hooks.once("ready", async () => {
       );
     }
     try {
-      await migrateOperationJournal();
+      const { operationJournal } = await loadLazyUI();
+      await operationJournal.migrateOperationJournal();
     } catch (error) {
       console.error(loc`Field Agent's Handbook | Operation journal cleanup failed`, error);
     }

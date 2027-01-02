@@ -11,6 +11,7 @@ import { termMeans } from "../../../glossary.mjs";
 import { summaryFacts, withAnchors } from "./context.mjs";
 import { missionSummaryView } from "./view.mjs";
 import { bindConsoleButton, openMissionConsole } from "./console-button.mjs";
+import { ensureTemplates } from "../../../../templates/registry.mjs";
 
 export { bindConsoleButton, openMissionConsole };
 
@@ -74,6 +75,11 @@ export function missionSummarySheetClass(
     /** No pencil over the page: it has nothing to edit. The contents list's Edit still opens the edit window. */
     get isEditable() {
       return this.isView ? false : super.isEditable;
+    }
+
+    async _preRender(context, options) {
+      await ensureTemplates(Object.values(SUMMARY_TEMPLATES));
+      await super._preRender(context, options);
     }
 
     async _prepareContentContext(context, options) {

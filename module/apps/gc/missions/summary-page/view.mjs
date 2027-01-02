@@ -30,7 +30,8 @@
  *   legacyPage           { uuid, name }: an older record's written page
  */
 import { countNoun, loc } from "../../../../i18n.mjs";
-import { MISSION_PAGE_TYPE, OWNERSHIP } from "./constants.mjs";
+import { MISSION_PAGE_TYPE, OWNERSHIP, missionTitle } from "./constants.mjs";
+export { missionTitle };
 import { rowState as effectiveRowState } from "../counts.mjs";
 import { dateLabel, missionDatesLabel } from "../dates.mjs";
 
@@ -82,12 +83,6 @@ const STATE_CHIPS = () => ({
   ended: loc`ENDED`,
   filed: loc`FILED`
 });
-
-/** "Paper Moon (PM)". */
-export function missionTitle(record, journal) {
-  const name = journal?.name || record?.name || loc`Unnamed mission`;
-  return record?.code ? `${name} (${record.code})` : name;
-}
 
 /** Story scenes in plan order, each with its id, its plan number and its two names (design 2). */
 export function storyScenesOf(record) {

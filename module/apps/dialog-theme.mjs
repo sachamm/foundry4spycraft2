@@ -424,15 +424,33 @@ function attachDialogToggleListener(doc) {
   );
 }
 
+function syncOpenDialogBodyClass(doc = globalThis.document) {
+  const body = doc?.body;
+  if (!body?.classList) return;
+  const open = Boolean(body.querySelector?.(":is(.application.dialog, .sc2-dialog):not([hidden], dialog:not([open]))"));
+  body.classList.toggle("sc2-dialog-open", open);
+}
+
 export function installDialogThemeHooks() {
   Hooks.on("renderDialogV2", (dialog, ...rest) => {
     if (dialog?.element?.ownerDocument) attachDialogToggleListener(dialog.element.ownerDocument);
-    return themeSystemDialog(dialog, ...rest);
+    const res = themeSystemDialog(dialog, ...rest);
+    syncOpenDialogBodyClass(dialog?.element?.ownerDocument);
+    return res;
   });
   // A tooltip left from the control that opened a window would cover the window's fields: it goes as a window opens.
   Hooks.on("renderApplicationV2", (app, element, context, options) => {
     if (options?.isFirstRender) globalThis.game?.tooltip?.deactivate?.();
+    if (element?.classList?.contains?.("dialog") || element?.classList?.contains?.("sc2-dialog"))
+      syncOpenDialogBodyClass(element.ownerDocument);
   });
+  Hooks.on("closeApplicationV2", app => {
+    const el = app?.element;
+    if (!el || el.classList?.contains?.("dialog") || el.classList?.contains?.("sc2-dialog"))
+      syncOpenDialogBodyClass(el?.ownerDocument);
+  });
+  Hooks.on("renderDialog", (_app, html) => syncOpenDialogBodyClass(html?.[0]?.ownerDocument ?? html?.ownerDocument));
+  Hooks.on("closeDialog", (_app, html) => syncOpenDialogBodyClass(html?.[0]?.ownerDocument ?? html?.ownerDocument));
   attachDialogToggleListener(globalThis.document);
 }
 
