@@ -583,7 +583,7 @@ function resolveGCRequestedBonus(actor, request) {
     try {
       const planned = resolveSkillCheck(actor.system, request.skill, checkDef, {
         secret: true,
-        ...(request.mode === "passive" ? { customMode: "Passive" } : {}),
+        ...(request.mode === "passive" ? { customMode: "Passive", synergySkill: "none" } : {}),
         ...(request.mode === "secret" ? { customMode: "Secret" } : {}),
         ...(request.ability ? { ability: request.ability } : {}),
         ...(request.focus ? { focus: request.focus } : {})
@@ -593,9 +593,11 @@ function resolveGCRequestedBonus(actor, request) {
       }
       if (planned?.refusal) return { refusal: planned.refusal };
       if (planned && Number.isFinite(planned.total)) {
+        const synergyBonus = Number(planned.synergyBonus ?? planned.synergy) || 0;
+        const passive = request.mode === "passive";
         return {
-          bonus: planned.total,
-          synergy: Number(planned.synergyBonus ?? planned.synergy) || 0,
+          bonus: passive ? planned.total - synergyBonus : planned.total,
+          synergy: passive ? 0 : synergyBonus,
           cap: Number.isFinite(planned.cap) ? planned.cap : null,
           threat: planned.threat ?? 20,
           error: planned.error ?? 1

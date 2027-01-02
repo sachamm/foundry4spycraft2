@@ -389,6 +389,7 @@ function renderHud(app, root, handlers, current, redraw, palette) {
     const label = Number.isFinite(row?.total) ? `${skill.name} ${signed(row.total)}` : skill.name;
     const item = control(parent, label, (e, b) => run("rollSkill", e, b), unavailable);
     item.dataset.skill = key;
+    item.dataset.source = "hud";
     item.addEventListener("contextmenu", event => {
       event.preventDefault();
       event.stopPropagation();

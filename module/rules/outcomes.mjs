@@ -35,13 +35,13 @@ export function adjudicateCheck(check, succeeded) {
   if ((check.criticalFailure && succeeded) || (check.criticalSuccess && !succeeded))
     throw new Refusal(loc`Resolve the activated critical result before changing this outcome.`);
   const priv = resolvePrivateNpcCaps(check);
-  const cap = Object.hasOwn(check, "boostCap") ? check.boostCap : (check.cap ?? priv?.cap ?? null);
-  const ceiling = check.resultCeiling ?? priv?.resultCeiling ?? null;
-  if (check.npcPrivateKey && check.capped === true && cap === null && ceiling === null) {
+  if (check.npcPrivateKey && !priv) {
     throw new Refusal(
-      loc`Private NPC cap record is unavailable; reload the NPC record before adjudicating this capped roll.`
+      loc`Private NPC cap record is unavailable; reload the NPC record before adjudicating this check.`
     );
   }
+  const cap = Object.hasOwn(check, "boostCap") ? check.boostCap : (check.cap ?? priv?.cap ?? null);
+  const ceiling = check.resultCeiling ?? priv?.resultCeiling ?? null;
   const result = resolveSkillResult(check.rawTotal, check.naturalDie, {
     cap,
     threat: check.threat ?? 0,

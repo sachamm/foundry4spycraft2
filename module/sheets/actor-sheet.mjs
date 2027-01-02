@@ -4003,12 +4003,17 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       actor: this.actor,
       skillKey,
       anchor,
-      onSelect: ({ check, quick }) => {
+      onSelect: ({ check, quick, anchor: liveAnchor }) => {
+        const resolvedAnchor =
+          (liveAnchor?.isConnected ? liveAnchor : null) ??
+          this.element?.querySelector?.(`[data-action="rollSkill"][data-skill="${skillKey}"]`) ??
+          this.element?.querySelector?.(`[data-action="openSkillMenu"][data-skill="${skillKey}"]`) ??
+          anchor;
         this._runSkillRoll(skillKey, null, {
           check: quick ? check.id : undefined,
           initialCheck: check.id,
           quick,
-          anchor,
+          anchor: resolvedAnchor,
           source: "play"
         });
       }

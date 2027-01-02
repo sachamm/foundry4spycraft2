@@ -477,7 +477,7 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
         gearStatusEl.disabled = true;
         if (gearItemEl && !gearEdited) {
           const carriedMatch = details.find(d => d.itemId && !d.nonPortable);
-          if (carriedMatch) gearItemEl.value = carriedMatch.itemId;
+          gearItemEl.value = carriedMatch ? carriedMatch.itemId : "";
         }
       } else {
         if (reqHost) {
@@ -556,6 +556,9 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
     // Reveal "Roll anyway" for rule objections (never hiding it behind a dead-end refusal), excluding focus warnings.
     if (text !== focusWarning() && !/can’t be rolled:/i.test(text)) {
       ensureOverrideOptin(refusal);
+    } else {
+      removeOverrideOptin();
+      updateSubmitLabel();
     }
     if (Date.now() - attemptedAt > 1500) return;
     attemptedAt = 0;

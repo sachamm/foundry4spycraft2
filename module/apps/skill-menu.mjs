@@ -16,11 +16,14 @@ import {
   ownedFocusNames
 } from "../rules/skill-defaults.mjs";
 import { skillGearDefault } from "../rules/skill-gear.mjs";
+import { resolveSkillCheck } from "../rules/skills.mjs";
 import { stoneColdSkillPlan } from "../rules/stone-cold.mjs";
 import { rememberSceneGear, getSceneGearMemory } from "../documents/actor/skill-rolls.mjs";
 import { SKILL_DRAG } from "./hotbar.mjs";
 
 const activeSessions = new WeakMap();
+const recentLightDismiss = new WeakMap();
+const LIGHT_DISMISS_TOGGLE_MS = 400;
 const signed = n => (Number.isFinite(n) ? (n >= 0 ? `+${n}` : `−${Math.abs(n)}`) : "");
 
 function sceneIdOf(actor) {
@@ -73,7 +76,7 @@ function gearBadgeFor(actor, skillKey, check, sceneMemory) {
     return { text: def.only ? loc`Missing kit` : loc`No kit −4`, tone: "warn" };
   }
   if (def.only) return { text: mark.kit ? loc`Needs ${mark.kit}` : loc`Needs gear`, tone: "warn" };
-  return { text: mark.kit ? loc`Gear?` : loc`Gear?`, tone: "muted" };
+  return { text: loc`Gear?`, tone: "muted" };
 }
 
 function groupChecks(checks, usual, actor, skillKey) {
@@ -145,6 +148,7 @@ function mountPopover(doc, className, anchor) {
 
 function closeExistingPopover(doc, selector) {
   for (const el of [...doc.querySelectorAll(selector)]) {
+    el.dataset.sc2Replaced = "1";
     try {
       el.hidePopover?.();
     } catch {
@@ -168,9 +172,13 @@ export function reanchorSkillPopover(app) {
   const root = app?.element;
   if (!root) return;
   const anchor =
-    root.querySelector(`[data-action="openSkillMenu"][data-skill="${session.skillKey}"]`) ??
-    root.querySelector(`[data-action="rollSkill"][data-skill="${session.skillKey}"]`);
+    session.kind === "micro"
+      ? (root.querySelector(`[data-action="rollSkill"][data-skill="${session.skillKey}"]`) ??
+        root.querySelector(`[data-action="openSkillMenu"][data-skill="${session.skillKey}"]`))
+      : (root.querySelector(`[data-action="openSkillMenu"][data-skill="${session.skillKey}"]`) ??
+        root.querySelector(`[data-action="rollSkill"][data-skill="${session.skillKey}"]`));
   if (!anchor) {
+    session.panel.dataset.sc2Replaced = "1";
     try {
       session.panel.hidePopover?.();
     } catch {
@@ -181,7 +189,7 @@ export function reanchorSkillPopover(app) {
     return;
   }
   session.anchor = anchor;
-  anchor.setAttribute?.("aria-expanded", "true");
+  if (session.kind === "menu") anchor.setAttribute?.("aria-expanded", "true");
   place(session.panel, anchor);
   if (session.scrollTop && session.panel.scrollTop !== session.scrollTop) {
     session.panel.scrollTop = session.scrollTop;
@@ -210,10 +218,15 @@ export function openSkillCheckMenu({ app = null, actor, skillKey, anchor, onSele
   const skill = actor.system?.skillTotals?.[skillKey];
   if (!doc?.body || !skill) return null;
 
-  // Toggle closed if the same trigger is already open.
+  // Toggle closed if the same trigger is already open (or just light-dismissed on pointerup right before click).
   const prior = app ? activeSessions.get(app) : null;
   if (prior?.kind === "menu" && prior.skillKey === skillKey && prior.panel?.matches?.(":popover-open")) {
     prior.panel.hidePopover();
+    return null;
+  }
+  const dismissed = recentLightDismiss.get(anchor);
+  if (dismissed && dismissed.skillKey === skillKey && Date.now() - dismissed.at < LIGHT_DISMISS_TOGGLE_MS) {
+    recentLightDismiss.delete(anchor);
     return null;
   }
   closeExistingPopover(doc, ".sc2-skill-menu, .sc2-skill-micro");
@@ -230,17 +243,18 @@ export function openSkillCheckMenu({ app = null, actor, skillKey, anchor, onSele
   panel.setAttribute("aria-label", loc`${skill.name} checks`);
   panel.dataset.skill = skillKey;
 
-  let handoffToMicro = false;
+  let selectedItem = false;
   const rows = [];
+  const session = { kind: "menu", skillKey, panel, anchor, scrollTop: 0 };
 
   const triggerSelection = (check, quick, event) => {
-    handoffToMicro = true;
+    selectedItem = true;
     try {
       panel.hidePopover?.();
     } catch {
       /* ignored */
     }
-    onSelect?.({ check, quick, event, anchor, handoff: () => (handoffToMicro = true) });
+    onSelect?.({ check, quick, event, anchor: session.anchor });
   };
 
   const addSection = (title, list) => {
@@ -399,7 +413,7 @@ export function openSkillCheckMenu({ app = null, actor, skillKey, anchor, onSele
       event.preventDefault();
       event.stopPropagation();
       panel.hidePopover?.();
-      anchor.focus?.({ preventScroll: true });
+      session.anchor?.focus?.({ preventScroll: true });
       return;
     }
     if (event.key === "Enter" || event.key === " ") {
@@ -431,45 +445,54 @@ export function openSkillCheckMenu({ app = null, actor, skillKey, anchor, onSele
               ? (idx + 1 + rows.length) % rows.length
               : (idx - 1 + rows.length) % rows.length;
       rows[next].primary.focus({ preventScroll: true });
+      rows[next].primary.scrollIntoView?.({ block: "nearest" });
       return;
     }
     if (event.key === "ArrowRight" && idx >= 0 && rows[idx].alt) {
       event.preventDefault();
       event.stopPropagation();
       rows[idx].alt.focus({ preventScroll: true });
+      rows[idx].alt.scrollIntoView?.({ block: "nearest" });
       return;
     }
     if (event.key === "ArrowLeft" && idx >= 0 && doc.activeElement === rows[idx].alt) {
       event.preventDefault();
       event.stopPropagation();
       rows[idx].primary.focus({ preventScroll: true });
+      rows[idx].primary.scrollIntoView?.({ block: "nearest" });
     }
   });
 
-  const session = { kind: "menu", skillKey, panel, anchor, scrollTop: 0 };
   if (app) activeSessions.set(app, session);
   panel.addEventListener("scroll", () => {
     session.scrollTop = panel.scrollTop;
   });
   panel.addEventListener("toggle", event => {
+    const liveAnchor = session.anchor;
     if (event.newState === "open") {
-      anchor.setAttribute?.("aria-expanded", "true");
-      place(panel, anchor);
+      liveAnchor?.setAttribute?.("aria-expanded", "true");
+      place(panel, liveAnchor);
       rows[0]?.primary?.focus?.({ preventScroll: true });
     } else {
-      anchor.setAttribute?.("aria-expanded", "false");
+      liveAnchor?.setAttribute?.("aria-expanded", "false");
       if (app && activeSessions.get(app) === session) activeSessions.delete(app);
+      if (!selectedItem && !panel.dataset.sc2Replaced && liveAnchor) {
+        recentLightDismiss.set(liveAnchor, { skillKey, at: Date.now() });
+      }
       panel.remove();
-      // Handoff guard: never steal focus away from a newly opened micro-popover or dialog.
-      if (!handoffToMicro && !doc.activeElement?.closest?.(".sc2-skill-micro, dialog, .sc2-dialog")) {
-        anchor.focus?.({ preventScroll: true });
+      // Handoff guard: never steal focus away from a replacement menu, micro-popover, or dialog.
+      if (
+        !panel.dataset.sc2Replaced &&
+        !doc.activeElement?.closest?.(".sc2-skill-menu, .sc2-skill-micro, dialog, .sc2-dialog")
+      ) {
+        liveAnchor?.focus?.({ preventScroll: true });
       }
     }
   });
 
   panel.showPopover();
-  anchor.setAttribute?.("aria-expanded", "true");
-  place(panel, anchor);
+  session.anchor?.setAttribute?.("aria-expanded", "true");
+  place(panel, session.anchor);
   rows[0]?.primary?.focus?.({ preventScroll: true });
   return panel;
 }
@@ -506,6 +529,26 @@ export function openSkillMicroQuestion({ app = null, actor, skillKey, defaults, 
   const sceneId = sceneIdOf(actor);
   const baseRow = skillTotalForAbility(actor.system, skillKey, defaults.ability);
   const baseTotal = baseRow?.total ?? 0;
+  const previewTotal = (patch = {}) => {
+    try {
+      const gearItem = patch.gearItem
+        ? (actor.items?.get?.(patch.gearItem) ?? [...(actor.items ?? [])].find(i => (i.id ?? i._id) === patch.gearItem))
+        : (defaults.gear?.gearItem ?? null);
+      const plan = resolveSkillCheck(actor.system, skillKey, check, {
+        ability: patch.ability ?? defaults.ability,
+        focus: Object.hasOwn(patch, "focus") ? patch.focus : (defaults.focus ?? ""),
+        gearStatus: patch.gearStatus ?? defaults.gear?.gearStatus ?? "available",
+        gearStatuses: patch.gearStatuses ?? defaults.gear?.gearStatuses ?? null,
+        gearItem,
+        kitAtLocation: patch.kitAtLocation === true,
+        overrideRuleBlocks: patch.overrideRuleBlocks === true
+      });
+      if (Number.isFinite(plan?.total)) return plan.total;
+    } catch {
+      /* fall back to base attribute total */
+    }
+    return baseTotal;
+  };
 
   let answered = false;
   let resolvePromise = null;
@@ -550,31 +593,36 @@ export function openSkillMicroQuestion({ app = null, actor, skillKey, defaults, 
 
   if (q.kind === "gear") {
     heading.textContent = loc`Do you have ${q.requirement} this scene?`;
-    addButton(loc`Have it: roll ${signed(baseTotal)}`, () => {
-      if (!q.consumable) rememberSceneGear(actor.uuid, sceneId, q.requirement, "available");
-      finish({
-        gearStatus: "available",
-        gearStatuses: mergeGearStatus(q.requirementKey, "available"),
-        gearFromThisScene: !q.consumable,
-        gearConfirmed: true
-      });
-    });
+    const haveStatuses = mergeGearStatus(q.requirementKey, "available");
+    const missStatuses = mergeGearStatus(q.requirementKey, "missing");
+    addButton(
+      loc`Have it: roll ${signed(previewTotal({ gearStatus: "available", gearStatuses: haveStatuses }))}`,
+      () => {
+        if (!q.consumable) rememberSceneGear(actor.uuid, sceneId, q.requirement, "available");
+        finish({
+          gearStatus: "available",
+          gearStatuses: haveStatuses,
+          gearFromThisScene: !q.consumable,
+          gearConfirmed: true
+        });
+      }
+    );
     if (q.only) {
       addButton(loc`Missing: record automatic failure`, () => {
         if (!q.consumable) rememberSceneGear(actor.uuid, sceneId, q.requirement, "missing");
         finish({
           gearStatus: "missing",
-          gearStatuses: mergeGearStatus(q.requirementKey, "missing"),
+          gearStatuses: missStatuses,
           gearFromThisScene: !q.consumable,
           gearConfirmed: true
         });
       });
       addButton(
-        loc`Roll anyway: ${signed(baseTotal)}`,
+        loc`Roll anyway: ${signed(previewTotal({ gearStatus: "missing", gearStatuses: missStatuses, overrideRuleBlocks: true }))}`,
         () => {
           finish({
             gearStatus: "missing",
-            gearStatuses: mergeGearStatus(q.requirementKey, "missing"),
+            gearStatuses: missStatuses,
             gearConfirmed: true,
             overrideRuleBlocks: true
           });
@@ -582,42 +630,50 @@ export function openSkillMicroQuestion({ app = null, actor, skillKey, defaults, 
         { extraClass: "sc2-quiet-action" }
       );
     } else {
-      addButton(loc`No kit: roll ${signed(baseTotal - 4)}`, () => {
-        if (!q.consumable) rememberSceneGear(actor.uuid, sceneId, q.requirement, "missing");
-        finish({
-          gearStatus: "missing",
-          gearStatuses: mergeGearStatus(q.requirementKey, "missing"),
-          gearFromThisScene: !q.consumable,
-          gearConfirmed: true
-        });
-      });
+      addButton(
+        loc`No kit: roll ${signed(previewTotal({ gearStatus: "missing", gearStatuses: missStatuses }))}`,
+        () => {
+          if (!q.consumable) rememberSceneGear(actor.uuid, sceneId, q.requirement, "missing");
+          finish({
+            gearStatus: "missing",
+            gearStatuses: missStatuses,
+            gearFromThisScene: !q.consumable,
+            gearConfirmed: true
+          });
+        }
+      );
     }
   } else if (q.kind === "gearLocation") {
     const locName = q.kitLocation || loc`its location`;
+    const atLocStatuses = mergeGearStatus(q.requirementKey, "available");
+    const notHereStatuses = mergeGearStatus(q.requirementKey, "missing");
     heading.textContent = loc`Use ${q.itemName || q.requirement} at ${locName}?`;
-    addButton(loc`At ${locName}: roll ${signed(baseTotal)}`, () => {
-      finish({
-        gearStatus: "available",
-        gearStatuses: mergeGearStatus(q.requirementKey, "available"),
-        gearItem: q.itemId,
-        kitAtLocation: true,
-        gearConfirmed: true
-      });
-    });
+    addButton(
+      loc`At ${locName}: roll ${signed(previewTotal({ gearStatus: "available", gearStatuses: atLocStatuses, gearItem: q.itemId, kitAtLocation: true }))}`,
+      () => {
+        finish({
+          gearStatus: "available",
+          gearStatuses: atLocStatuses,
+          gearItem: q.itemId,
+          kitAtLocation: true,
+          gearConfirmed: true
+        });
+      }
+    );
     if (q.only) {
       addButton(loc`Not here: record automatic failure`, () => {
         finish({
           gearStatus: "missing",
-          gearStatuses: mergeGearStatus(q.requirementKey, "missing"),
+          gearStatuses: notHereStatuses,
           gearConfirmed: true
         });
       });
       addButton(
-        loc`Roll anyway: ${signed(baseTotal)}`,
+        loc`Roll anyway: ${signed(previewTotal({ gearStatus: "missing", gearStatuses: notHereStatuses, gearItem: "", overrideRuleBlocks: true }))}`,
         () => {
           finish({
             gearStatus: "missing",
-            gearStatuses: mergeGearStatus(q.requirementKey, "missing"),
+            gearStatuses: notHereStatuses,
             gearConfirmed: true,
             overrideRuleBlocks: true
           });
@@ -625,31 +681,33 @@ export function openSkillMicroQuestion({ app = null, actor, skillKey, defaults, 
         { extraClass: "sc2-quiet-action" }
       );
     } else {
-      addButton(loc`Not here: roll ${signed(baseTotal - 4)}`, () => {
-        finish({
-          gearStatus: "missing",
-          gearStatuses: mergeGearStatus(q.requirementKey, "missing"),
-          gearConfirmed: true
-        });
-      });
+      addButton(
+        loc`Not here: roll ${signed(previewTotal({ gearStatus: "missing", gearStatuses: notHereStatuses, gearItem: "" }))}`,
+        () => {
+          finish({
+            gearStatus: "missing",
+            gearStatuses: notHereStatuses,
+            gearConfirmed: true
+          });
+        }
+      );
     }
   } else if (q.kind === "dualAbility") {
     heading.textContent = q.question;
     for (const choice of q.choices ?? []) {
-      addButton(loc`${choice.label} · ${choice.ability.toUpperCase()} ${signed(choice.total ?? baseTotal)}`, () => {
+      const choiceTotal = previewTotal({ ability: choice.ability });
+      addButton(loc`${choice.label} · ${choice.ability.toUpperCase()} ${signed(choiceTotal)}`, () => {
         finish({ ability: choice.ability });
       });
     }
   } else if (q.kind === "focus") {
     heading.textContent = q.question;
-    const ranks = actor.system?.skillTotals?.[skillKey]?.ranks ?? 0;
-    const halfPenalty = ranks - Math.floor(ranks / 2);
     for (const focusName of q.ownedFocuses ?? []) {
-      addButton(loc`${focusName}: roll ${signed(baseTotal)}`, () => {
+      addButton(loc`${focusName}: roll ${signed(previewTotal({ focus: focusName }))}`, () => {
         finish({ focus: focusName, focusAnswered: true });
       });
     }
-    addButton(loc`None of mine: roll ${signed(baseTotal - halfPenalty)} (half ranks)`, () => {
+    addButton(loc`None of mine: roll ${signed(previewTotal({ focus: "" }))} (half ranks)`, () => {
       finish({ focus: "", focusAnswered: true });
     });
   } else if (q.kind === "mode") {
@@ -670,19 +728,28 @@ export function openSkillMicroQuestion({ app = null, actor, skillKey, defaults, 
     input.step = "1";
     input.placeholder = q.sourceLabel;
     input.setAttribute("aria-label", q.sourceLabel);
-    const go = doc.createElement("button");
-    go.type = "button";
-    go.className = "sc2-action";
-    go.textContent = loc`Roll ${signed(baseTotal)}`;
-    go.addEventListener("click", event => {
-      event.preventDefault();
-      event.stopPropagation();
+    const submitVarError = () => {
       const val = Number(input.value);
       if (!Number.isFinite(val) || input.value.trim() === "") {
         input.focus();
         return;
       }
-      finish({ baseErrorOverride: Math.max(0, Math.trunc(val)) });
+      finish({ baseErrorOverride: Math.min(19, Math.max(0, Math.trunc(val))) });
+    };
+    input.addEventListener("keydown", event => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) submitVarError();
+    });
+    const go = doc.createElement("button");
+    go.type = "button";
+    go.className = "sc2-action";
+    go.textContent = loc`Roll ${signed(previewTotal())}`;
+    go.addEventListener("click", event => {
+      event.preventDefault();
+      event.stopPropagation();
+      submitVarError();
     });
     row.append(input, go);
     actions.append(row);
@@ -695,7 +762,7 @@ export function openSkillMicroQuestion({ app = null, actor, skillKey, defaults, 
   } else if (q.kind === "opponent") {
     heading.textContent = q.question;
     for (const target of q.targets ?? []) {
-      addButton(loc`${target.name}: roll ${signed(baseTotal)}`, () => {
+      addButton(loc`${target.name}: roll ${signed(previewTotal())}`, () => {
         finish({ selectedOpponent: target, opponentAnswered: true });
       });
     }
@@ -721,12 +788,15 @@ export function openSkillMicroQuestion({ app = null, actor, skillKey, defaults, 
   });
   panel.append(more);
 
+  const session = { kind: "micro", skillKey, panel, anchor };
+  if (app) activeSessions.set(app, session);
+
   panel.addEventListener("keydown", event => {
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
       panel.hidePopover?.();
-      anchor.focus?.({ preventScroll: true });
+      session.anchor?.focus?.({ preventScroll: true });
       return;
     }
     if (event.key === "Enter" || event.key === " ") {
@@ -735,26 +805,29 @@ export function openSkillMicroQuestion({ app = null, actor, skillKey, defaults, 
     }
   });
 
-  const session = { kind: "micro", skillKey, panel, anchor };
-  if (app) activeSessions.set(app, session);
-
   panel.addEventListener("toggle", event => {
+    const liveAnchor = session.anchor;
     if (event.newState === "open") {
-      place(panel, anchor);
+      place(panel, liveAnchor);
       // Focus the question heading, never an answer button, so a held keypress cannot accidentally answer.
       heading.focus({ preventScroll: true });
     } else {
       if (app && activeSessions.get(app) === session) activeSessions.delete(app);
       panel.remove();
       if (!answered) {
-        if (!doc.activeElement?.closest?.("dialog, .sc2-dialog")) anchor.focus?.({ preventScroll: true });
+        if (
+          !panel.dataset.sc2Replaced &&
+          !doc.activeElement?.closest?.(".sc2-skill-menu, .sc2-skill-micro, dialog, .sc2-dialog")
+        ) {
+          liveAnchor?.focus?.({ preventScroll: true });
+        }
         settle(null);
       }
     }
   });
 
   panel.showPopover();
-  place(panel, anchor);
+  place(panel, session.anchor);
   heading.focus({ preventScroll: true });
   return done;
 }
