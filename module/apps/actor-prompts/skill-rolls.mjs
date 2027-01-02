@@ -46,7 +46,7 @@ registerActorPrompts({
       render: (event, dialog) => {
         // Skill dialogs start on clean standard defaults so Shift-click and an untouched dialog always agree.
         addQuickRollCue(dialog?.element ?? event?.target, { skillStandard: true });
-        enhanceSkillDialog(event, dialog, checks, { keepCheck: true, gearDefaultFor });
+        enhanceSkillDialog(event, dialog, checks, { keepCheck: true, gearDefaultFor, skillKey: key });
         mountDialogModifierPills(dialog?.element ?? event?.target, {
           dialog,
           actor,

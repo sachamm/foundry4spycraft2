@@ -416,3 +416,57 @@ test("real openSkillCheckMenu and openSkillMicroQuestion operate end-to-end with
   expect(result.capturedPatch?.gearConfirmed).toBe(true);
   expect(result.answerValue).toEqual({ postedId: "msg-933" });
 });
+
+test("enhanceSkillDialog mounts baseErrorOverride for all four variable-error checks keyed by skill:check", async ({
+  page
+}) => {
+  const moduleUrl = await serveUiModules(page);
+  await page.setContent(`<!doctype html><html><body><div id="host"></div></body></html>`);
+  const results = await page.evaluate(async url => {
+    window.game = {
+      user: { isGM: false },
+      settings: { get: () => false },
+      i18n: { localize: s => s }
+    };
+    const { enhanceSkillDialog } = await import(url);
+    const cases = [
+      { skillKey: "analysis", check: { id: "decipher", name: "Decipher", attributes: ["int"], mode: "Secret" } },
+      { skillKey: "bureaucracy", check: { id: "bribe", name: "Bribe", attributes: ["cha"], mode: "Active" } },
+      { skillKey: "streetwise", check: { id: "bribe", name: "Bribe", attributes: ["cha"], mode: "Active" } },
+      { skillKey: "falsify", check: { id: "cover-up", name: "Cover Up", attributes: ["wis"], mode: "Secret" } },
+      { skillKey: "bluff", check: { id: "bribe", name: "Bribe", attributes: ["cha"], mode: "Active" } }
+    ];
+    const out = [];
+    for (const c of cases) {
+      const host = document.getElementById("host");
+      host.innerHTML = `
+        <form class="dialog-form">
+          <div class="spycraft2-roll-options">
+            <label>Check <select name="check"><option value="${c.check.id}" selected>${c.check.name}</option></select></label>
+            <label>Ability <select name="ability"><option value="${c.check.attributes[0]}" selected>${c.check.attributes[0].toUpperCase()}</option></select></label>
+            <p class="hint sc2-custom-ability-note" hidden></p>
+            <template data-sc2-var-error>
+              <label class="sc2-var-error-field">Base error <input type="number" name="baseErrorOverride" /></label>
+            </template>
+          </div>
+          <div class="form-footer"><button type="submit" data-action="ok">Roll</button></div>
+        </form>
+      `;
+      const form = host.querySelector("form");
+      enhanceSkillDialog(null, { element: form }, [c.check], { keepCheck: true, skillKey: c.skillKey });
+      out.push({
+        key: `${c.skillKey}:${c.check.id}`,
+        mounted: Boolean(form.querySelector('input[name="baseErrorOverride"]'))
+      });
+    }
+    return out;
+  }, moduleUrl("module/apps/skill-dialog-ux.mjs"));
+
+  expect(results).toEqual([
+    { key: "analysis:decipher", mounted: true },
+    { key: "bureaucracy:bribe", mounted: true },
+    { key: "streetwise:bribe", mounted: true },
+    { key: "falsify:cover-up", mounted: true },
+    { key: "bluff:bribe", mounted: false }
+  ]);
+});

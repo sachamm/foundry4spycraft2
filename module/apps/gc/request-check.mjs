@@ -593,11 +593,10 @@ function resolveGCRequestedBonus(actor, request) {
       }
       if (planned?.refusal) return { refusal: planned.refusal };
       if (planned && Number.isFinite(planned.total)) {
-        const synergyBonus = Number(planned.synergyBonus ?? planned.synergy) || 0;
         const passive = request.mode === "passive";
         return {
-          bonus: passive ? planned.total - synergyBonus : planned.total,
-          synergy: passive ? 0 : synergyBonus,
+          bonus: planned.total,
+          synergy: passive ? 0 : Number(planned.synergyBonus ?? planned.synergy) || 0,
           cap: Number.isFinite(planned.cap) ? planned.cap : null,
           threat: planned.threat ?? 20,
           error: planned.error ?? 1

@@ -30,7 +30,7 @@ function sceneIdOf(actor) {
   return String(actor?.system?.usagePeriods?.scene ?? globalThis.game?.scenes?.viewed?.id ?? "");
 }
 
-function actorSkillChecks(actor, skillKey) {
+export function actorSkillChecks(actor, skillKey) {
   const skill = actor?.system?.skillTotals?.[skillKey];
   const optionalRules = globalThis.game?.settings?.get?.("spycraft2", "linguistics") ? ["linguistics"] : [];
   const raw = rollPipeline.skillChecks(
@@ -467,6 +467,11 @@ export function openSkillCheckMenu({ app = null, actor, skillKey, anchor, onSele
   panel.addEventListener("scroll", () => {
     session.scrollTop = panel.scrollTop;
   });
+  panel.addEventListener("beforetoggle", event => {
+    if (event.newState === "closed" && !selectedItem && !panel.dataset.sc2Replaced && session.anchor) {
+      recentLightDismiss.set(session.anchor, { skillKey, at: Date.now() });
+    }
+  });
   panel.addEventListener("toggle", event => {
     const liveAnchor = session.anchor;
     if (event.newState === "open") {
@@ -769,7 +774,7 @@ export function openSkillMicroQuestion({ app = null, actor, skillKey, defaults, 
     addButton(
       loc`Roll now, name opponent later`,
       () => {
-        finish({ opponentDeferred: true, opponentAnswered: true, overrideRuleBlocks: true });
+        finish({ opponentDeferred: true, opponentAnswered: true });
       },
       { extraClass: "sc2-quiet-action" }
     );

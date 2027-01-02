@@ -44,7 +44,7 @@ import { askNpcDamageSaveInput, damageSaveState } from "./gc/npc-damage-save.mjs
 import { npcDamageSaveWithUndo, rollNpcSkill } from "./gc/npc-play.mjs";
 import { spendGCDice } from "./gc/spend.mjs";
 import { bindWeaponHover } from "./canvas-telemetry.mjs";
-import { openSkillCheckMenu } from "./skill-menu.mjs";
+import { actorSkillChecks, openSkillCheckMenu } from "./skill-menu.mjs";
 import { usualCheckForSkill, skillTotalForAbility } from "../rules/skill-defaults.mjs";
 
 const primary = "button.sc2-primary-action[data-roll-control]";
@@ -382,7 +382,7 @@ function renderHud(app, root, handlers, current, redraw, palette) {
   );
   move.dataset.hudMenu = "move";
   const skillButton = (parent, key, skill) => {
-    const checks = CONFIG.SPYCRAFT?.skills?.[key]?.checks ?? [];
+    const checks = actorSkillChecks(actor, key);
     const usual = usualCheckForSkill(actor.system, key, checks);
     const attr = usual?.attributes?.[0] ?? skill.ability;
     const row = skillTotalForAbility(actor.system, key, attr);
@@ -410,7 +410,6 @@ function renderHud(app, root, handlers, current, redraw, palette) {
             } finally {
               delete item.dataset.check;
               delete item.dataset.quick;
-              delete item.dataset.source;
             }
           } catch (err) {
             if (err instanceof Refusal) {

@@ -68,8 +68,15 @@ export function focusGearQuestion(root) {
   return true;
 }
 
+const VARIABLE_ERROR_KEYS = new Set(["analysis:decipher", "bureaucracy:bribe", "streetwise:bribe", "falsify:cover-up"]);
+
 /** Called by DialogV2's render event; does not alter check resolution. */
-export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = false, gearDefaultFor = null } = {}) {
+export function enhanceSkillDialog(
+  _event,
+  dialog,
+  checks = [],
+  { keepCheck = false, gearDefaultFor = null, skillKey = "" } = {}
+) {
   const root = dialog.element.querySelector(".spycraft2-roll-options");
   if (!root || root.dataset.uxReady) return;
   root.dataset.uxReady = "true";
@@ -335,7 +342,10 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
     }
     if (varErrorTpl) {
       const existing = root.querySelector("label.sc2-var-error-field");
-      const needsVarError = ["decipher", "bribe", "cover-up"].includes(selected?.id ?? "");
+      const checkId = selected?.id ?? "";
+      const needsVarError = skillKey
+        ? VARIABLE_ERROR_KEYS.has(`${skillKey}:${checkId}`)
+        : ["decipher", "bribe", "cover-up"].includes(checkId);
       if (needsVarError) {
         if (!existing) {
           const el = varErrorTpl.content.firstElementChild?.cloneNode(true);
@@ -436,7 +446,6 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
       if (abilityHost) abilityHost.hidden = false;
       updateAbilityNote();
     }
-    removeOverrideOptin();
     if (typeof gearDefaultFor === "function" && gearStatusEl) {
       const def = gearDefaultFor(check.value);
       const reqHost = root.querySelector("[data-sc2-gear-requirements]");
@@ -568,8 +577,11 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
   };
   if (typeof MutationObserver === "function")
     new MutationObserver(showGearQuestion).observe(form, { childList: true, subtree: true, characterData: true });
-  check.addEventListener("change", update);
-  root.querySelector('[name="method"]')?.addEventListener("change", update);
+  check.addEventListener("change", () => {
+    removeOverrideOptin();
+    update();
+  });
+  root.querySelector('[name="method"]')?.addEventListener("change", updateSubmitLabel);
   update();
   installResolutionGuide(root, "skill", { append: true });
 }
