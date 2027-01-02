@@ -396,7 +396,7 @@ test("choices carried over fold under their count with Reset, open the group tha
   expect(await page.evaluate(() => globalThis.kept())).toBeNull();
 });
 
-test("W2.4a: skill dialog hides single-attribute select, defaults to General, runs 1-line Auto-spend and GC Show all options", async ({
+test("W2.4a: skill dialog keeps attribute select visible for zero-lockout, defaults to General, runs 1-line Auto-spend and GC Show all options", async ({
   page
 }) => {
   await page.setContent(`<dialog open class="spycraft2 sc2-dialog"><form><div class="spycraft2-roll-options">
@@ -436,11 +436,11 @@ test("W2.4a: skill dialog hides single-attribute select, defaults to General, ru
       { id: "dual", attributes: ["int", "dex"] }
     ]);
   }, uiModuleUrl("module/apps/skill-dialog-ux.mjs"));
-  // Defaults to General and hides locked single-attribute select while preserving FormData submission.
+  // Defaults to General and keeps the attribute select visible (zero-lockout) while preserving FormData submission.
   await expect(page.locator('[name="check"]')).toHaveValue("general");
-  await expect(page.locator('[name="ability"]')).toBeHidden();
+  await expect(page.locator('[name="ability"]')).toBeVisible();
   expect(await page.locator("form").evaluate(f => new FormData(f).get("ability"))).toBe("int");
-  // Switching to multi-attribute check reveals Attribute select.
+  // Switching to multi-attribute check keeps Attribute select visible and usable.
   await page.locator('[name="check"]').selectOption("dual");
   await expect(page.locator('[name="ability"]')).toBeVisible();
   // 1-line Auto-spend stepper shows carried-over count when closed and expands detail on click.

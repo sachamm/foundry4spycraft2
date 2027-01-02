@@ -429,7 +429,14 @@ export const ActorSkillRolls = Base =>
           };
         }
         try {
-          const result = planFor(values, check, gear);
+          const result = planFor(
+            {
+              ...values,
+              ...(values.ability && !check.attributes.includes(values.ability) ? { abilityOverride: true } : {})
+            },
+            check,
+            gear
+          );
           if (!result) return { reason: noPlanReason(check), field: "check" };
           if (result.blocked && result.skillGear?.autoFail) return null;
           if (!result.blocked) return null;

@@ -1,5 +1,21 @@
 import { braceControl } from "../apps/brace.mjs";
 import { installEscapeClose } from "./escape-close.mjs";
+import {
+  openSkillCheckMenu,
+  openSkillMicroQuestion,
+  reanchorSkillPopover,
+  closeSkillPopoverForApp,
+  announceSkillRollStatus
+} from "../apps/skill-menu.mjs";
+import {
+  usualCheckForSkill,
+  dualAttributeContext,
+  skillTotalForAbility,
+  ownedFocusNames
+} from "../rules/skill-defaults.mjs";
+import { gearMark } from "../rules/skill-check-order.mjs";
+import { rollPipeline } from "../rolls/index.mjs";
+import { readSetting } from "../settings.mjs";
 import { rememberDisclosures } from "../apps/disclosure-memory.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { compareByLabelThenName, compareByName, compareText, sortedWeapons, weaponKind } from "../rules/item-order.mjs";
@@ -804,6 +820,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     this._stopGearWatch?.();
     this._stopGearWatch = null;
     this._gearUndo = null;
+    closeSkillPopoverForApp(this);
     super._onClose(options);
     rememberSheetPlacement("agent", this.position, undefined, { minimized: this.minimized === true });
   }
@@ -1582,6 +1599,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       rollAbility: SpycraftAgentSheet.#onRollAbility,
       rollSave: SpycraftAgentSheet.#onRollSave,
       rollSkill: SpycraftAgentSheet.#onRollSkill,
+      openSkillMenu: SpycraftAgentSheet.#onOpenSkillMenu,
       // Shift-click (or the player's swapped setting) reuses the related skill named last time, as a skill does.
       rollKnowledge(event) {
         return this.actor.rollKnowledge(skipDialog(event) ? { quick: true } : {});
@@ -3039,13 +3057,66 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     // An untrained skill the player pinned from the Skills tab joins them.
     const pinned = new Set(actor.getFlag?.("spycraft2", "playSkills") ?? []);
     for (const skill of context.skills) skill.pinned = pinned.has(skill.key);
+    const swappedQuick = readSetting("skipRollDialogs", false) === true;
+    const optionalSkillRules = game.settings?.get?.("spycraft2", "linguistics") ? ["linguistics"] : [];
+    const signedNum = n => (n >= 0 ? `+${n}` : `−${Math.abs(n)}`);
     context.playSkills = context.skills
       .filter(skill => skill.ranks > 0 || skill.pinned)
-      .map(skill => ({
-        ...skill,
-        // A widened error range is said on the button, before the roll.
-        errorLabel: skill.errorFloor > 1 ? loc`error ${formatRange("error", skill.errorFloor)}` : ""
-      }));
+      .map(skill => {
+        const liveChecks = rollPipeline.skillChecks(
+          { actor, checkKind: "skill", skillKey: skill.key, options: {}, optionalRules: optionalSkillRules },
+          cfg.skills[skill.key]?.checks ?? []
+        );
+        const usual = usualCheckForSkill(sys, skill.key, liveChecks);
+        const scienceNoFocus = skill.key === "science" && ownedFocusNames(sys, "science").length === 0;
+        const hasMenu = liveChecks.length > 1 || scienceNoFocus;
+        let chipTotal = skill.totalsLabel;
+        let usualSummary = "";
+        if (scienceNoFocus) {
+          chipTotal = "";
+          usualSummary = loc`choose discipline`;
+        } else if (usual) {
+          const dual = dualAttributeContext(skill.key, usual.id);
+          if (dual) {
+            const pair = dual.choices.map(c => signedNum(skillTotalForAbility(sys, skill.key, c.ability)?.total ?? 0));
+            chipTotal = pair.join("/");
+            usualSummary = loc`${usual.name} (${dual.choices.map(c => c.ability.toUpperCase()).join("/")})`;
+          } else {
+            const attr = usual.attributes?.[0] ?? skill.ability;
+            const row = skillTotalForAbility(sys, skill.key, attr);
+            chipTotal = Number.isFinite(row?.total) ? signedNum(row.total) : skill.totalsLabel;
+            usualSummary = loc`${usual.name} ${chipTotal} (${attr.toUpperCase()})`;
+          }
+        }
+        const asksGear = usual && Boolean(gearMark(usual));
+        const quickHint = scienceNoFocus
+          ? loc`Click to choose a Science discipline`
+          : swappedQuick
+            ? loc`Click: roll ${usualSummary} now with standard options. Shift-click: open options`
+            : loc`Shift-click: roll ${usualSummary} now with standard options`;
+        const rollLabel = scienceNoFocus
+          ? loc`${skill.name}, choose discipline`
+          : usual
+            ? loc`${skill.name} ${chipTotal}, usual check ${usual.name}`.trim()
+            : skill.rollLabel;
+        const tipBase = skill.playTip;
+        const extraTip = [asksGear ? loc`Asks about gear` : "", quickHint].filter(Boolean).join(" · ");
+        const playTip =
+          tipBase && typeof tipBase === "object"
+            ? { ...tipBase, note: [tipBase.note, extraTip].filter(Boolean).join(" · ") }
+            : tipBase;
+        return {
+          ...skill,
+          hasMenu,
+          totalsLabel: chipTotal,
+          rollLabel,
+          menuLabel: loc`${skill.name} checks`,
+          menuTip: loc`Choose a ${skill.name} check or improvise`,
+          playTip,
+          // A widened error range is said on the button, before the roll.
+          errorLabel: skill.errorFloor > 1 ? loc`error ${formatRange("error", skill.errorFloor)}` : ""
+        };
+      });
     context.activeEffects = activeEffectLines(sys);
     context.ownTurn =
       participatingCombat?.started === true && participatingCombat.combatant?.actor?.uuid === actor.uuid;
@@ -3469,6 +3540,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     }
     enableHotbarDrag(this.element, this.actor);
     bindWeaponHover(this.element, this.actor);
+    this.#bindSkillContextMenus();
+    reanchorSkillPopover(this);
     this.#keepSetupPress();
     installAimRefresh();
     markTurnCosts(this.element, this.actor);
@@ -3897,13 +3970,172 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       askModifier: !skipDialog(event)
     });
   }
-  static async #onRollSkill(event, target) {
-    const rolled = await this.actor.rollSkill(target.dataset.skill, target.dataset.ability || null, {
-      ...(skipDialog(event) ? { quick: true } : {})
+  /** Right-click or Shift+F10 on any Play or Skills skill button opens the shared sub-check menu. */
+  #bindSkillContextMenus() {
+    if (!this.element || this.element.dataset.sc2SkillMenuBound) return;
+    this.element.dataset.sc2SkillMenuBound = "true";
+    const openFor = btn => {
+      const skillKey = btn?.dataset?.skill;
+      if (!skillKey) return;
+      const anchor = btn.closest(".sc2-split-skill")?.querySelector('[data-action="openSkillMenu"]') ?? btn;
+      this._openSkillMenuAt(skillKey, anchor);
+    };
+    this.element.addEventListener("contextmenu", event => {
+      const btn = event.target?.closest?.('[data-action="rollSkill"][data-skill]');
+      if (!btn) return;
+      event.preventDefault();
+      event.stopPropagation();
+      openFor(btn);
     });
-    // A skill check can be the readied action too.
-    if (rolled) await useTriggeredReady(this.actor);
+    this.element.addEventListener("keydown", event => {
+      if (!(event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))) return;
+      const btn = event.target?.closest?.('[data-action="rollSkill"][data-skill]');
+      if (!btn) return;
+      event.preventDefault();
+      event.stopPropagation();
+      openFor(btn);
+    });
+  }
+
+  _openSkillMenuAt(skillKey, anchor) {
+    openSkillCheckMenu({
+      app: this,
+      actor: this.actor,
+      skillKey,
+      anchor,
+      onSelect: ({ check, quick, anchor: liveAnchor }) => {
+        const resolvedAnchor =
+          (liveAnchor?.isConnected ? liveAnchor : null) ??
+          this.element?.querySelector?.(`[data-action="rollSkill"][data-skill="${skillKey}"]`) ??
+          this.element?.querySelector?.(`[data-action="openSkillMenu"][data-skill="${skillKey}"]`) ??
+          anchor;
+        this._runSkillRoll(skillKey, null, {
+          check: quick ? check.id : undefined,
+          initialCheck: check.id,
+          quick,
+          anchor: resolvedAnchor,
+          source: "play"
+        });
+      }
+    });
+  }
+
+  async _runSkillRoll(
+    skillKey,
+    ability,
+    { check, initialCheck, quick, anchor, source = "play", extra = {}, _inner = false } = {}
+  ) {
+    const rollAnchor =
+      anchor ?? this.element?.querySelector?.(`[data-action="rollSkill"][data-skill="${skillKey}"]`) ?? null;
+    const rolled = await this.actor.rollSkill(skillKey, ability || null, {
+      source,
+      ...extra,
+      ...(check ? { check } : {}),
+      ...(initialCheck ? { initialCheck } : {}),
+      ...(quick ? { quick: true } : {}),
+      onOpenMenu: () => {
+        const menuAnchor =
+          rollAnchor?.closest?.(".sc2-split-skill")?.querySelector?.('[data-action="openSkillMenu"]') ?? rollAnchor;
+        if (menuAnchor) this._openSkillMenuAt(skillKey, menuAnchor);
+      },
+      onMicroQuestion: defaults => {
+        if (!rollAnchor) {
+          return this.actor.rollSkill(skillKey, ability || null, {
+            source,
+            ...extra,
+            quick: false,
+            initialCheck: defaults.check?.id
+          });
+        }
+        return openSkillMicroQuestion({
+          app: this,
+          actor: this.actor,
+          skillKey,
+          defaults,
+          anchor: rollAnchor,
+          onOpenDialog: () =>
+            this.actor.rollSkill(skillKey, ability || null, {
+              source,
+              ...extra,
+              quick: false,
+              initialCheck: defaults.check?.id
+            }),
+          onAnswer: patch => {
+            const nextExtra = { ...extra, ...patch };
+            if (patch.selectedOpponent) {
+              const target = patch.selectedOpponent;
+              nextExtra.explicitOpponent = target;
+              delete nextExtra.selectedOpponent;
+              const checkId = defaults.check?.id;
+              const map = {
+                feint: ["feintOpponentUuid", "feintOpponentName"],
+                "resist-feint": ["feintOpponentUuid", "feintOpponentName"],
+                trip: ["tripAttackOpponentUuid", "tripAttackOpponentName"],
+                "counter-trip": ["tripAttackOpponentUuid", "tripAttackOpponentName"],
+                "resist-trip": ["tripOpponentUuid", "tripOpponentName"],
+                "bull-rush": ["bullRushAttackOpponentUuid", "bullRushAttackOpponentName"],
+                "resist-bull-rush": ["bullRushOpponentUuid", "bullRushOpponentName"],
+                threaten: ["threatenOpponentUuid", "threatenOpponentName"],
+                "resist-threaten": ["threatenOpponentUuid", "threatenOpponentName"],
+                taunt: ["tauntOpponentUuid", "tauntOpponentName"],
+                "resist-taunt": ["tauntOpponentUuid", "tauntOpponentName"],
+                diversion: ["diversionOpponentUuid", "diversionOpponentName"],
+                "resist-diversion": ["diversionOpponentUuid", "diversionOpponentName"],
+                tire: ["tireOpponentUuid", "tireOpponentName"],
+                grapple: ["grappleOpponentUuid", "grappleOpponentName"],
+                "restraint-escape": ["grappleOpponentUuid", "grappleOpponentName"]
+              };
+              const pair = map[checkId];
+              if (pair) {
+                nextExtra[pair[0]] = target.uuid;
+                nextExtra[pair[1]] = target.name;
+                if (checkId === "threaten" || checkId === "resist-threaten") nextExtra.threatenOpponentConfirmed = true;
+              }
+            }
+            const nextAbility = patch.ability ?? ability;
+            return this._runSkillRoll(skillKey, nextAbility, {
+              check: defaults.check?.id,
+              initialCheck: defaults.check?.id,
+              quick: true,
+              anchor: rollAnchor,
+              source,
+              extra: nextExtra,
+              _inner: true
+            });
+          }
+        });
+      }
+    });
+    // A skill check can be the readied action too; only consume and announce once on the outermost completed roll.
+    if (rolled && !_inner) {
+      await useTriggeredReady(this.actor);
+      if (quick && rolled !== true) {
+        const flags = rolled?.flags?.spycraft2 ?? rolled?.data?.flags?.spycraft2 ?? {};
+        const name = flags.rollAudit?.checkName || flags.checkId || skillKey;
+        const isSecret = Boolean(rolled?.blind || /Secret|Passive/i.test(flags.rollAudit?.effectiveMode ?? ""));
+        announceSkillRollStatus(this.element, name, { secret: isSecret });
+      }
+    }
     return rolled;
+  }
+
+  static #onOpenSkillMenu(_event, target) {
+    const skillKey = target?.dataset?.skill;
+    if (!skillKey) return;
+    this._openSkillMenuAt(skillKey, target);
+  }
+
+  static async #onRollSkill(event, target) {
+    const source = target?.dataset?.source || (target?.closest?.(".dashboard-skills") ? "play" : "skills");
+    const explicitQuick =
+      target?.dataset?.quick === "true" ? true : target?.dataset?.quick === "false" ? false : skipDialog(event);
+    const chosenCheck = target?.dataset?.check || undefined;
+    return this._runSkillRoll(target.dataset.skill, target.dataset.ability || null, {
+      ...(chosenCheck ? { check: explicitQuick ? chosenCheck : undefined, initialCheck: chosenCheck } : {}),
+      quick: explicitQuick,
+      anchor: target,
+      source
+    });
   }
   static async #onRollAttack(event, target) {
     const item = this._item(target);
@@ -5018,7 +5250,9 @@ export function hudActionsFor(actor, token, refresh, validateHudTurn, commitAtta
     _roundActionLimit: proto._roundActionLimit,
     _roundActionsSpent: proto._roundActionsSpent,
     _sceneToken: proto._sceneToken,
-    _prepareAimCost: proto._prepareAimCost
+    _prepareAimCost: proto._prepareAimCost,
+    _openSkillMenuAt: proto._openSkillMenuAt,
+    _runSkillRoll: proto._runSkillRoll
   };
   return (name, e, b) => {
     const sheet =

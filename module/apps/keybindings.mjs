@@ -549,6 +549,15 @@ export function openDialog(event = null) {
 }
 
 export function pressNextStep(selector, { event } = {}) {
+  // Never hijack Shift+Enter when focus is on a roll control, skill chip, open skill menu, or micro-popover.
+  const activeEl = event?.target ?? globalThis.document?.activeElement;
+  if (
+    activeEl?.closest?.(
+      '.sc2-skill-menu, .sc2-skill-micro, .sc2-roll, .sc2-stat-action, [data-action="rollSkill"], [data-action="openSkillMenu"], [popover]:popover-open'
+    )
+  ) {
+    return false;
+  }
   const waiting = openDialog(event);
   if (waiting) {
     // An Enter aimed at a dialog is its own answer, including while its close animation begins.

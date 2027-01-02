@@ -120,10 +120,8 @@ export async function gcBoostCard(message, actor) {
     const sealedRes = await readGCAdjudicationSecret(initialCheck.npcPrivateSealed);
     if (sealedRes?.status === "ok" && sealedRes.payload) initialPriv = sealedRes.payload;
   }
-  const initialCap = initialCheck.cap ?? initialPriv?.cap ?? null;
-  const initialCeiling = initialCheck.resultCeiling ?? initialPriv?.resultCeiling ?? null;
-  if (initialCheck.npcPrivateKey && initialCheck.capped === true && initialCap === null && initialCeiling === null) {
-    ui.notifications.warn(loc`Private NPC cap record is unavailable; cannot boost this capped card safely.`);
+  if (initialCheck.npcPrivateKey && !initialPriv) {
+    ui.notifications.warn(loc`Private NPC cap record is unavailable; cannot boost this card safely.`);
     return null;
   }
   const { spendGCDice } = await import("./missions/gm-bootstrap.mjs");

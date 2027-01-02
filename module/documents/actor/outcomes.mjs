@@ -82,7 +82,7 @@ import { betterLuckSettlement, betterLuckNote } from "../../rules/better-luck.mj
 import { actionDieBoostPlan, actionDieBoostResult, generousBoostPlan } from "../../rules/action-dice.mjs";
 import { declaredDCOutcome } from "../../rules/gc/declared-skill-dc.mjs";
 import { npcDefenseRerollProof } from "../../rules/gc/post-hit-defense.mjs";
-import { getNpcPrivateRollEvidence } from "../../rules/skill-audit.mjs";
+import { getNpcPrivateRollEvidence, recordNpcPrivateRollEvidence } from "../../rules/skill-audit.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
 import { hiddenMissBoostReason, hiddenMissSettled } from "../../rules/damage-application.mjs";
 import { damageBoostEligibility } from "../../rules/damage-types.mjs";
@@ -90,6 +90,23 @@ import { same } from "../../rules/equal.mjs";
 import { weaponErrorState } from "../../rules/weapon-use.mjs";
 import { actionDieBenefitQuote } from "../../rules/benefit-payments.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
+
+async function ensureNpcPrivateEvidence(check) {
+  if (!check?.npcPrivateKey) return null;
+  let priv = getNpcPrivateRollEvidence(check.npcPrivateKey);
+  if (!priv && check.npcPrivateSealed) {
+    try {
+      const res = await actorWorkflow("readNpcPrivateRoll", check.npcPrivateSealed);
+      if (res?.status === "ok" && res.payload) {
+        priv = res.payload;
+        recordNpcPrivateRollEvidence(check.npcPrivateKey, priv);
+      }
+    } catch {
+      /* unavailable in isolated unit tests */
+    }
+  }
+  return priv;
+}
 
 /** The ready-made attack effects for the critical activation dialog: Table 5.4 for errors, p.329 for threats. */
 export function criticalPresetContent(check) {
@@ -868,8 +885,10 @@ export const ActorOutcomes = Base =>
           if (rollEvidence(check) !== expected)
             throw new Refusal(loc`This roll changed before Cunning Plan. Review its current result.`);
           const next = cunningPlanCheck(this.system, check);
-          if (typeof check.successConfirmed === "boolean")
+          if (typeof check.successConfirmed === "boolean") {
+            await ensureNpcPrivateEvidence(next);
             Object.assign(next, adjudicateCheck(next, check.successConfirmed));
+          }
           return commitErrorSyncedCheck(this, message, next);
         },
         { workflow: "cunningPlan", messages: [message] }
@@ -964,6 +983,7 @@ export const ActorOutcomes = Base =>
           )
             return refuseStep(loc`The campaign DC or result changed before resolution. Review the current check.`);
         }
+        await ensureNpcPrivateEvidence(check);
         let next = {
           ...check,
           ...adjudicateCheck(check, succeeded),
@@ -1899,6 +1919,7 @@ export const ActorOutcomes = Base =>
             );
           const plan = manualAdjustmentPlan(this.system, check, input),
             safe = { ...check, cannotError: true };
+          await ensureNpcPrivateEvidence(safe);
           const next = {
             ...safe,
             ...adjudicateCheck(safe, true),

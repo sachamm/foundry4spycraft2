@@ -1849,3 +1849,155 @@ body:has(:is(.application.dialog, .sc2-dialog):not([hidden], dialog:not([open]))
   flex-basis: 100%;
   font-size: var(--sc2-text-s);
 }
+
+/* Shared top-layer skill check menu and 1-question micro-popover */
+.spycraft2.sc2-skill-menu,
+.spycraft2.sc2-skill-micro {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: var(--sc2-space-1);
+  color: var(--sc2-ink);
+  background: var(--sc2-surface-raised);
+  border: 1px solid var(--sc2-rule-strong);
+  border-radius: var(--sc2-radius);
+  box-shadow: 0 4px 12px var(--sc2-rule-strong);
+  font-family: var(--font-primary, sans-serif);
+  font-size: var(--sc2-text-m);
+  z-index: 1000;
+}
+.spycraft2.sc2-skill-menu {
+  min-width: 260px;
+  max-width: min(380px, 92vw);
+  max-height: min(360px, 50vh);
+  overflow-y: auto;
+}
+.spycraft2 .sc2-skill-menu-heading {
+  padding: var(--sc2-space-1) var(--sc2-space-2);
+  font-size: var(--sc2-text-s);
+  font-weight: 600;
+  color: var(--sc2-ink-muted);
+}
+.spycraft2 .sc2-skill-menu-row {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+}
+.spycraft2 .sc2-skill-menu-item {
+  flex: 1 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sc2-space-1) var(--sc2-space-2);
+  min-height: var(--sc2-control);
+  padding: var(--sc2-space-1) var(--sc2-space-2);
+  text-align: left;
+  color: var(--sc2-ink);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--sc2-radius);
+  cursor: pointer;
+}
+.spycraft2 .sc2-skill-menu-item:hover,
+.spycraft2 .sc2-skill-menu-item:focus-visible {
+  background: var(--sc2-action-tint);
+  border-color: var(--sc2-rule-strong);
+}
+.spycraft2 .sc2-skill-menu-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sc2-space-1);
+}
+.spycraft2 .sc2-skill-menu-total {
+  font-family: var(--sc2-num);
+  font-size: var(--sc2-text-s);
+  color: var(--sc2-action-strong);
+}
+.spycraft2 .sc2-menu-badge {
+  font-size: var(--sc2-text-s);
+  padding: 1px var(--sc2-space-1);
+}
+.spycraft2 .sc2-menu-badge-good {
+  color: var(--sc2-good);
+}
+.spycraft2 .sc2-menu-badge-warn {
+  color: var(--sc2-warn);
+}
+.spycraft2 .sc2-menu-badge-muted {
+  color: var(--sc2-ink-muted);
+}
+.spycraft2 .sc2-skill-menu-alt {
+  flex: 0 0 auto;
+  min-width: 44px;
+  min-height: var(--sc2-control);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sc2-action-strong);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--sc2-radius);
+  cursor: pointer;
+}
+.spycraft2 .sc2-skill-menu-alt:hover,
+.spycraft2 .sc2-skill-menu-alt:focus-visible {
+  background: var(--sc2-action-tint);
+  border-color: var(--sc2-rule-strong);
+}
+.spycraft2 .sc2-skill-menu-sep {
+  margin: var(--sc2-space-1) 0;
+  border: 0;
+  border-top: 1px solid var(--sc2-rule);
+}
+.spycraft2 .sc2-skill-menu-footer {
+  margin: var(--sc2-space-1) var(--sc2-space-2) 0;
+  font-size: var(--sc2-text-s);
+  color: var(--sc2-ink-muted);
+}
+.spycraft2.sc2-skill-micro {
+  min-width: 240px;
+  max-width: min(360px, 92vw);
+  padding: var(--sc2-space-2);
+}
+.spycraft2 .sc2-skill-micro-title {
+  margin: 0 0 var(--sc2-space-2);
+  font-weight: 600;
+  color: var(--sc2-ink-strong);
+}
+.spycraft2 .sc2-skill-micro-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sc2-space-1);
+}
+.spycraft2 .sc2-skill-micro-actions > button {
+  min-height: 28px;
+  justify-content: flex-start;
+  text-align: left;
+}
+.spycraft2 .sc2-skill-micro-input-row {
+  display: flex;
+  gap: var(--sc2-space-1);
+}
+.spycraft2 .sc2-skill-micro-input-row > input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.spycraft2 .sc2-skill-micro-more {
+  margin-top: var(--sc2-space-1);
+  font-size: var(--sc2-text-s);
+}
+.spycraft2 .sc2-override-optin {
+  display: flex;
+  align-items: center;
+  gap: var(--sc2-space-1);
+  margin: var(--sc2-space-1) 0;
+  font-size: var(--sc2-text-s);
+  color: var(--sc2-warn);
+}
+.spycraft2 .sc2-custom-ability-note {
+  margin: 0;
+  font-size: var(--sc2-text-s);
+  color: var(--sc2-ink-muted);
+}

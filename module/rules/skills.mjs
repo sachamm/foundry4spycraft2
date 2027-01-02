@@ -738,8 +738,9 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     if (reason && !integrityReasons.includes(reason)) integrityReasons.push(reason);
   };
   if (analysisTask.blockedReason) addIntegrity(analysisTask.blockedReason);
+  if (contactFeat.blockedReason) addIntegrity(contactFeat.blockedReason);
   for (const reason of blockedReasons) {
-    if (reason && /must review|malformed|corrupt|changed before/i.test(reason)) addIntegrity(reason);
+    if (reason && /^Review the |must review|malformed|corrupt|changed before/i.test(reason)) addIntegrity(reason);
   }
   if (varError && !errorPending && !Number.isFinite(numericBaseError) && overrideRuleBlocks === true) {
     blockedReasons.push(loc`Base error range unresolved for ${check.name}.`);

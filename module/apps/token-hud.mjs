@@ -44,6 +44,8 @@ import { askNpcDamageSaveInput, damageSaveState } from "./gc/npc-damage-save.mjs
 import { npcDamageSaveWithUndo, rollNpcSkill } from "./gc/npc-play.mjs";
 import { spendGCDice } from "./gc/spend.mjs";
 import { bindWeaponHover } from "./canvas-telemetry.mjs";
+import { actorSkillChecks, openSkillCheckMenu } from "./skill-menu.mjs";
+import { usualCheckForSkill, skillTotalForAbility } from "../rules/skill-defaults.mjs";
 
 const primary = "button.sc2-primary-action[data-roll-control]";
 const signed = n => (n >= 0 ? "+" + n : String(n));
@@ -380,8 +382,45 @@ function renderHud(app, root, handlers, current, redraw, palette) {
   );
   move.dataset.hudMenu = "move";
   const skillButton = (parent, key, skill) => {
-    const item = control(parent, skill.name, (e, b) => run("rollSkill", e, b), unavailable);
+    const checks = actorSkillChecks(actor, key);
+    const usual = usualCheckForSkill(actor.system, key, checks);
+    const attr = usual?.attributes?.[0] ?? skill.ability;
+    const row = skillTotalForAbility(actor.system, key, attr);
+    const label = Number.isFinite(row?.total) ? `${skill.name} ${signed(row.total)}` : skill.name;
+    const item = control(parent, label, (e, b) => run("rollSkill", e, b), unavailable);
     item.dataset.skill = key;
+    item.dataset.source = "hud";
+    item.addEventListener("contextmenu", event => {
+      event.preventDefault();
+      event.stopPropagation();
+      openSkillCheckMenu({
+        actor,
+        skillKey: key,
+        anchor: item,
+        onSelect: async ({ check: pickedCheck, quick }) => {
+          try {
+            if (!valid()) throw new Refusal(loc`Reopen the HUD for this token.`);
+            check();
+            if (unavailable) throw new Refusal(unavailable);
+            item.dataset.check = pickedCheck.id;
+            item.dataset.quick = String(Boolean(quick));
+            item.dataset.source = "hud";
+            try {
+              return await run("rollSkill", { shiftKey: Boolean(quick) }, item);
+            } finally {
+              delete item.dataset.check;
+              delete item.dataset.quick;
+            }
+          } catch (err) {
+            if (err instanceof Refusal) {
+              ui.notifications.warn(err.message);
+              return null;
+            }
+            throw err;
+          }
+        }
+      });
+    });
   };
   for (const key of actor.getFlag?.("spycraft2", "playSkills") ?? []) {
     const skill = actor.system.skillTotals?.[key];

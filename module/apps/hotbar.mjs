@@ -15,7 +15,7 @@ import { changePosture, commitHudStance, commitHudAttack, guardActor, postureCho
 import { quickAttackOptions, skipDialog } from "./remembered-choices.mjs";
 import { combatStamp, endTurnArmed, giveUpNotice, resolveCombatant } from "./turn-guard.mjs";
 
-const SKILL_DRAG = "spycraft2.skill";
+export const SKILL_DRAG = "spycraft2.skill";
 const SAVE_DRAG = "spycraft2.save";
 const ABILITY_DRAG = "spycraft2.ability";
 const KNOWLEDGE_DRAG = "spycraft2.knowledge";
@@ -363,7 +363,7 @@ async function runCombatActionMacro(actor, { action, itemUuid }, event) {
  * state every time it is used.
  */
 export async function rollFromMacro(
-  { kind = "", itemUuid, actorUuid, skill, ability, save, action } = {},
+  { kind = "", itemUuid, actorUuid, skill, check = "", focus = "", ability, save, action } = {},
   event = globalThis.event
 ) {
   const gone = () => refuse(loc`That character or item is no longer available on this scene.`);
@@ -457,9 +457,19 @@ export async function rollFromMacro(
       return refuse(loc`That skill is no longer available.`);
     if (actor.type === "npc") {
       const { rollNpcSkill } = await import("./gc/npc-play.mjs");
-      return await rollNpcSkill(actor, { key: skill, ability: ability || "", modifier: 0 });
+      const keyArg = check ? `${skill}/${check}` : skill;
+      if (!check || skipDialog(event))
+        return await rollNpcSkill(actor, { key: keyArg, ability: ability || "", modifier: 0 });
+      return await rollNpcSkill(actor, null, { initialSkill: keyArg });
     }
-    return await actor.rollSkill(skill, ability || null, skipDialog(event) ? { quick: true } : {});
+    if (!check && !focus)
+      return await actor.rollSkill(skill, ability || null, skipDialog(event) ? { quick: true } : {});
+    return await actor.rollSkill(skill, ability || null, {
+      source: "macro",
+      ...(check ? { initialCheck: check, ...(skipDialog(event) ? { check } : {}) } : {}),
+      ...(focus ? { focus } : {}),
+      ...(skipDialog(event) ? { quick: true } : {})
+    });
   } catch (error) {
     if (error instanceof Refusal) return refuse(error.message);
     throw error;
@@ -478,11 +488,17 @@ export function onHotbarDrop(bar, data, slot) {
   if (data?.type === SKILL_DRAG) {
     if (!data.actorUuid || !data.skill) return true;
     const owner = ownerName(data.actorUuid);
-    const label = skillName(data.skill) || data.name || data.skill;
+    const label = data.check && data.name ? data.name : skillName(data.skill) || data.name || data.skill;
     makeMacro(
       owner ? `${owner}: ${label}` : label,
       "icons/svg/d20-black.svg",
-      { actorUuid: data.actorUuid, skill: data.skill, ...(data.ability ? { ability: data.ability } : {}) },
+      {
+        actorUuid: data.actorUuid,
+        skill: data.skill,
+        ...(data.check ? { check: data.check } : {}),
+        ...(data.focus ? { focus: data.focus } : {}),
+        ...(data.ability ? { ability: data.ability } : {})
+      },
       slot
     );
     return false;

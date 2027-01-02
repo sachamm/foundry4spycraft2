@@ -66,7 +66,7 @@ Copy into the PR description for any UI change. The full checklist is in section
 Ranked. When two conflict, the higher one wins.
 
 1. **The table comes first.** A screen is judged by how fast a real table can play through it. Every click in the core loops (attack, check, damage, next turn) has to earn its place. Budgets are in 7.6.
-2. **The GC has the final say.** Automation proposes and the GC disposes. Every automatic result can be overridden or undone by the GC, on the surface where it appeared. Players may be blocked by hard resource rules; the GC is only warned.
+2. **The GC has the final say.** Automation proposes and the GC disposes. Every automatic result can be overridden or undone by the GC, on the surface where it appeared. Players may be blocked by hard resource rules; the GC is only warned. A rule objection to a skill check warns everyone and blocks no one: the roll goes ahead and its card names the exception. Missing permission, missing data or an unaffordable spend still stops it.
 3. **Safe to click.** In play mode, a click either rolls, opens a dialog with Cancel, or does something the card can undo. Nothing silently spends a scarce resource or overwrites a stored number.
 4. **Show only what applies.** A control for something the character cannot do is not rendered. A control the character has but cannot use right now is shown disabled with the reason. Rare tools sit behind a named disclosure.
 5. **Resolve on the map and in chat.** Where possible, resolve play through tokens on the scene (targeting, dragging, clicking highlighted squares) and through chat cards rather than adding buttons on the character sheet or the GC Console, or dialogs that ask for what the map already knows. Keep sheets for reading state and starting a character's own actions, and the GC Console for session, combat-order and table oversight.
@@ -439,7 +439,9 @@ Principle 2 in one pattern: a figure the rules work out and the GC may change (a
 
 **Weapon row** (`templates/actor/parts/weapon-row.hbs`, shared by the agent Play tab and the NPC sheet): name · "Attack +6" (primary on the leading readied weapon only, yielding to End turn once the turn's actions are spent, and secondary on all other rows per 6.1) · damage dice (roll) · Aim (when applicable) · ammo loaded/capacity and reload · state chips (untrained, not readied). Everything needed to attack without opening the item. Threat range, error range and range print as one facts line under the row.
 
-**Skill row:** name · total(s) as roll buttons (one per attribute option) · threat range · error range only when wider than 1.
+**Skill chip (Play):** name · the total its quick roll uses (or contextual pair for dual-attribute checks) · an arrow when the skill has more than one check. Its label and usual check never drift after a roll. The arrow (or right-click / `Shift+F10` on any skill button) opens the shared top-layer check menu, which shows each check's total, any gear status, and an improvised check option.
+
+**Skill row (Skills tab):** name · total(s) as roll buttons (one per attribute option) · threat range · error range only when wider than 1.
 
 **Edit mode:** stepper, budgets (one "spent / available" widget, red with reason when over), browsers. "Next setup step" stays at the top of the rail. The stepper, the next-step button and the checklist read from one task list that ends with "Ready to play".
 
@@ -470,8 +472,8 @@ The NPC sheet is a stat block for play, not an agent-sized form.
 | Gesture     | Result                                                                                                          |
 | ----------- | --------------------------------------------------------------------------------------------------------------- |
 | Click       | Opens the roll's dialog; rolls at once only if the roll has nothing to choose                                   |
-| Shift-click | Rolls at once with the last choices and sensible defaults (the client setting can swap these)                   |
-| Fallback    | If the defaults cannot be worked out (no target, unknown range), open the dialog. Never post a degraded result. |
+| Shift-click | Rolls at once. Skill checks use clean standard options, matching an untouched dialog; other rolls use your last choices (the client setting swaps Click and Shift-click). |
+| Fallback    | If a single consequential fact is unresolved (gear, focus, dual-attribute context, opponent, variable error), ask only for that fact in place with result-labelled buttons; open the full dialog if several facts are missing. Never assume a benefit. |
 
 This holds for attributes, saves, skills, attacks, damage, initiative and knowledge.
 
@@ -488,6 +490,7 @@ This holds for attributes, saves, skills, attacks, damage, initiative and knowle
 7. Footer: one primary that names the result ("Roll attack: Beretta 92"), and Cancel. Enter submits; Esc cancels.
 
 - Dropdown options are names; mechanics for the selected option appear as one line under the select. Put the detail on the option as `data-detail`; `wireSelectDetails` in `module/apps/dialog-theme.mjs` (and `module/apps/skill-dialog-ux.mjs` for skill checks) shows it in `.sc2-check-detail`.
+- A skill dialog always offers all six attributes, the usual ones first. When a rule objects, the reason appears above the footer with an opt-in whose primary button reads "Roll anyway: {check}" (or "Take 10/20 anyway: {check}").
 - A box that would only say the GC agreed, or that the step is legal now, does not exist: the rule trusts the table, and the action's own chat card is the record. A box whose value changes the result stays a visible control, marked `data-sc2-choice` (`choice: true` in the dialog kit) so a trusted table never ticks it for the player. A style lint fails on `data-sc2-agreed` or an `agreed:` dialog field (#232).
 - What the action cannot go ahead without is marked as such. A tick box it needs (rapid communication and a minute for a Request, the half action a stance takes) is marked `data-sc2-required` (`required: true` in a dialog-kit field, or a rule such as `"kind=request"` when one option needs it): it opens ticked and says "(required)". A text box, number or list it needs carries `required` (or `data-sc2-required-when="choice=on"` while an option needs it): it is outlined and its caption says "(required)" (`module/apps/required-fields.mjs`).
 - A dialog never closes on an entry it would refuse. A missing required entry, or a reason from the dialog's `validate`, holds it open with the reason above the buttons and the choices kept (`holdUntilValid` in `module/apps/hold-until-valid.mjs`).
@@ -532,6 +535,7 @@ This holds for attributes, saves, skills, attacks, damage, initiative and knowle
 - Onlookers see the same card without buttons, and a passive status ("Waiting for the GC to apply 6 to Security Guard").
 - A card the system wrote to an actor from keeps an Undo for the GC for as long as the card exists.
 - Every system message uses the card skin and one content root (`<div class="spycraft2 chat-note">`).
+- A skill card always records its check, attribute, method, defaults used, and any custom attribute, improvisation, or rule exception. Exceptions and custom-attribute notices stay visible outside Details. On an open NPC roll or secret check, private bonuses, caps, kit grades, and hidden DCs never enter public message flags.
 
 ### 7.6 Combat tracker and turn flow
 
@@ -657,7 +661,7 @@ A request to change something the player does not own arrives as a card with All
 
 ### 8.6 Legality
 
-Only show controls that are legal now (principle 4). Boost Defense outside the round start, Activate critical on a non-threat and Roll damage after damage is applied are disabled with the reason, not refused after the click. A boost that would add nothing because of a cap says so before the die is spent.
+Only show controls that are legal now (principle 4). Boost Defense outside the round start, Activate critical on a non-threat and Roll damage after damage is applied are disabled with the reason, not refused after the click. A boost that would add nothing because of a cap says so before the die is spent. Skill checks are the exception: a gameplay rule objection is shown before the roll and can be rolled past with a visible card record; spends the character cannot pay for stay disabled with the reason.
 
 ---
 
@@ -692,7 +696,7 @@ Only show controls that are legal now (principle 4). Boost Defense outside the r
 | Open the Token HUD for your single selected token and focus its toolbar | Alt+H | All |
 | Peek tactical map overlay (hold, when the overlay setting is enabled) | Alt+T | All |
 
-A new shortcut is added to that file's table, marked `restricted` when it is for the GC, and listed in `docs/gc-tools.md`. Card shortcuts find their button by `.sc2-primary-action` or `data-roll-key`, not by its text.
+A new shortcut is added to that file's table, marked `restricted` when it is for the GC, and listed in `docs/gc-tools.md`. Card shortcuts find their button by `.sc2-primary-action` or `data-roll-key`, not by its text. A check menu is a top-layer popover of real buttons: arrow keys move, Enter and Shift+Enter match click and Shift-click, Esc returns focus to the trigger, and keys pressed on skill chips, open check menus, or micro-popovers never trigger global card shortcuts.
 
 ### 9.2 Screen sizes
 

@@ -76,15 +76,35 @@
       </ul>
 </div>
     <div class="dashboard-skills">
-      <div class="combat-tool-head dashboard-skills-head"><h3>{{localize "SPYCRAFT.Play.TrainedSkills"}}</h3><button type="button" class="sc2-action" data-action="showAllSkills" data-tooltip="{{playLabels.allSkillsHint}}">{{playLabels.allSkills}}</button></div>
+      <div class="combat-tool-head dashboard-skills-head">
+        <h3>{{localize "SPYCRAFT.Play.TrainedSkills"}}</h3>
+        <button type="button" class="sc2-action" data-action="showAllSkills"
+          data-tooltip="{{playLabels.allSkillsHint}}">{{playLabels.allSkills}}</button>
+      </div>
+      <span class="sc2-visually-hidden sc2-skill-status" role="status" aria-live="polite"></span>
       {{#if playSkills.length}}
-<div
-        class="tool-actions">{{#each playSkills}}<button type="button"
+<div class="tool-actions">{{#each playSkills}}{{#if hasMenu}}<span
+        class="sc2-split-skill" role="group" aria-label="{{name}}"><button type="button"
         class="sc2-roll sc2-action"
         data-action="rollSkill"
         data-skill="{{key}}"
-        aria-label="{{rollLabel}}" {{sc2tip playTip}}>{{name}} <b>{{totalsLabel}}</b>{{#if errorLabel}} <small
-        class="bad">{{errorLabel}}</small>{{/if}}</button>{{/each}}</div>{{else}}<p
+        aria-label="{{rollLabel}}"
+        {{sc2tip playTip}}>{{name}}{{#if totalsLabel}} <b>{{totalsLabel}}</b>{{/if}}{{#if errorLabel}} <small
+        class="bad">{{errorLabel}}</small>{{/if}}</button><button type="button"
+        class="sc2-action sc2-split-more"
+        data-action="openSkillMenu"
+        data-skill="{{key}}"
+        aria-haspopup="menu"
+        aria-expanded="false"
+        aria-label="{{menuLabel}}"
+        data-tooltip="{{menuTip}}"><i class="fa-solid fa-caret-down" aria-hidden="true"></i></button></span>{{else}}<button
+        type="button"
+        class="sc2-roll sc2-action"
+        data-action="rollSkill"
+        data-skill="{{key}}"
+        aria-label="{{rollLabel}}"
+        {{sc2tip playTip}}>{{name}}{{#if totalsLabel}} <b>{{totalsLabel}}</b>{{/if}}{{#if errorLabel}} <small
+        class="bad">{{errorLabel}}</small>{{/if}}</button>{{/if}}{{/each}}</div>{{else}}<p
         class="sc2-empty muted">{{localize "SPYCRAFT.Play.NoTrainedSkills"}}</p>{{/if}}
     </div>
     {{#if limitedUses.length}}<div class="dashboard-uses" aria-label="{{localize 'SPYCRAFT.Play.AbilitiesInPlay'}}">
