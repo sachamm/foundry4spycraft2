@@ -16,6 +16,7 @@ import {
   ownedFocusNames
 } from "../rules/skill-defaults.mjs";
 import { skillGearDefault } from "../rules/skill-gear.mjs";
+import { checkFocus } from "../rules/check-identity.mjs";
 import { resolveSkillCheck } from "../rules/skills.mjs";
 import { stoneColdSkillPlan } from "../rules/stone-cold.mjs";
 import { rememberSceneGear, getSceneGearMemory } from "../documents/actor/skill-rolls.mjs";
@@ -40,20 +41,38 @@ export function actorSkillChecks(actor, skillKey) {
   return orderSkillChecks([...raw, ...(raw.some(c => c.id === "general") ? [] : [improvisedSkillCheck(skill)])]);
 }
 
-function checkTotalLabel(actor, skillKey, check) {
+function checkTotalLabel(actor, skillKey, check, sceneMemory = null) {
   if (!check) return "";
   const dual = !check.improvised ? dualAttributeContext(skillKey, check.id) : null;
+  const skill = actor.system?.skillTotals?.[skillKey];
+  const owned = skill?.focus ? ownedFocusNames(actor.system, skillKey) : [];
+  const defaultFocus = skill?.focus && !checkFocus(skillKey, check) && owned.length ? owned[0] : "";
+  const def = !check.improvised ? skillGearDefault(check, actor.items, { system: actor.system, sceneMemory }) : null;
+  const gearInput =
+    def?.gearItem && def?.quickCanRoll
+      ? { gearItem: def.gearItem, gearStatus: "available" }
+      : def?.fromThisScene && (def.gearStatus === "available" || def.gearStatus === "missing")
+        ? { gearStatus: def.gearStatus }
+        : {};
+  const totalFor = attr => {
+    try {
+      const planned = resolveSkillCheck(actor.system, skillKey, check, {
+        ability: attr,
+        focus: defaultFocus,
+        ...gearInput,
+        ...(check.improvised ? { abilityOverride: true } : {})
+      });
+      if (planned && Number.isFinite(planned.total)) return planned.total;
+    } catch {
+      /* fall back to attribute total */
+    }
+    return skillTotalForAbility(actor.system, skillKey, attr)?.total;
+  };
   if (dual) {
-    return dual.choices
-      .map(c => {
-        const row = skillTotalForAbility(actor.system, skillKey, c.ability);
-        return `${c.ability.toUpperCase()} ${signed(row?.total ?? 0)}`;
-      })
-      .join(" / ");
+    return dual.choices.map(c => `${c.ability.toUpperCase()} ${signed(totalFor(c.ability) ?? 0)}`).join(" / ");
   }
-  const attr = check.attributes?.[0] ?? actor.system?.skillTotals?.[skillKey]?.ability ?? "int";
-  const row = skillTotalForAbility(actor.system, skillKey, attr);
-  return `${attr.toUpperCase()} ${signed(row?.total ?? 0)}`;
+  const attr = check.attributes?.[0] ?? skill?.ability ?? "int";
+  return `${attr.toUpperCase()} ${signed(totalFor(attr) ?? 0)}`;
 }
 
 function gearBadgeFor(actor, skillKey, check, sceneMemory) {
@@ -283,7 +302,7 @@ export function openSkillCheckMenu({ app = null, actor, skillKey, anchor, onSele
 
       const meta = doc.createElement("span");
       meta.className = "sc2-skill-menu-meta";
-      const totalText = checkTotalLabel(actor, skillKey, check);
+      const totalText = checkTotalLabel(actor, skillKey, check, sceneMemory);
       const totalSpan = doc.createElement("b");
       totalSpan.className = "sc2-skill-menu-total";
       totalSpan.textContent = totalText;
@@ -484,18 +503,25 @@ export function openSkillCheckMenu({ app = null, actor, skillKey, anchor, onSele
       if (!selectedItem && !panel.dataset.sc2Replaced && liveAnchor) {
         recentLightDismiss.set(liveAnchor, { skillKey, at: Date.now() });
       }
+      const active = doc.activeElement;
+      const focusWasLost = !active || active === doc.body || panel.contains(active);
       panel.remove();
-      // Handoff guard: never steal focus away from a replacement menu, micro-popover, or dialog.
+      // Restore focus only when it was inside this menu or fell back to body (never steal outside input focus).
       if (
+        focusWasLost &&
         !panel.dataset.sc2Replaced &&
-        !doc.activeElement?.closest?.(".sc2-skill-menu, .sc2-skill-micro, dialog, .sc2-dialog")
+        !active?.closest?.(".sc2-skill-menu, .sc2-skill-micro, dialog, .sc2-dialog")
       ) {
         liveAnchor?.focus?.({ preventScroll: true });
       }
     }
   });
 
-  panel.showPopover();
+  try {
+    panel.showPopover({ source: session.anchor });
+  } catch {
+    panel.showPopover();
+  }
   session.anchor?.setAttribute?.("aria-expanded", "true");
   place(panel, session.anchor);
   rows[0]?.primary?.focus?.({ preventScroll: true });
@@ -818,11 +844,14 @@ export function openSkillMicroQuestion({ app = null, actor, skillKey, defaults, 
       heading.focus({ preventScroll: true });
     } else {
       if (app && activeSessions.get(app) === session) activeSessions.delete(app);
+      const active = doc.activeElement;
+      const focusWasLost = !active || active === doc.body || panel.contains(active);
       panel.remove();
       if (!answered) {
         if (
+          focusWasLost &&
           !panel.dataset.sc2Replaced &&
-          !doc.activeElement?.closest?.(".sc2-skill-menu, .sc2-skill-micro, dialog, .sc2-dialog")
+          !active?.closest?.(".sc2-skill-menu, .sc2-skill-micro, dialog, .sc2-dialog")
         ) {
           liveAnchor?.focus?.({ preventScroll: true });
         }
@@ -831,7 +860,11 @@ export function openSkillMicroQuestion({ app = null, actor, skillKey, defaults, 
     }
   });
 
-  panel.showPopover();
+  try {
+    panel.showPopover({ source: session.anchor });
+  } catch {
+    panel.showPopover();
+  }
   place(panel, session.anchor);
   heading.focus({ preventScroll: true });
   return done;
