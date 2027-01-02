@@ -24,11 +24,99 @@ import { resourceStatus, resourceUsePlan } from "../../rules/limited-uses.mjs";
 import { oneWarningUse } from "../../rules/limited-tricks.mjs";
 import { resolveKnowledgeCheck } from "../../rules/knowledge.mjs";
 import { equipmentCategory, possessionUnavailable, cleanAndPolishedApplies } from "../../rules/gear.mjs";
-import { skillGearDefault } from "../../rules/skill-gear.mjs";
+import { skillGearDefault, parseGearTags } from "../../rules/skill-gear.mjs";
 import { stoneColdSkillPlan } from "../../rules/stone-cold.mjs";
 import { resolveSkillCheck } from "../../rules/skills.mjs";
+import {
+  ALL_ABILITIES,
+  improvisedSkillCheck,
+  usualCheckForSkill,
+  resolveSkillDefaults,
+  variableErrorSpec,
+  activeOrSecretSpec,
+  gearRequirementKey,
+  isConsumableGearRequirement
+} from "../../rules/skill-defaults.mjs";
+import { buildSkillRollAudit, sanitizePublicRollAudit } from "../../rules/skill-audit.mjs";
 import { loc } from "../../i18n.mjs";
 import { knowledgeCheckBreakdown, skillCheckBreakdown } from "../../rules/bonus-breakdown.mjs";
+
+/** Requirement-scoped scene gear memory (`actorUuid:sceneId` -> `{ [reqKey]: "available"|"missing" }`). */
+const sceneGearStore = new Map();
+
+export function getSceneGearMemory(actorUuid, sceneId) {
+  const key = `${actorUuid ?? ""}:${sceneId ?? ""}`;
+  return sceneGearStore.get(key) ?? null;
+}
+
+export function rememberSceneGear(actorUuid, sceneId, requirement, status) {
+  if (!actorUuid || !["available", "missing"].includes(status)) return;
+  if (isConsumableGearRequirement(requirement)) return;
+  const key = `${actorUuid}:${sceneId ?? ""}`;
+  const reqKey = gearRequirementKey(requirement);
+  if (!reqKey) return;
+  const entry = sceneGearStore.get(key) ?? Object.create(null);
+  entry[reqKey] = status;
+  sceneGearStore.set(key, entry);
+}
+
+const OPPONENT_FIELD_MAP = Object.freeze({
+  feint: ["feintOpponentUuid", "feintOpponentName"],
+  "resist-feint": ["feintOpponentUuid", "feintOpponentName"],
+  trip: ["tripAttackOpponentUuid", "tripAttackOpponentName"],
+  "counter-trip": ["tripAttackOpponentUuid", "tripAttackOpponentName"],
+  "resist-trip": ["tripOpponentUuid", "tripOpponentName"],
+  "bull-rush": ["bullRushAttackOpponentUuid", "bullRushAttackOpponentName"],
+  "resist-bull-rush": ["bullRushOpponentUuid", "bullRushOpponentName"],
+  threaten: ["threatenOpponentUuid", "threatenOpponentName"],
+  "resist-threaten": ["threatenOpponentUuid", "threatenOpponentName"],
+  taunt: ["tauntOpponentUuid", "tauntOpponentName"],
+  "resist-taunt": ["tauntOpponentUuid", "tauntOpponentName"],
+  diversion: ["diversionOpponentUuid", "diversionOpponentName"],
+  "resist-diversion": ["diversionOpponentUuid", "diversionOpponentName"],
+  tire: ["tireOpponentUuid", "tireOpponentName"],
+  grapple: ["grappleOpponentUuid", "grappleOpponentName"],
+  "restraint-escape": ["grappleOpponentUuid", "grappleOpponentName"]
+});
+
+/** Map an auto-bound visible target into the specific maneuver opponent fields expected by rule contributors. */
+function opponentFieldsForCheck(checkId, opponent) {
+  if (!opponent?.uuid && !opponent?.name) return {};
+  const pair = OPPONENT_FIELD_MAP[checkId];
+  if (!pair) return {};
+  const [uuidField, nameField] = pair;
+  const patch = {};
+  if (opponent.uuid) patch[uuidField] = opponent.uuid;
+  if (opponent.name) patch[nameField] = opponent.name;
+  if (checkId === "threaten" || checkId === "resist-threaten") patch.threatenOpponentConfirmed = true;
+  return patch;
+}
+
+/** Extract an already-answered opponent from input fields for a given check. */
+function extractOpponentFromInput(input, checkId) {
+  if (input?.explicitOpponent && (input.explicitOpponent.uuid || input.explicitOpponent.name)) {
+    return {
+      uuid: String(input.explicitOpponent.uuid ?? ""),
+      name: String(input.explicitOpponent.name ?? "")
+    };
+  }
+  const pair = OPPONENT_FIELD_MAP[checkId];
+  if (!pair) return null;
+  const [uuidField, nameField] = pair;
+  const uuid = String(input?.[uuidField] ?? "").trim();
+  const name = String(input?.[nameField] ?? "").trim();
+  return uuid || name ? { uuid, name } : null;
+}
+
+/** Visibility filter using app-layer `tokenSeen()` when registered, with safe hidden/visible fallback. */
+function isQuickTargetVisible(token) {
+  if (!token) return false;
+  try {
+    return actorWorkflow("tokenSeen", token) === true;
+  } catch {
+    return !(token.document?.hidden === true || token.hidden === true || token.visible === false);
+  }
+}
 
 /** The check list's gear note: every check that asks the gear question says so, naming the kit (UX3-05, XP9-05). */
 function gearSuffix(check) {
@@ -183,10 +271,10 @@ const hasGuardedFacts = plan =>
   !!plan.skillGear?.toolShedKit;
 
 /** Put a refused dialog's entries back: each named field takes the value that was sent, and its fold is opened. */
-export function restoreDraft(root, draft) {
+export function restoreDraft(root, draft, { preserveMethod = false } = {}) {
   for (const field of root?.querySelectorAll?.("[name]") ?? []) {
-    // The way of rolling is what was refused as often as not (taking 20 in a fight): it starts over.
-    if (!(field.name in draft) || field.type === "hidden" || field.name === "method") continue;
+    // The way of rolling is what was refused as often as not (taking 20 in a fight): it starts over unless replaying.
+    if (!(field.name in draft) || field.type === "hidden" || (field.name === "method" && !preserveMethod)) continue;
     const value = draft[field.name];
     if (field.type === "checkbox") {
       if (field.checked === !!value) continue;
@@ -217,16 +305,19 @@ export const ActorSkillRolls = Base =>
         restraintRollSize = this.system.size;
       const skill = this.system.skillTotals?.[key];
       const optionalRules = game.settings?.get("spycraft2", "linguistics") ? ["linguistics"] : [];
-      // Open checks first, so the dialog and Shift-click start on one a player can simply roll.
-      const checks = orderSkillChecks(
-        rollPipeline.skillChecks(
-          { actor: this, checkKind: "skill", skillKey: key, options, optionalRules },
-          CONFIG.SPYCRAFT.skills[key]?.checks ?? []
-        )
+      // Open checks first, with synthetic General / improvised check available at the end (Spycraft 2.0 p.87).
+      const rawChecks = rollPipeline.skillChecks(
+        { actor: this, checkKind: "skill", skillKey: key, options, optionalRules },
+        CONFIG.SPYCRAFT.skills[key]?.checks ?? []
       );
+      const checks = orderSkillChecks([
+        ...rawChecks,
+        ...(rawChecks.some(c => c.id === "general") ? [] : [improvisedSkillCheck(skill)])
+      ]);
       if (!skill || !checks.length) return null;
       let input = options;
       let askedHere = false;
+      const quickAssumptions = [...(options.quickAssumptions ?? [])];
       const memoryKey = actorWorkflow("choiceKey", "skill", this, key);
       // A remembered gear answer holds for the scene it was given in only: gear on hand changes with the scene. The
       // play scene counts (the GC's Next scene), not the map on view.
@@ -262,7 +353,16 @@ export const ActorSkillRolls = Base =>
           directedTaskConfirmed: values.directedTaskConfirmed,
           directedUseTutorBonus: values.directedUseTutorBonus,
           directedTeaching: options.directedTeaching,
-          ability: values.ability ?? ability
+          ability: values.ability ?? ability,
+          gearStatuses: values.gearStatuses ?? options.gearStatuses ?? null,
+          overrideRuleBlocks: values.overrideRuleBlocks === true,
+          abilityOverride:
+            values.abilityOverride === true ||
+            options.abilityOverride === true ||
+            (askedHere && Boolean(values.ability && !check.attributes.includes(values.ability))),
+          customMode: values.customMode ?? options.customMode ?? "",
+          improvisedNote: values.improvisedNote ?? options.improvisedNote ?? "",
+          baseErrorOverride: values.baseErrorOverride ?? options.baseErrorOverride ?? null
         });
       // A check with no plan at all is a fault in the character's figures, never a silent stop: the player is told
       // which check and which total, and what to do.
@@ -305,58 +405,171 @@ export const ActorSkillRolls = Base =>
           if (JSON.stringify(restraintSourceSnapshot(this)) !== JSON.stringify(restraintRollSource))
             return loc`The grapple sources changed while choosing this check.`;
         }
+        if (
+          variableErrorSpec(key, check.id) &&
+          Object.hasOwn(values, "baseErrorOverride") &&
+          values.baseErrorOverride !== "pending" &&
+          !Number.isFinite(values.baseErrorOverride) &&
+          !values.overrideRuleBlocks
+        ) {
+          return {
+            reason: loc`Enter the base error range or type "pending" before rolling.`,
+            field: "baseErrorOverride"
+          };
+        }
+        if (
+          activeOrSecretSpec(key, check.id) &&
+          Object.hasOwn(values, "customMode") &&
+          !values.customMode &&
+          !values.overrideRuleBlocks
+        ) {
+          return {
+            reason: loc`Choose whether this check is Active or Secret before rolling.`,
+            field: "customMode"
+          };
+        }
         try {
           const result = planFor(values, check, gear);
           if (!result) return { reason: noPlanReason(check), field: "check" };
           if (result.blocked && result.skillGear?.autoFail) return null;
-          return result.blocked ? result.blockedReason : null;
+          if (!result.blocked) return null;
+          return result.blockedReason;
         } catch (error) {
           return error.message;
         }
       };
-      if (!input.check && input.quick) {
-        // Shift-click: the check chosen last time for this skill (or its first check), rolled straight away using the
-        // 7-row Skill Gear decision table (W1.8a).
+      if (input.quick) {
+        // Unified quick-roll resolver: handles explicit sub-checks, GC requests (`initialCheck`), curated usual
+        // checks, per-requirement gear (fixing the explicit-check bypass), single visible target auto-bind, and
+        // 1-question micro-popovers when a single consequential fact is unresolved.
         const saved = actorWorkflow("rememberedChoices", memoryKey) ?? {};
-        const checkId = checks.some(c => c.id === saved.check) ? saved.check : checks[0].id;
-        const selectedCheck = checks.find(c => c.id === checkId);
-        // Reuse line 232's sceneId (play scene or viewed scene) so dialog saves (line 417) and quick rolls agree.
-        const rememberedSceneMatch =
+        const sceneMemory = getSceneGearMemory(this.uuid, sceneId);
+        const requestedCheckId = input.check || input.initialCheck || "";
+        const explicitOpponent = extractOpponentFromInput(input, requestedCheckId);
+        // Revalidate any explicit opponent against live scene/target tokens so a newly hidden token cannot be used.
+        if (explicitOpponent?.uuid) {
+          const liveCandidates = [
+            ...(globalThis.game?.user?.targets ?? []),
+            ...(globalThis.canvas?.tokens?.placeables ?? [])
+          ];
+          const liveMatch = liveCandidates.find(t => t?.actor?.uuid === explicitOpponent.uuid);
+          if (liveMatch && !isQuickTargetVisible(liveMatch)) {
+            return refuse(loc`That opponent is no longer in view. Choose one of the listed opponents.`);
+          }
+        }
+        const defaults = resolveSkillDefaults({
+          system: this.system,
+          items: this.items,
+          checks,
+          skillKey: key,
+          explicitCheck: input.check || "",
+          initialCheck: input.initialCheck || "",
+          explicitAbility: ability || input.ability || "",
+          explicitFocus: input.focus || "",
+          focusAnswered: input.focusAnswered === true,
+          explicitMode: input.customMode || "",
+          explicitBaseError: input.baseErrorOverride ?? null,
+          explicitGearStatuses: input.gearStatuses ?? null,
+          explicitOpponent,
+          opponentAnswered: input.opponentAnswered === true || Boolean(explicitOpponent),
+          opponentDeferred: input.opponentDeferred === true,
+          quick: true,
+          sceneGearMemory: sceneMemory,
+          targets: globalThis.game?.user?.targets ?? [],
+          actorUuid: this.uuid,
+          tokenSeenFn: isQuickTargetVisible
+        });
+        if (!defaults) {
+          return refuse(
+            loc`That ${skill.name} check is no longer available to ${this.name}. Open ${skill.name} and choose another check.`
+          );
+        }
+        if (defaults.openMenuInstead) {
+          if (typeof options.onOpenMenu === "function") {
+            options.onOpenMenu();
+            return null;
+          }
+          return this.rollSkill(key, ability, { ...options, quick: false });
+        }
+        const selectedCheck = defaults.check;
+        const checkId = selectedCheck.id;
+        // Backwards compatibility with legacy per-skill scene gear memory when no requirement memory exists yet.
+        const hasExplicitCheck = Boolean(input.check || input.initialCheck);
+        const legacySceneMatch =
+          !sceneMemory &&
           !!saved.gearStatus &&
           (saved.gearScene ?? "") === sceneId &&
-          (saved.gearCheck ?? saved.check ?? "") === checkId;
+          (saved.gearCheck ?? saved.check ?? "") === checkId &&
+          (hasExplicitCheck || !saved.check || saved.check === checkId);
         const stoneCold = stoneColdSkillPlan(this.system, key, selectedCheck);
         const effectiveQuickCheck = stoneCold?.waived
           ? { ...selectedCheck, tags: stoneCold.tagsAfter ?? [] }
           : selectedCheck;
-        const gearDefault = skillGearDefault(effectiveQuickCheck, this.items, {
-          rememberedStatus: saved.gearStatus ?? "",
-          rememberedSceneMatch,
-          system: this.system
-        });
-        // Taking 10 or 20 needs this moment's safety declared in the dialog, so the fast path always rolls.
-        input = {
+        const gearDefault = legacySceneMatch
+          ? skillGearDefault(effectiveQuickCheck, this.items, {
+              rememberedStatus: saved.gearStatus ?? "",
+              rememberedSceneMatch: true,
+              system: this.system
+            })
+          : defaults.gear;
+        for (const note of defaults.quickAssumptions) {
+          if (!quickAssumptions.includes(note)) quickAssumptions.push(note);
+        }
+        const unresolvedNeedsDecision =
+          !defaults.quickCanRoll &&
+          !(legacySceneMatch && gearDefault?.quickCanRoll && defaults.unresolved.every(u => u.kind === "gear"));
+        const autoOpponent = defaults.opponent ? opponentFieldsForCheck(checkId, defaults.opponent) : {};
+        // Preserve legacy saved Hail Mary flags when caller didn't pass an explicit sub-check (test-closed-course).
+        const legacyHailMary = !hasExplicitCheck
+          ? {
+              ...(saved.hailMaryUntrained ? { hailMaryUntrained: true } : {}),
+              ...(saved.hailMaryUncap ? { hailMaryUncap: true } : {}),
+              ...(saved.hailMaryActive ? { hailMaryActive: true } : {})
+            }
+          : {};
+        const quickDraft = {
           ...options,
-          ...saved,
+          ...legacyHailMary,
+          ...autoOpponent,
           check: checkId,
-          ability: ability ?? saved.ability ?? skill.ability,
+          ability: ability || input.ability || defaults.ability,
+          ...(input.abilityOverride ? { abilityOverride: true } : {}),
+          ...(input.secret === true ? { secret: true } : {}),
+          focus: input.focus || defaults.focus || "",
+          ...(input.focusAnswered === true ? { focusAnswered: true } : {}),
+          ...(defaults.resolvedMode && defaults.resolvedMode !== selectedCheck.mode
+            ? { customMode: defaults.resolvedMode }
+            : {}),
+          ...(input.baseErrorOverride !== null && input.baseErrorOverride !== undefined
+            ? { baseErrorOverride: input.baseErrorOverride }
+            : {}),
           method: "roll",
-          ...(gearDefault.required
+          ...(gearDefault?.required
             ? {
                 gearStatus: gearDefault.gearStatus,
+                gearStatuses: gearDefault.gearStatuses,
                 ...(gearDefault.gearItemId ? { gearItem: gearDefault.gearItemId } : {}),
-                gearFromThisScene: gearDefault.fromThisScene
+                gearFromThisScene: gearDefault.fromThisScene,
+                gearConfirmed: input.gearConfirmed === true || gearDefault.explicitlyConfirmed === true
               }
             : {})
         };
-        if (gearDefault.required && !gearDefault.quickCanRoll && globalThis.document?.body) {
-          return this.rollSkill(key, ability, {
+        const hasUnbypassableUnresolved = defaults.unresolved.some(u =>
+          ["variableError", "mode", "dualAbility"].includes(u.kind)
+        );
+        if (unresolvedNeedsDecision && (!input.overrideRuleBlocks || hasUnbypassableUnresolved)) {
+          if (defaults.microQuestion && typeof options.onMicroQuestion === "function") {
+            return options.onMicroQuestion(defaults);
+          }
+          return this.rollSkill(key, ability || defaults.ability, {
             ...options,
+            check: undefined,
             quick: false,
             initialCheck: checkId,
-            draft: input
+            draft: quickDraft
           });
         }
+        input = quickDraft;
       }
       if (!input.check) {
         // The error range shown is the one that will apply to this agent (untrained, gear and the like), not the
@@ -384,21 +597,27 @@ export const ActorSkillRolls = Base =>
             ? loc`error range ${formatRange("error", withFocus)} (${formatRange("error", without)} without a focus)`
             : loc`error range ${formatRange("error", withFocus)}`;
         };
+        const curatedDefault = usualCheckForSkill(this.system, key, checks);
+        const defaultCheckId = options.initialCheck || curatedDefault?.id || checks[0]?.id || "";
         const choices = checks
           .map(
             check =>
               // The option is the check's name; its mechanics show under the select for whichever one is chosen.
-              `<option value="${check.id}" data-detail="${esc(loc`${check.attributes.join("/").toUpperCase()} · ${check.mode} · ${errorLine(check)}`)}"${options.initialCheck === check.id ? " selected" : ""}>${esc(check.name)}${gearSuffix(check)}</option>`
+              `<option value="${check.id}" data-detail="${esc(loc`${check.attributes.join("/").toUpperCase()} · ${check.mode} · ${errorLine(check)}`)}"${defaultCheckId === check.id ? " selected" : ""}>${esc(check.name)}${gearSuffix(check)}</option>`
           )
           .join("");
-        // An attribute only an action's check uses (Dex for a Diversion) is offered too; the dialog allows each
-        // attribute for the checks that use it.
-        const abilities = [...skill.totals, ...(skill.checkTotals ?? [])]
-          .map(
-            t =>
-              `<option value="${t.ability}"${t.ability === (ability ?? skill.ability) ? " selected" : ""}>${t.ability.toUpperCase()}</option>`
-          )
-          .join("");
+        // Offer ALL 6 attributes (Usual for this skill first, Other attributes second) so the PC is never locked out.
+        const initialSelectedCheck = checks.find(c => c.id === defaultCheckId) ?? checks[0];
+        const usualAbilities = initialSelectedCheck?.attributes ?? skill.abilities ?? ALL_ABILITIES;
+        const otherAbilities = ALL_ABILITIES.filter(a => !usualAbilities.includes(a));
+        const selectedAbility = ability || usualAbilities[0] || skill.ability;
+        const optHtml = list =>
+          list
+            .map(a => `<option value="${a}"${a === selectedAbility ? " selected" : ""}>${a.toUpperCase()}</option>`)
+            .join("");
+        const abilities = otherAbilities.length
+          ? `<optgroup label="${esc(loc`Usual for this check`)}" data-sc2-usual-abilities>${optHtml(usualAbilities)}</optgroup><optgroup label="${esc(loc`Other attributes`)}" data-sc2-other-abilities>${optHtml(otherAbilities)}</optgroup>`
+          : optHtml(usualAbilities);
         input = await actorPrompt("skill-rolls.rollSkill", this, {
           skill,
           validate,
@@ -416,13 +635,32 @@ export const ActorSkillRolls = Base =>
           await options.onDrainedRecoveryContextCancelled?.();
           return null;
         }
-        // A response to someone else's action is not what the next ordinary check starts on.
-        if (checks.find(c => c.id === input.check)?.role !== "defender")
+        // Remember scene-scoped gear answers independently per requirement (skipping consumables like Upgrade or Per Sport).
+        const pickedCheck = checks.find(c => c.id === input.check);
+        if (pickedCheck) {
+          const perReq = Object.fromEntries(
+            Object.entries(input)
+              .filter(([field, val]) => field.startsWith("gearReq:") && typeof val === "string")
+              .map(([field, val]) => [field.slice("gearReq:".length), val])
+          );
+          const statusMap = Object.keys(perReq).length ? perReq : (input.gearStatuses ?? null);
+          if (statusMap && Object.keys(statusMap).length) {
+            for (const tag of parseGearTags(pickedCheck)) {
+              const st = statusMap[gearRequirementKey(tag.requirement)];
+              if (st === "available" || st === "missing") rememberSceneGear(this.uuid, sceneId, tag.requirement, st);
+            }
+          } else if (input.gearStatus && input.gearStatus !== "unknown") {
+            for (const tag of parseGearTags(pickedCheck)) {
+              rememberSceneGear(this.uuid, sceneId, tag.requirement, input.gearStatus);
+            }
+          }
+        }
+        // Keep legacy focus/gear scene memory in sync for callers reading rememberedChoices.
+        if (pickedCheck?.role !== "defender")
           actorWorkflow("rememberChoices", memoryKey, {
             check: input.check,
             ability: input.ability,
             method: input.method,
-            // The gear answer and the focus stand for the next check with this skill, and for a quick roll (XP6-02).
             ...(input.gearStatus && input.gearStatus !== "unknown"
               ? { gearStatus: input.gearStatus, gearScene: sceneId, gearCheck: input.check }
               : {}),
@@ -477,12 +715,33 @@ export const ActorSkillRolls = Base =>
         const quickAsks =
           options.quick && ((input.gearStatus !== "available" && !!gearMark(check)) || needsOpponent(check));
         // Row 6 (W1.8a): Missing Gear Only posts an automatic-failure chat card instead of refusing with a toast
-        // (p.101), including on Shift-click when answered "missing" in the same scene (`gearFromThisScene`).
+        // (p.101), including on Shift-click when answered "missing" in the same scene (`gearFromThisScene`) or
+        // explicitly confirmed via the micro-question (`gearConfirmed`).
         if (
           result.skillGear?.autoFail &&
-          !(quickAsks && !input.gearFromThisScene && !askedHere && !options.reopened && globalThis.document?.body) &&
+          !input.overrideRuleBlocks &&
+          !(
+            quickAsks &&
+            !input.gearFromThisScene &&
+            !input.gearConfirmed &&
+            !askedHere &&
+            !options.reopened &&
+            globalThis.document?.body
+          ) &&
           typeof globalThis.ChatMessage?.create === "function"
         ) {
+          const autoFailAudit = buildSkillRollAudit({
+            source: options.source || (options.quick ? "quick" : "dialog"),
+            skillKey: key,
+            skillName: skill.name,
+            check,
+            plan: result,
+            input,
+            quick: Boolean(options.quick),
+            quickAssumptions,
+            requestedCheck: options.requestedCheck || "",
+            requestedAbility: options.requestedAbility || ""
+          });
           const autoFailData = {
             speaker: globalThis.ChatMessage.getSpeaker?.({ actor: this }) ?? {},
             flavor: `${esc(skill.name)} (${esc(check.name)}) — ${loc`Automatic failure`}`,
@@ -495,6 +754,7 @@ export const ActorSkillRolls = Base =>
                 checkId: check.id,
                 autoFail: true,
                 skillGear: result.skillGear,
+                rollAudit: sanitizePublicRollAudit(autoFailAudit, { actorType: this.type }),
                 ...(options.checkRequestId ? { checkRequestId: options.checkRequestId } : {})
               }
             }
@@ -526,6 +786,7 @@ export const ActorSkillRolls = Base =>
         if ((!askedHere && !quickAsks) || options.reopened || !globalThis.document?.body) return refused;
         return this.rollSkill(key, ability, {
           ...options,
+          check: undefined,
           quick: false,
           initialCheck: input.check,
           reopened: true,
@@ -686,6 +947,26 @@ export const ActorSkillRolls = Base =>
           if (fresh.rollMode === "blindroll" && !game.user?.isGM)
             throw new Refusal(loc`The GC resolves this secret bonus.`);
         }
+        const fullAudit = buildSkillRollAudit({
+          source: options.source || (options.quick ? "quick" : "dialog"),
+          skillKey: key,
+          skillName: skill.name,
+          check,
+          plan: fresh,
+          input,
+          quick: Boolean(options.quick),
+          quickAssumptions,
+          requestedCheck: options.requestedCheck || "",
+          requestedAbility: options.requestedAbility || ""
+        });
+        const checkDisplayName = fresh.improvised
+          ? fresh.improvisedNote
+            ? loc`Improvised: ${fresh.improvisedNote}`
+            : loc`Improvised`
+          : check.name;
+        const abilityTag = fresh.customAbility
+          ? loc`${fresh.ability.toUpperCase()} — custom`
+          : fresh.ability.toUpperCase();
         return this.rollCheck(
           fresh.fixedDie ? `${fresh.fixedDie} + @total` : "1d20 + @total",
           { total: fresh.total },
@@ -693,7 +974,28 @@ export const ActorSkillRolls = Base =>
             maneuver: actorWorkflow("maneuverFacts", this, input, check).proof,
             planModifiers: fresh.planModifiers,
             breakdown: skillCheckBreakdown(this.system, key, fresh, input.modifier),
-            flavor: `${esc(skill.name)} / ${esc(check.name)} (${fresh.ability.toUpperCase()})<br><small>${esc(fresh.notes)}</small>`,
+            rollAudit: sanitizePublicRollAudit(fullAudit, { actorType: this.type }),
+            ruleOverrides: fresh.ruleOverrides,
+            customAbility: fresh.customAbility,
+            overrideRuleBlocks: input.overrideRuleBlocks === true,
+            skillRollReplay: {
+              skillKey: key,
+              check: check.id,
+              ability: fresh.ability,
+              abilityOverride: Boolean(fresh.customAbility),
+              focus: input.focus || "",
+              focusAnswered: true,
+              modifier: Number(input.modifier) || 0,
+              method: fresh.method,
+              secret: Boolean(input.secret || fresh.mode?.includes("Secret")),
+              ...(input.customMode ? { customMode: input.customMode } : {}),
+              ...(input.baseErrorOverride !== null && input.baseErrorOverride !== undefined
+                ? { baseErrorOverride: input.baseErrorOverride }
+                : {}),
+              improvisedNote: fresh.improvisedNote || "",
+              ...(input.overrideRuleBlocks === true ? { overrideRuleBlocks: true } : {})
+            },
+            flavor: `${esc(skill.name)} / ${esc(checkDisplayName)} (${esc(abilityTag)})<br><small>${esc(fresh.notes)}</small>`,
             ...(Object.hasOwn(input, "oldSchool") ? { oldSchool: input.oldSchool } : {}),
             featReminders: input.featReminders,
             // A leader's check remembers the synergy already in it: helpers' synergy does not stack with it.
@@ -705,6 +1007,11 @@ export const ActorSkillRolls = Base =>
             millionCommitted,
             tripCounterLease: input.tripCounterLease,
             ...Object.fromEntries(SKILL_PLAN_FIELDS.map(field => [field, fresh[field]])),
+            ...(["blindroll", "gmroll", "selfroll"].includes(options.rollMode)
+              ? { rollMode: options.rollMode }
+              : ["blindroll", "gmroll", "selfroll"].includes(input.rollMode)
+                ? { rollMode: input.rollMode }
+                : {}),
             refreshPaidSkill: fresh.gamblingDice
               ? (paid, committed) => perform(requiredBonusPoolId, paid, committed)
               : undefined,

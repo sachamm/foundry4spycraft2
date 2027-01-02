@@ -6,13 +6,18 @@
 import { loc } from "../i18n.mjs";
 import { tipHtml, tipLines } from "../handlebars-helpers.mjs";
 import { checkBreakdown } from "../rules/bonus-breakdown.mjs";
+import { getNpcPrivateRollEvidence } from "../rules/skill-audit.mjs";
 
 const escape = text =>
   String(text).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 
 /** The tooltip's rows for a check record, or null when the card has nothing to explain. */
 export function breakdownTipRows(check) {
-  const breakdown = checkBreakdown(check);
+  const effectiveCheck =
+    !check?.breakdown && check?.npcPrivateKey && globalThis.game?.user?.isGM
+      ? { ...check, breakdown: getNpcPrivateRollEvidence(check.npcPrivateKey)?.breakdown ?? check.breakdown }
+      : check;
+  const breakdown = checkBreakdown(effectiveCheck);
   if (!breakdown) return null;
   const rows = breakdown.rows.map(row => [row.label, row.value]);
   if (breakdown.damage) return [...rows, [loc`Damage bonus`, breakdown.total, "total"]];

@@ -996,6 +996,35 @@ rollPipeline.register({
       patch.grappleProficient =
         input.grappleProficient === "true" ? true : input.grappleProficient === "false" ? false : null;
     }
+    if (typeof input.overrideRuleBlocks === "string") {
+      patch.overrideRuleBlocks = input.overrideRuleBlocks === "true" || input.overrideRuleBlocks === "on";
+    }
+    if (typeof input.baseErrorOverride === "string") {
+      const trimmed = input.baseErrorOverride.trim();
+      patch.baseErrorOverride = !trimmed ? null : trimmed === "pending" ? "pending" : Number(trimmed);
+    }
+    if (typeof input.improvisedNote === "string") {
+      patch.improvisedNote = input.improvisedNote.trim();
+    }
+    if (typeof input.customMode === "string" && input.customMode.trim()) {
+      patch.customMode = input.customMode.trim();
+    }
+    const perReqGear = {};
+    for (const [field, value] of Object.entries(input)) {
+      if (!field.startsWith("gearReq:")) continue;
+      const reqKey = field.slice("gearReq:".length);
+      if (reqKey && typeof value === "string") perReqGear[reqKey] = value;
+    }
+    if (Object.keys(perReqGear).length) {
+      patch.gearStatuses = { ...(input.gearStatuses ?? {}), ...perReqGear };
+      const vals = Object.values(patch.gearStatuses);
+      patch.gearStatus = vals.every(v => v === "available")
+        ? "available"
+        : vals.some(v => v === "missing")
+          ? "missing"
+          : "unknown";
+      patch.gearConfirmed = true;
+    }
     for (const [uuidField, nameField, allowedChecks] of [
       ["threatenOpponentUuid", "threatenOpponentName", ["threaten", "resist-threaten"]],
       ["grappleOpponentUuid", "grappleOpponentName", ["grapple", "restraint-escape"]],

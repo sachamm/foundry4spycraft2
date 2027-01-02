@@ -366,6 +366,30 @@
   padding-left: 16px;
   font-size: var(--sc2-text-s);
 }
+.chat-message.sc2-card .sc2-audit-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sc2-space-1);
+  margin: var(--sc2-space-1) 0 0;
+}
+.chat-message.sc2-card .sc2-audit-warn {
+  border-color: var(--sc2-warn);
+}
+.chat-message.sc2-card .sc2-override-note {
+  margin: var(--sc2-space-1) 0;
+  padding: var(--sc2-space-1) var(--sc2-space-2);
+  font-size: var(--sc2-text-s);
+  line-height: 1.35;
+  color: var(--sc2-ink);
+  background: var(--sc2-surface-raised);
+  border: 1px solid var(--sc2-rule-strong);
+  border-left: 3px solid var(--sc2-warn);
+  border-radius: var(--sc2-radius);
+}
+.chat-message.sc2-card .sc2-override-note > i {
+  color: var(--sc2-warn);
+}
 
 /* A player's own secret check: the result is hidden, the note says where it went. */
 .chat-message .spycraft2.sc2-secret-note {

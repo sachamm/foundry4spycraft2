@@ -219,9 +219,14 @@ test("a Diversion outside a fight, or off this character's Count, is refused wit
   }
 });
 
-test("Shift-click on Bluff says the opponent is missing and opens the dialog on the Diversion, never nothing", async () => {
+test("Shift-click on Bluff defaults to Deception, while quick-rolling Diversion without an opponent opens the dialog on Diversion", async () => {
   withGuard();
   warnings.length = 0;
+  const a0 = actor();
+  const deception = await a0.rollSkill("bluff", null, { quick: true });
+  assert.equal(a0.rolled.length, 1);
+  assert.equal(deception.checkId, "deception");
+
   const previousBody = globalThis.document;
   globalThis.document = { body: {} };
   const opened = [];
@@ -231,12 +236,10 @@ test("Shift-click on Bluff says the opponent is missing and opens the dialog on 
   };
   try {
     const a = actor();
-    const result = await a.rollSkill("bluff", null, { quick: true });
+    const result = await a.rollSkill("bluff", null, { check: "diversion", quick: true });
     assert.equal(a.rolled.length, 0);
     assert.equal(result, null, "the dialog it opened was cancelled");
-    assert.equal(warnings.length, 1);
-    assert.match(warnings[0], /Choose the opposing character/);
-    assert.equal(opened.length, 1, "one dialog, on the refused check");
+    assert.equal(opened.length, 1, "one dialog, on the unresolved check");
     assert.match(opened[0].content, /value="diversion"[^>]* selected/);
     assert.match(opened[0].content, /name="diversionOpponentUuid"/);
     // The dialog holds a press on Roll with the reason until the opponent is chosen.

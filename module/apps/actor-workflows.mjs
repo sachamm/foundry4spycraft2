@@ -4,6 +4,7 @@ import { queueCriticalActivation } from "./rule-resource-scope.mjs";
  * The system entry point (and `module/apps/actor-prompts/index.mjs` for isolated actor tests) imports this once.
  */
 import { callLazyUIWorkflow } from "./gc/gm-loader.mjs";
+import { sealGCAdjudicationSecret, readGCAdjudicationSecret } from "./gc/client-secrets.mjs";
 import { spendPastPool } from "./dice-shortfall.mjs";
 import { registerActorWorkflows } from "../documents/actor/workflows.mjs";
 import {
@@ -64,6 +65,7 @@ import { eligibleSideStanceHits, makeSideStanceDamageProof } from "./side-stance
 import { stillStandingSaveContent } from "./still-standing.mjs";
 import { targetSkillContext, dispositionSkillContext } from "./target-skill-effects.mjs";
 import { maneuverFacts } from "./maneuver.mjs";
+import { tokenSeen } from "./sight.mjs";
 import { tripAttackTargetInput } from "./trip-attack.mjs";
 import { tripDefenseTargetInput } from "./trip.mjs";
 import { rollCareerVitality } from "./vitality.mjs";
@@ -113,7 +115,9 @@ registerActorWorkflows({
   reviewCrossroadsSession,
   reviewMultipartActionDice,
   reviewRestraintRelease,
+  readNpcPrivateRoll: readGCAdjudicationSecret,
   rollCareerVitality,
+  sealNpcPrivateRoll: sealGCAdjudicationSecret,
   settleFavoredGearSession: (...args) => callLazyUIWorkflow("settleFavoredGearSession", ...args),
   shakenInitiativeReviews,
   sneakAttackTargetSnapshot,
@@ -130,6 +134,7 @@ registerActorWorkflows({
   surchargeFundingControl,
   targetSkillContext,
   maneuverFacts,
+  tokenSeen,
   tripAttackTargetInput,
   tripDefenseTargetInput,
   unrolledPaymentFundingControl,

@@ -960,6 +960,58 @@ core("withdrawBoostControl", 9141, ctx => {
   ];
 });
 
+core("rollAgainControl", 9178, ctx => {
+  const { actor, check, message, user } = ctx;
+  const replay = check?.skillRollReplay;
+  if (check?.checkKind !== "skill" || !replay?.skillKey || !actor?.isOwner || (!message?.isAuthor && !user?.isGM))
+    return null;
+  if (typeof actor.rollSkill !== "function") return null;
+  return [
+    {
+      label: loc`Roll again`,
+      emphasis: "quiet",
+      placement: "card",
+      tooltip: loc`Open this check again with the same choices (Shift-click: roll immediately)`,
+      run: event => {
+        const wasBlind = Boolean(message?.blind || replay.secret);
+        const wasPrivateWhisper = Array.isArray(message?.whisper) && message.whisper.length > 0 && !wasBlind;
+        const canQuickReplay =
+          skipDialog(event) &&
+          !wasPrivateWhisper &&
+          (replay.method || "roll") === "roll" &&
+          replay.overrideRuleBlocks !== true;
+        const draft = {
+          ...replay,
+          ...(wasBlind ? { secret: true } : {})
+        };
+        const preservedRollMode = wasBlind ? "blindroll" : wasPrivateWhisper ? check.rollMode || "gmroll" : undefined;
+        return actor.rollSkill(replay.skillKey, replay.ability || null, {
+          source: "card",
+          initialCheck: replay.check,
+          ...(preservedRollMode ? { rollMode: preservedRollMode } : {}),
+          ...(canQuickReplay
+            ? {
+                quick: true,
+                check: replay.check,
+                ability: replay.ability || undefined,
+                ...(replay.abilityOverride ? { abilityOverride: true } : {}),
+                focus: replay.focus || "",
+                focusAnswered: true,
+                modifier: replay.modifier || 0,
+                ...(wasBlind ? { secret: true, rollMode: "blindroll" } : {}),
+                ...(replay.customMode ? { customMode: replay.customMode } : {}),
+                ...(replay.baseErrorOverride !== null && replay.baseErrorOverride !== undefined
+                  ? { baseErrorOverride: replay.baseErrorOverride }
+                  : {}),
+                improvisedNote: replay.improvisedNote || ""
+              }
+            : { draft, preserveMethod: true })
+        });
+      }
+    }
+  ];
+});
+
 core("finishControl", 9180, ctx => {
   if (secretView(ctx)) return secretOpen(ctx) && narratedCard(ctx.check) ? happyControl(ctx) : null;
   // A damage card waiting on the cover review is not closed from here: closing it would skip that step.

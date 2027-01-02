@@ -839,6 +839,7 @@
    "gearAcquisitionControl": "Complete acquisition record",
    "cunningPlanControl": "Cunning Plan",
    "manualAdjustmentControl": "Manual Adjustment",
+   "rollAgainControl": "Roll again",
    "requiredBonusControl": "Spend required class bonus die",
    "opposedCheckControl": "Compare with an opposing check",
    "generousControl": "Generous teammate die",
@@ -2662,7 +2663,16 @@
     "PurelyMental": "This is a purely mental action (paralysis)",
     "Modifier": "Situational modifier",
     "Secret": "Secret when the check permits either type",
-    "ShowAllOptions": "Show all options"
+    "ShowAllOptions": "Show all options",
+    "ImprovisedNote": "What are you attempting? (optional)",
+    "ImprovisedNotePlaceholder": "e.g., impress the crowd with a feat of strength",
+    "OverrideRuleBlocks": "Roll anyway (log rule exception on the chat card)",
+    "BaseError": "Base error range",
+    "BaseErrorPlaceholder": "number (0–19) or pending",
+    "CheckMode": "Check mode (Active or Secret)",
+    "ChooseMode": "Choose mode…",
+    "ModeActive": "Active (public)",
+    "ModeSecret": "Secret (GC only)"
    }
   }
  }

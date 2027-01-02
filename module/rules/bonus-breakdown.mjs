@@ -8,7 +8,7 @@
  * This module is pure: it reads the derived system data and knows nothing about Foundry.
  */
 import { loc } from "../i18n.mjs";
-import { sickenedPenalty } from "./attributes.mjs";
+import { sickenedPenalty, conditionRollPenalties, conditionSkillPenalty } from "./attributes.mjs";
 import { derivedMovementReasons, speedReasonLabel } from "./derived-movement.mjs";
 import { hasQuality, ruggedBonus } from "./vehicle-play-rules.mjs";
 
@@ -232,6 +232,72 @@ export function weaponAttackBreakdown(attack) {
 /** Skills that add the Appearance modifier of the character's lifestyle. */
 const APPEARANCE_SKILLS = ["cultures", "impress", "networking", "profession"];
 
+function fallbackSkillRow(system, key, skill, ability) {
+  const listed = [...(skill.totals ?? []), ...(skill.checkTotals ?? [])].find(total => total.ability === ability);
+  if (listed) return listed;
+  const targetMod = system.abilities?.[ability]?.mod;
+  const base = skill.totals?.[0];
+  const baseMod = base ? system.abilities?.[base.ability]?.mod : NaN;
+  if (!ability || !base || !Number.isFinite(targetMod) || !Number.isFinite(baseMod)) return base;
+  const cheapShot = ab => {
+    const scene = String(system.usagePeriods?.scene ?? "initial");
+    const hit = (Array.isArray(system.cheapShots) ? system.cheapShots : []).find(
+      r => r && r.scene === scene && !r.recovered && r.choice === ab
+    );
+    return hit ? -2 * (hit.doubled === true ? 2 : 1) : 0;
+  };
+  const penaltyFor = ab => cheapShot(ab) + conditionRollPenalties(system).skill + conditionSkillPenalty(system, ab);
+  const baseNormal =
+    base.normalSkillBonus ?? (Number.isFinite(base.total) ? base.total - penaltyFor(base.ability) : NaN);
+  if (!Number.isFinite(baseNormal)) return base;
+  const normal = baseNormal - baseMod + targetMod;
+  const halve = (system.campaignEffects?.skillPenaltyDivisor ?? 1) === 2;
+  const halfPen = v => (halve && v < 0 ? -Math.max(1, Math.floor(Math.abs(v) / 2)) : v);
+  let condDelta = 0;
+  let intrinsicDelta = 0;
+  if (halve) {
+    const rawMisc = skill.bonusEntries ?? [];
+    if (rawMisc.length) {
+      const condEntries =
+        system.conditionContext?.sickened === true
+          ? rawMisc.filter(e => !(e.source === "Sickened" && e.value === -2))
+          : rawMisc;
+      const stack = entries => {
+        let t = 0;
+        const groups = new Map();
+        for (const e of entries) {
+          if (!e.type || e.type === "unnamed" || e.type === "dodge") t += e.value;
+          else {
+            const g = groups.get(e.type) ?? [];
+            g.push(e.value);
+            groups.set(e.type, g);
+          }
+        }
+        for (const g of groups.values()) t += Math.max(0, ...g) + Math.min(0, ...g);
+        return t;
+      };
+      condDelta = stack(condEntries.map(e => ({ ...e, value: halfPen(e.value) }))) - stack(condEntries);
+    }
+    const appearanceMod = APPEARANCE_SKILLS.includes(key) ? (system.lifestyleAppearance ?? 0) : 0;
+    const storedMisc = system.skills?.[key]?.misc ?? skill.misc ?? 0;
+    for (const v of [targetMod, storedMisc, appearanceMod]) intrinsicDelta += halfPen(v) - v;
+  }
+  const adjustedNormal = normal + condDelta + intrinsicDelta;
+  const c = system.conditionContext ?? {};
+  const state = c.incompetent === true ? "incompetent" : c.baffled === true ? "baffled" : "";
+  const skillBonus =
+    state === "incompetent" ? 0 : state === "baffled" ? Math.ceil(adjustedNormal / 2) || 0 : adjustedNormal;
+  const checkPenalty = penaltyFor(ability);
+  return {
+    ability,
+    normalSkillBonus: normal,
+    skillBonus,
+    conditionBonusAdjustment: skillBonus - adjustedNormal,
+    checkPenalty,
+    total: skillBonus + checkPenalty
+  };
+}
+
 /**
  * One of a skill's totals: the skill with the attribute it is rolled with. With `checkPenalty: false` the rows stop
  * at the skill bonus itself, before the penalty a condition puts on checks with that attribute.
@@ -239,9 +305,7 @@ const APPEARANCE_SKILLS = ["cultures", "impress", "networking", "profession"];
 export function skillBreakdown(system, key, ability, { checkPenalty = true } = {}) {
   const skill = system.skillTotals?.[key];
   if (!skill) return [];
-  const row =
-    [...(skill.totals ?? []), ...(skill.checkTotals ?? [])].find(total => total.ability === ability) ??
-    skill.totals?.[0];
+  const row = fallbackSkillRow(system, key, skill, ability);
   return breakdownRows(
     [
       { label: loc`Ranks`, value: skill.ranks, keep: true },
