@@ -4,6 +4,7 @@ import { queueCriticalActivation } from "./rule-resource-scope.mjs";
  * The system entry point (and `module/apps/actor-prompts/index.mjs` for isolated actor tests) imports this once.
  */
 import { callLazyUIWorkflow } from "./gc/gm-loader.mjs";
+import { sealGCAdjudicationSecret, readGCAdjudicationSecret } from "./gc/client-secrets.mjs";
 import { spendPastPool } from "./dice-shortfall.mjs";
 import { registerActorWorkflows } from "../documents/actor/workflows.mjs";
 import {
@@ -114,7 +115,9 @@ registerActorWorkflows({
   reviewCrossroadsSession,
   reviewMultipartActionDice,
   reviewRestraintRelease,
+  readNpcPrivateRoll: readGCAdjudicationSecret,
   rollCareerVitality,
+  sealNpcPrivateRoll: sealGCAdjudicationSecret,
   settleFavoredGearSession: (...args) => callLazyUIWorkflow("settleFavoredGearSession", ...args),
   shakenInitiativeReviews,
   sneakAttackTargetSnapshot,

@@ -19,6 +19,7 @@ import { gcDiceStatus } from "../../services/gc-dice.mjs";
 import { postUndo } from "../undo.mjs";
 import { resolveSkillResult } from "../../rules/checks.mjs";
 import { getNpcPrivateRollEvidence } from "../../rules/skill-audit.mjs";
+import { readGCAdjudicationSecret } from "./client-secrets.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
 import {
   STANDARD_CRITICAL_PRESETS,
@@ -113,11 +114,12 @@ export async function gcBoostCard(message, actor) {
     ui.notifications.warn(loc`This card can no longer be boosted.`);
     return null;
   }
-  const initialPriv =
-    getNpcPrivateRollEvidence(message.id) ??
-    getNpcPrivateRollEvidence(initialCheck.npcPrivateKey) ??
-    actor?.getFlag?.("spycraft2", "npcPrivateRolls")?.[initialCheck.npcPrivateKey] ??
-    null;
+  let initialPriv =
+    getNpcPrivateRollEvidence(message.id) ?? getNpcPrivateRollEvidence(initialCheck.npcPrivateKey) ?? null;
+  if (!initialPriv && initialCheck.npcPrivateSealed) {
+    const sealedRes = await readGCAdjudicationSecret(initialCheck.npcPrivateSealed);
+    if (sealedRes?.status === "ok" && sealedRes.payload) initialPriv = sealedRes.payload;
+  }
   const initialCap = initialCheck.cap ?? initialPriv?.cap ?? null;
   const initialCeiling = initialCheck.resultCeiling ?? initialPriv?.resultCeiling ?? null;
   if (initialCheck.npcPrivateKey && initialCheck.capped === true && initialCap === null && initialCeiling === null) {
@@ -137,11 +139,7 @@ export async function gcBoostCard(message, actor) {
       confirmed: check.successConfirmed ?? null,
       flavor: message.flavor
     },
-    priv =
-      getNpcPrivateRollEvidence(message.id) ??
-      getNpcPrivateRollEvidence(check.npcPrivateKey) ??
-      actor?.getFlag?.("spycraft2", "npcPrivateRolls")?.[check.npcPrivateKey] ??
-      initialPriv,
+    priv = getNpcPrivateRollEvidence(message.id) ?? getNpcPrivateRollEvidence(check.npcPrivateKey) ?? initialPriv,
     effectiveCap = check.cap ?? priv?.cap ?? null,
     effectiveCeiling = check.resultCeiling ?? priv?.resultCeiling ?? null;
   const boostTotal = (check.boostTotal ?? 0) + result.die.total,

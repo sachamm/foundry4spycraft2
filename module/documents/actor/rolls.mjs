@@ -532,9 +532,8 @@ export const ActorRolls = Base =>
         !check.drivingStance?.visibility?.blind &&
         !(Array.isArray(check.drivingStance?.visibility?.whisper) && check.drivingStance.visibility.whisper.length);
       let privateNpcEvidence = null;
-      let privateNpcKey = "";
       if (isPublicNpcSkill) {
-        privateNpcKey = foundry?.utils?.randomID?.() || `${this.id || "npc"}-${Date.now()}`;
+        const privateNpcKey = foundry?.utils?.randomID?.() || `${this.id || "npc"}-${Date.now()}`;
         privateNpcEvidence = {
           breakdown: check.breakdown ?? null,
           cap: check.cap ?? null,
@@ -562,6 +561,14 @@ export const ActorRolls = Base =>
         delete check.sensoryConditions;
         check.rollData = {};
         check.npcPrivateKey = privateNpcKey;
+        if (globalThis.game?.user?.isGM === true) {
+          try {
+            const sealed = await actorWorkflow("sealNpcPrivateRoll", privateNpcKey, privateNpcEvidence);
+            if (sealed) check.npcPrivateSealed = sealed;
+          } catch {
+            /* client-secret workflow unavailable in isolated unit tests */
+          }
+        }
         if (check.rollAudit) check.rollAudit = sanitizePublicRollAudit(check.rollAudit, { actorType: "npc" });
         recordNpcPrivateRollEvidence(privateNpcKey, privateNpcEvidence);
       }
@@ -596,31 +603,7 @@ export const ActorRolls = Base =>
             messageModeOption(rollMode)
           );
         }
-        if (privateNpcEvidence) {
-          if (posted?.id) recordNpcPrivateRollEvidence(posted.id, privateNpcEvidence);
-          if (privateNpcKey && typeof this.setFlag === "function") {
-            try {
-              const existing = { ...(this.getFlag?.("spycraft2", "npcPrivateRolls") ?? {}) };
-              existing[privateNpcKey] = {
-                cap: privateNpcEvidence.cap,
-                resultCeiling: privateNpcEvidence.resultCeiling,
-                rollData: privateNpcEvidence.rollData,
-                breakdown: privateNpcEvidence.breakdown,
-                planModifiers: privateNpcEvidence.planModifiers,
-                pipelineModifiers: privateNpcEvidence.pipelineModifiers,
-                npcSkillContext: privateNpcEvidence.npcSkillContext,
-                sensoryConditions: privateNpcEvidence.sensoryConditions
-              };
-              const keys = Object.keys(existing);
-              if (keys.length > 20) {
-                for (const stale of keys.slice(0, keys.length - 20)) delete existing[stale];
-              }
-              await this.setFlag("spycraft2", "npcPrivateRolls", existing);
-            } catch {
-              /* non-persisted test actor */
-            }
-          }
-        }
+        if (privateNpcEvidence && posted?.id) recordNpcPrivateRollEvidence(posted.id, privateNpcEvidence);
         return posted;
       } catch (error) {
         const useReceipt = check.limitedUseReceipt?.id;

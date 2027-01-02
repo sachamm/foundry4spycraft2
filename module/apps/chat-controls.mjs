@@ -984,10 +984,11 @@ core("rollAgainControl", 9178, ctx => {
           ...replay,
           ...(wasBlind ? { secret: true } : {})
         };
+        const preservedRollMode = wasBlind ? "blindroll" : wasPrivateWhisper ? check.rollMode || "gmroll" : undefined;
         return actor.rollSkill(replay.skillKey, replay.ability || null, {
           source: "card",
           initialCheck: replay.check,
-          ...(wasBlind ? { rollMode: "blindroll" } : {}),
+          ...(preservedRollMode ? { rollMode: preservedRollMode } : {}),
           ...(canQuickReplay
             ? {
                 quick: true,

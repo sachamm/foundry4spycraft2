@@ -251,15 +251,48 @@ function fallbackSkillRow(system, key, skill, ability) {
     base.normalSkillBonus ?? (Number.isFinite(base.total) ? base.total - penaltyFor(base.ability) : NaN);
   if (!Number.isFinite(baseNormal)) return base;
   const normal = baseNormal - baseMod + targetMod;
+  const halve = (system.campaignEffects?.skillPenaltyDivisor ?? 1) === 2;
+  const halfPen = v => (halve && v < 0 ? -Math.max(1, Math.floor(Math.abs(v) / 2)) : v);
+  let condDelta = 0;
+  let intrinsicDelta = 0;
+  if (halve) {
+    const rawMisc = skill.bonusEntries ?? [];
+    if (rawMisc.length) {
+      const condEntries =
+        system.conditionContext?.sickened === true
+          ? rawMisc.filter(e => !(e.source === "Sickened" && e.value === -2))
+          : rawMisc;
+      const stack = entries => {
+        let t = 0;
+        const groups = new Map();
+        for (const e of entries) {
+          if (!e.type || e.type === "unnamed" || e.type === "dodge") t += e.value;
+          else {
+            const g = groups.get(e.type) ?? [];
+            g.push(e.value);
+            groups.set(e.type, g);
+          }
+        }
+        for (const g of groups.values()) t += Math.max(0, ...g) + Math.min(0, ...g);
+        return t;
+      };
+      condDelta = stack(condEntries.map(e => ({ ...e, value: halfPen(e.value) }))) - stack(condEntries);
+    }
+    const appearanceMod = APPEARANCE_SKILLS.includes(key) ? (system.lifestyleAppearance ?? 0) : 0;
+    const storedMisc = system.skills?.[key]?.misc ?? skill.misc ?? 0;
+    for (const v of [targetMod, storedMisc, appearanceMod]) intrinsicDelta += halfPen(v) - v;
+  }
+  const adjustedNormal = normal + condDelta + intrinsicDelta;
   const c = system.conditionContext ?? {};
   const state = c.incompetent === true ? "incompetent" : c.baffled === true ? "baffled" : "";
-  const skillBonus = state === "incompetent" ? 0 : state === "baffled" ? Math.ceil(normal / 2) || 0 : normal;
+  const skillBonus =
+    state === "incompetent" ? 0 : state === "baffled" ? Math.ceil(adjustedNormal / 2) || 0 : adjustedNormal;
   const checkPenalty = penaltyFor(ability);
   return {
     ability,
     normalSkillBonus: normal,
     skillBonus,
-    conditionBonusAdjustment: skillBonus - normal,
+    conditionBonusAdjustment: skillBonus - adjustedNormal,
     checkPenalty,
     total: skillBonus + checkPenalty
   };

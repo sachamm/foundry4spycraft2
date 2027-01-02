@@ -2059,12 +2059,17 @@ export const ActorOutcomes = Base =>
           validateAttributeDamageProof(this.system, check.attributeDamage ?? null, { checkKind: check.checkKind });
           if (!rerollEligibility(spec, check, input))
             throw new Refusal(loc`This ability cannot reroll the selected check in its current state.`);
-          const privateNpc = check.npcPrivateKey
-            ? (getNpcPrivateRollEvidence(message.id) ??
-              getNpcPrivateRollEvidence(check.npcPrivateKey) ??
-              this.getFlag?.("spycraft2", "npcPrivateRolls")?.[check.npcPrivateKey] ??
-              null)
+          let privateNpc = check.npcPrivateKey
+            ? (getNpcPrivateRollEvidence(message.id) ?? getNpcPrivateRollEvidence(check.npcPrivateKey) ?? null)
             : null;
+          if (!privateNpc && check.npcPrivateSealed) {
+            try {
+              const res = await actorWorkflow("readNpcPrivateRoll", check.npcPrivateSealed);
+              if (res?.status === "ok" && res.payload) privateNpc = res.payload;
+            } catch {
+              /* unavailable in isolated unit tests */
+            }
+          }
           if (check.npcPrivateKey && (!privateNpc?.rollData || !Object.keys(privateNpc.rollData).length)) {
             throw new Refusal(loc`Private NPC roll inputs are unavailable; cannot reroll this check safely.`);
           }

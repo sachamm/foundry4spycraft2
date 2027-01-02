@@ -479,7 +479,11 @@ export const ActorSkillRolls = Base =>
           actorUuid: this.uuid,
           tokenSeenFn: isQuickTargetVisible
         });
-        if (!defaults) return null;
+        if (!defaults) {
+          return refuse(
+            loc`That ${skill.name} check is no longer available to ${this.name}. Open ${skill.name} and choose another check.`
+          );
+        }
         if (defaults.openMenuInstead) {
           if (typeof options.onOpenMenu === "function") {
             options.onOpenMenu();
@@ -1003,7 +1007,11 @@ export const ActorSkillRolls = Base =>
             millionCommitted,
             tripCounterLease: input.tripCounterLease,
             ...Object.fromEntries(SKILL_PLAN_FIELDS.map(field => [field, fresh[field]])),
-            ...(options.rollMode === "blindroll" || input.rollMode === "blindroll" ? { rollMode: "blindroll" } : {}),
+            ...(["blindroll", "gmroll", "selfroll"].includes(options.rollMode)
+              ? { rollMode: options.rollMode }
+              : ["blindroll", "gmroll", "selfroll"].includes(input.rollMode)
+                ? { rollMode: input.rollMode }
+                : {}),
             refreshPaidSkill: fresh.gamblingDice
               ? (paid, committed) => perform(requiredBonusPoolId, paid, committed)
               : undefined,

@@ -150,8 +150,9 @@ export function sanitizePublicRollAudit(audit, { actorType = "agent", secretStub
 }
 
 /**
- * In-memory GC-only cache of private NPC calculation evidence (breakdown, cap, rollData, full rollAudit)
- * keyed by ChatMessage id so public NPC cards never serialize private figures over the wire to players.
+ * GC-local cache of private NPC calculation evidence (breakdown, cap, rollData, full rollAudit) keyed by
+ * ChatMessage id or opaque `npcPrivateKey`. Never replicated over Foundry's WebSocket to players; reads
+ * synchronously from both in-memory cache and the GC's `scope: "client"` `gcAdjudicationSecrets` setting.
  */
 const npcPrivateEvidence = new Map();
 const MAX_NPC_PRIVATE_EVIDENCE = 200;
@@ -165,6 +166,26 @@ export function recordNpcPrivateRollEvidence(messageId, evidence) {
   npcPrivateEvidence.set(String(messageId), evidence);
 }
 
+export function clearNpcPrivateRollCache() {
+  npcPrivateEvidence.clear();
+}
+
 export function getNpcPrivateRollEvidence(messageId) {
-  return messageId ? (npcPrivateEvidence.get(String(messageId)) ?? null) : null;
+  if (!messageId) return null;
+  const key = String(messageId);
+  const hit = npcPrivateEvidence.get(key);
+  if (hit) return hit;
+  if (globalThis.game?.user?.isGM === true) {
+    try {
+      const store = globalThis.game?.settings?.get?.("spycraft2", "gcAdjudicationSecrets");
+      if (store && typeof store === "object") {
+        const wid = String(globalThis.game?.world?.id ?? "world");
+        const entry = store[`${wid}::${key}::1`];
+        if (entry?.payload) return entry.payload;
+      }
+    } catch {
+      /* client secret setting unavailable in lightweight unit tests */
+    }
+  }
+  return null;
 }

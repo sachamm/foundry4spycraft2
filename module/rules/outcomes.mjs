@@ -19,16 +19,7 @@ export { checkCandidates, errorDecisionPending };
 
 function resolvePrivateNpcCaps(check) {
   if (!check?.npcPrivateKey) return null;
-  const cached = getNpcPrivateRollEvidence(check.npcPrivateKey);
-  if (cached) return cached;
-  try {
-    const actor = check.actorUuid ? globalThis.fromUuidSync?.(check.actorUuid) : null;
-    const saved = actor?.getFlag?.("spycraft2", "npcPrivateRolls")?.[check.npcPrivateKey];
-    if (saved) return saved;
-  } catch {
-    /* ignore */
-  }
-  return null;
+  return getNpcPrivateRollEvidence(check.npcPrivateKey);
 }
 
 export function adjudicateCheck(check, succeeded) {

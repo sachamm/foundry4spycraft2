@@ -17,7 +17,8 @@ import { skillBreakdown, skillCheckBreakdown } from "../module/rules/bonus-break
 import {
   buildSkillRollAudit,
   sanitizePublicRollAudit,
-  getNpcPrivateRollEvidence
+  getNpcPrivateRollEvidence,
+  clearNpcPrivateRollCache
 } from "../module/rules/skill-audit.mjs";
 
 const pack = buildPacks().packs["sample-agents"];
@@ -257,6 +258,8 @@ test("P1 #2: public NPC skill ChatMessage payload strips breakdown, cap, modifie
   globalThis.game.settings.register("spycraft2", "npcRollMode", { default: "publicroll" });
   globalThis.game.settings.register("spycraft2", "rollWithoutDialog", { default: false });
   globalThis.game.settings.register("core", "rollMode", { default: "publicroll" });
+  const { registerGCClientSecrets } = await import("../module/apps/gc/client-secrets.mjs");
+  registerGCClientSecrets();
   globalThis.Actor = class {
     constructor(data = {}) {
       Object.assign(this, data);
@@ -330,9 +333,16 @@ test("P1 #2: public NPC skill ChatMessage payload strips breakdown, cap, modifie
     assert.equal(wire.sensoryConditions, undefined, "public NPC must not leak sensoryConditions");
     assert.deepEqual(wire.rollData, {}, "public NPC message must not serialize rollData.total");
     assert.equal(wire.rollAudit?.situationalModifier, undefined, "public NPC rollAudit must not serialize modifier");
+    assert.equal(
+      guard.flags?.spycraft2?.npcPrivateRolls,
+      undefined,
+      "private NPC evidence must NEVER be written to replicated actor flags"
+    );
 
-    const gcLocal = getNpcPrivateRollEvidence(msg.id);
-    assert.ok(gcLocal, "GC-local private evidence cache should retain NPC calculation figures");
+    // Reload persistence: clearing in-memory cache still recovers private evidence from GC client-scoped setting.
+    clearNpcPrivateRollCache();
+    const gcLocal = getNpcPrivateRollEvidence(wire.npcPrivateKey);
+    assert.ok(gcLocal, "GC client-scoped secret store must retain NPC calculation figures across cache clear");
     assert.ok(Number.isFinite(gcLocal.rollData?.total));
     assert.ok(Array.isArray(gcLocal.breakdown) && gcLocal.breakdown.length > 0);
 
@@ -368,6 +378,7 @@ test("P1 #2: public NPC skill ChatMessage payload strips breakdown, cap, modifie
           spycraft2: {
             ...cappedWire,
             npcPrivateKey: "missing-cache-key",
+            npcPrivateSealed: null,
             actionDiceAllowed: true,
             resolved: false,
             checkMethod: "roll"
